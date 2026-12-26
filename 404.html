@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-dT7++5LCn/6HJS8xV3FpC6z9OYxjFn8SdiYbt6GqFDA='; script-src 'sha256-wvuAAP1pbW/qhhzwJG/wddDhaJlnQh6dbwZMs4XSQ0w='; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>ページが見つかりません</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#060c1a">
+<style>
+html { background: #060c1a; color: #f4f7ff; font-family: 'Hiragino Sans', 'Noto Sans JP', sans-serif; }
+body { margin: 0; }
+main { min-height: 100vh; min-height: 100dvh; box-sizing: border-box; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); display: grid; align-content: center; justify-items: start; gap: 14px; }
+h1 { margin: 0; font-size: 26px; line-height: 1.35; }
+p { margin: 0; line-height: 1.8; color: #aeb9d6; }
+a { display: inline-block; margin-top: 10px; padding: 16px 28px; border-radius: 6px; background: #ffd23c; color: #10131c; font-weight: 700; text-decoration: none; }
+a[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+<h1>ページが見つかりません</h1>
+<p>アドレスが変わったか、入力がちがっているようです。</p>
+<a id="home" hidden>タイトルへ</a>
+</main>
+<script>
+// このページは、どんな深さのアドレスでも開かれるので、相対の行き先は書けない。ゲームが置いてあるフォルダを探して、見つかったらボタンを出す
+(function () {
+  var first = location.pathname.split('/')[1];
+  var tries = first ? ['/' + first + '/', '/'] : ['/'];
+  function look(i) {
+    if (i >= tries.length) return;
+    fetch(tries[i] + 'sw.js').then(function (r) { return r.ok ? r.text() : ''; }).then(function (text) {
+      if (text.indexOf('ROAD TO LEGEND') < 0) { look(i + 1); return; }
+      var a = document.getElementById('home');
+      a.href = tries[i];
+      a.hidden = false;
+    }, function () { look(i + 1); });
+  }
+  look(0);
+}());
+</script>
+</body>
+</html>
