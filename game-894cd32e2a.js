@@ -13206,7 +13206,7 @@ function titleScreen(app) {
   };
 
   const el = h('main.screen.title',
-    h('div.title-art', h('img', { src: './title-0d02abb104.jpg', alt: '', width: 1080, height: 1920, decoding: 'async', draggable: 'false' })),
+    h('div.title-art', h('img', { src: './title-9558924089.jpg', alt: '', width: 1080, height: 1920, decoding: 'async', draggable: 'false' })),
     h('header.logo', h('span.logo-sub', document.createTextNode(GAME.sub)),
       h('h1', { 'aria-label': GAME.title }, GAME.logo.map((line) => h('span', { style: { '--n': widthOf(line).toFixed(2) } }, document.createTextNode(line)))), h('div.logo-line')),
     h('div.title-foot', fresher, menu,
