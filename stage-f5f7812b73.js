@@ -2456,8 +2456,8 @@ const LINE = [[0, 0.592], [15, 0.612], [30, 0.602], [42, 0.548], [52, 0.474], [6
 const EDGE = spline(LINE);
 /** 刈った毛の生え際。そろえて刈ってあるので、ゆらぎのないなめらかな線 */
 const trimmed = (th) => EDGE(Math.abs(th) / RAD);
-/** 伸ばした髪の生え際。毛のばらつきのぶん、わずかにゆらぐ。耳の真上は、ふちが耳の後ろに隠れるまで下げる */
-const hairline = (th) => trimmed(th) - 0.05 * bell(Math.abs(th) / RAD, 98, 9) + 0.008 * Math.sin(th * 23 + 1) + 0.006 * Math.sin(th * 41);
+/** 伸ばした髪の生え際。毛のばらつきのぶん、わずかにゆらぐ（loose はその割合）。耳の真上は、ふちが耳の後ろに隠れるまで下げる */
+const hairline = (th, loose = 1) => trimmed(th) - 0.05 * bell(Math.abs(th) / RAD, 98, 9) + loose * (0.008 * Math.sin(th * 23 + 1) + 0.006 * Math.sin(th * 41));
 /** 刈った毛が、生え際から上へ向かって濃くなりきるまでの幅（顔の座標）。額は狭く、耳の後ろからえり足は広い */
 const taper = (th) => mix(0.1, 0.27, smooth(92, 135, Math.abs(th) / RAD));
 
@@ -2525,7 +2525,7 @@ function mass(b, shape, detail, {
   thin = 0.74, // 耳へ向かって薄くしはじめる高さ。急に薄くすると、段が横の影に見える。段を隠すもの（ヘアバンドや、上にかぶさる束）があるときだけ低くする
   parting = 0, // 分け目の、影になった溝の深さ(m)。溝がないと、左右で毛の向きが変わる境目が、ぎざぎざの線に見える
   press = () => 0, // (th, fy) => 束の段と谷をおさえて平らにする割合。ヘアバンドの下など
-  fray = () => 1, // (th) => 毛先の長さのばらつき。毛がふちに沿って横へ流れる所では小さくする（大きいと、ちぎれた線が並ぶ）
+  fray = () => 1, // (th) => ふちでの、毛先の長さと束のでこぼこのばらつき。毛がふちに沿って横へ流れる所には毛先が並ばないので、小さくする（大きいと、ふちが波打ち、ちぎれた線や、明るい髪色でのまだらな影になる）
   grain = 0, // 縮れた毛の、細かいでこぼこ(m)
   bare = false, // 縮れ毛など、束を彫らない面か
 }) {
@@ -2580,9 +2580,10 @@ function mass(b, shape, detail, {
         lay = f < 0.8 ? f / 0.8 : 1 - smooth(0.8, 1, f); // 毛先へ向かって浮き、次の段で下がる
       }
     }
-    const bottom = line(th) + (few ? -0.15 * jag : jag * trimNear(th) * calm * (0.5 - tip * (mix(0.55, 1.15, lot) - 0.3 * (0.5 - hash(id2, 9)))));
-    const m = smooth(bottom - 0.006, bottom + soft, fy);
     const loose = fray(th);
+    const bottom = line(th) + (few ? -0.15 * jag : jag * trimNear(th) * calm * loose * (0.5 - tip * (mix(0.55, 1.15, lot) - 0.3 * (0.5 - hash(id2, 9)))));
+    const m = smooth(bottom - 0.006, bottom + soft, fy);
+    const relief = calm * mix(loose, 1, smooth(0, 0.8, m)); // 束の段と谷を彫る強さ
     let t = thick(th, fy);
     if (bare) {
       hill = 1;
@@ -2590,7 +2591,7 @@ function mass(b, shape, detail, {
       hair = [0.42 * (curl(0, 1) + curl(1, 2) + curl(2, 0)), v * 2.2]; // 毛筋を、小さく巻かせる
     }
     else t = mix(t, Math.min(t, EAR_ROOM), byEar(th, fy, thin));
-    t += calm * hill * ((lot - 0.5) * 0.26 * t + (layers ? step * (lay - 0.45) : 0)) - calm * depth * (1 - hill);
+    t += relief * hill * ((lot - 0.5) * 0.26 * t + (layers ? step * (lay - 0.45) : 0)) - relief * depth * (1 - hill);
     t -= parting * groove;
     if (grain) t += grain * (Math.sin(p[0] * 520 + Math.sin(p[1] * 410) * 2) * Math.sin(p[1] * 470 + Math.sin(p[2] * 390) * 2) * Math.sin(p[2] * 500));
     const light = mix(1, mix(0.5, 1, hill ** 0.7) * (layers ? mix(0.72, 1.05, lay) : 1), calm) * mix(0.86, 1, m) * (1 - 0.6 * groove);
@@ -2724,7 +2725,7 @@ const top = (fy, from = 0.35, to = 0.85) => smooth(from, to, fy);
 const deg = (th) => Math.abs(th) / RAD;
 const sway = (r, x) => (r() - 0.5) * 2 * x;
 
-/** 真ん中で分けた髪の、額の毛先のばらつき。分け目の近くでは、毛が生え際に沿って横へ流れる */
+/** 真ん中で分けた髪の、額の生え際のばらつき。分け目の近くでは、毛が生え際に沿って横へ流れる */
 const SMOOTH_FRONT = (th) => mix(0.2, 1, smooth(14, 40, deg(th)));
 /** ロングの髪の厚み(m)。ヘアバンドも、この厚みの上に乗る */
 const LONG_HAIR = (th, fy) => 0.0092 + 0.0066 * top(fy, 0, 0.8);
@@ -2786,7 +2787,7 @@ const STYLES = Object.freeze({
     build({ b, shape, detail, next }) {
       const part = (th, fy) => { const { p } = headPoint(shape, th, fy); return 1 - 0.6 * bell(p[0], 0, 0.007) * smooth(-0.06, -0.015, p[2]); };
       const thick = (th, fy) => (0.0085 + 0.0118 * top(fy, 0.05, 0.75)) * part(th, fy);
-      const line = (th) => hairline(th) - 0.12 * bell(deg(th), 74, 20) - 0.05 * bell(deg(th), 104, 16);
+      const line = (th) => hairline(th, SMOOTH_FRONT(th)) - 0.12 * bell(deg(th), 74, 20) - 0.05 * bell(deg(th), 104, 16);
       mass(b, shape, detail, { thick, line, flow: comb([0, 1.25], [0, -0.42]), clumps: 24, depth: 0.0036, layers: 1.6, step: 0.0036, jag: 0.1, soft: 0.085, fray: SMOOTH_FRONT });
       for (const d of [-1, 1]) {
         spread(detail.fringe * 0.6, next, (k, r) => {
@@ -2865,7 +2866,7 @@ const STYLES = Object.freeze({
     band: true,
     build({ b, shape, detail, next }) {
       const thick = LONG_HAIR;
-      const line = (th) => hairline(th) - 0.05 * bell(deg(th), 102, 16);
+      const line = (th) => hairline(th, SMOOTH_FRONT(th)) - 0.05 * bell(deg(th), 102, 16);
       mass(b, shape, detail, { thick, line, flow: comb([0, 1.35], [0, -0.3]), clumps: 26, depth: 0.0036, layers: 0.8, step: 0.0028, jag: 0.03, soft: 0.11, thin: 0.36, fray: SMOOTH_FRONT, press: (th, fy) => bell(fy, bandAt(th), 0.055) });
       veil(b, shape, detail);
     },
