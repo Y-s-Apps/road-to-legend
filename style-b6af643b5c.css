@@ -754,26 +754,38 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 /* メニュー各画面 */
 
 /* タイトル：イラストを全面に敷き、夜空にロゴ、いちばん下にだけボタンを置く */
-.title { background: #060a14; color: #fff; justify-content: space-between; overflow: hidden; }
+.title {
+  /* 絵（1080×1920）は、画面を覆う大きさまで広げる。--dot は、絵の1点が画面で何pxになるか。
+     絵のほうが縦に長くて余るときは、足もと（絵の上から1276点）がメニューのすぐ上に来るまで絵を下げて、ロゴを置く夜空を広くとる（--art は、絵の上の端の位置）。
+     --hair は、髪のてっぺん（688点）が画面の上から何pxに来るか。--menu は下のメニューの高さ、--air はくっつけないための間。絵を替えたら、688 と 1276 を測り直す */
+  --air: 1.1dvh; --menu: calc(155px + var(--bottom)); --dot: max(min(100vw, 540px) / 1080, 100dvh / 1920);
+  --art: clamp(100dvh - 1920 * var(--dot), 100dvh - var(--menu) - var(--air) - 1276 * var(--dot), 0px); --hair: calc(var(--art) + 688 * var(--dot));
+  background: #060a14; color: #fff; justify-content: space-between; overflow: hidden;
+}
 .title-art { position: absolute; inset: 0; overflow: hidden; }
-.title-art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 58%; display: block; animation: drift 16s cubic-bezier(.2, .6, .3, 1) both; }
+.title-art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% var(--art); display: block; animation: drift 16s cubic-bezier(.2, .6, .3, 1) both; }
 .title-art::after {
   content: ""; position: absolute; inset: 0;
   background: linear-gradient(180deg, rgba(4, 8, 20, .72) 0, rgba(4, 8, 20, .3) 22%, rgba(4, 8, 20, 0) 38%, rgba(4, 8, 20, 0) 68%, rgba(4, 9, 14, .62) 84%, rgba(3, 7, 11, .92) 100%);
 }
 @keyframes drift { from { transform: scale(1.1) translateY(1.6%); } to { transform: scale(1.001); } }
 
-.logo { position: relative; padding: calc(clamp(18px, 4.6dvh, 44px) + var(--top)) 14px 0; pointer-events: none; text-align: center; }
-.logo-sub { display: inline-block; font: italic 800 clamp(13px, 2dvh, 17px)/1 var(--num); letter-spacing: .3em; padding: 5px 14px 4px 18px; background: var(--mark); color: var(--on); clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); animation: wipe .5s .25s cubic-bezier(.2, .8, .2, 1) backwards; }
-/* 1行ごとの文字数（--n）から大きさを決め、どの行も同じ幅にそろえて重ねる */
-.logo h1 { --logo-w: min(80vw, 400px, 47dvh); display: grid; justify-items: center; margin-top: 8px; animation: logoin .55s cubic-bezier(.16, .9, .2, 1) backwards; }
+/* 選手の頭にかからないように、ロゴの幅の上限（--fit）を、髪の上に空いている高さから決める。28px は、帯の上下の余白9・見出しの上8・下の線の上6と太さ5。パソコンの低い窓などで空きがまったくないときも、80px は残す */
+.logo {
+  --head: calc(clamp(18px, 4.6dvh, 44px) + var(--top)); --small: clamp(13px, 2dvh, 17px);
+  --fit: max(80px, (var(--hair) - var(--air) - var(--head) - var(--small) - 28px) / (.86 * var(--rows, .6)));
+  position: relative; padding: var(--head) 14px 0; pointer-events: none; text-align: center;
+}
+.logo-sub { display: block; width: fit-content; margin: 0 auto; font: italic 800 var(--small)/1 var(--num); letter-spacing: .3em; padding: 5px 14px 4px 18px; background: var(--mark); color: var(--on); clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); animation: wipe .5s .25s cubic-bezier(.2, .8, .2, 1) backwards; }
+/* 1行ごとの文字数（--n）から大きさを決め、どの行も同じ幅にそろえて重ねる。--rows は、幅を1としたときの、全部の行の文字の大きさの合計（title.js） */
+.logo h1 { --logo-w: min(80vw, 400px, 47dvh, var(--fit)); display: grid; justify-items: center; margin-top: 8px; animation: logoin .55s cubic-bezier(.16, .9, .2, 1) backwards; }
 .logo h1 span {
   display: block; font: italic 800 calc(var(--logo-w) / var(--n, 4))/.86 var(--display); white-space: nowrap; letter-spacing: -.01em;
   color: #fff; -webkit-text-stroke: .012em #fff; text-shadow: 0 .03em 0 #0b1c4a, 0 .06em .34em rgba(0, 0, 0, .75);
 }
-.logo-line { position: relative; height: 5px; margin: 6px auto 0; width: min(72vw, 390px); background: linear-gradient(100deg, transparent 0 8%, var(--mark) 8% 78%, transparent 78% 81%, #fff 81% 92%, transparent 92%); animation: wipe .6s .35s cubic-bezier(.2, .8, .2, 1) backwards; }
+.logo-line { position: relative; height: 5px; margin: 6px auto 0; width: min(72vw, 390px, .9 * var(--fit)); background: linear-gradient(100deg, transparent 0 8%, var(--mark) 8% 78%, transparent 78% 81%, #fff 81% 92%, transparent 92%); animation: wipe .6s .35s cubic-bezier(.2, .8, .2, 1) backwards; }
 @keyframes logoin { from { transform: translateX(-34px) skewX(-14deg) scale(1.12); opacity: 0; } }
-@media (min-aspect-ratio: 9/14) { .logo h1 { --logo-w: min(66vw, 300px, 38dvh); } }
+@media (min-aspect-ratio: 9/14) { .logo h1 { --logo-w: min(66vw, 300px, 38dvh, var(--fit)); } }
 
 .title-foot { position: relative; padding: 0 16px calc(4px + var(--bottom)); display: grid; gap: 4px; }
 .title-menu { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }

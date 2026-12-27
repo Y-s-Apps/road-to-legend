@@ -13205,10 +13205,11 @@ function titleScreen(app) {
     if (!isPersistent) app.toast('この環境では端末に保存できません。引き継ぎコードを控えてください', 4200);
   };
 
+  const wide = GAME.logo.map((line) => widthOf(line).toFixed(2));
   const el = h('main.screen.title',
     h('div.title-art', h('img', { src: './title-9558924089.jpg', alt: '', width: 1080, height: 1920, decoding: 'async', draggable: 'false' })),
-    h('header.logo', h('span.logo-sub', document.createTextNode(GAME.sub)),
-      h('h1', { 'aria-label': GAME.title }, GAME.logo.map((line) => h('span', { style: { '--n': widthOf(line).toFixed(2) } }, document.createTextNode(line)))), h('div.logo-line')),
+    h('header.logo', { style: { '--rows': wide.reduce((sum, n) => sum + 1 / n, 0).toFixed(4) } }, h('span.logo-sub', document.createTextNode(GAME.sub)),
+      h('h1', { 'aria-label': GAME.title }, GAME.logo.map((line, i) => h('span', { style: { '--n': wide[i] } }, document.createTextNode(line)))), h('div.logo-line')),
     h('div.title-foot', fresher, menu,
       h('div.title-row', h('p.title-note', `非公式の個人ゲーム　Ver ${GAME.version}`), legends, h('button.title-gear', { onclick: () => { sfx.tap(); app.go('settings', { from: 'title' }); } }, '設定'))));
 
