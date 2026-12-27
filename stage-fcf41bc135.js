@@ -2450,6 +2450,10 @@ function comb(front, back = front) {
   };
 }
 
+/** 耳の付け根のまわり（1=耳の真下）。ここの髪が厚いと、耳のふちより外へ出て、耳が欠けて見える */
+const byEar = (th, fy) => { const a = Math.abs(th) / RAD; return smooth(74, 83, a) * smooth(114, 105, a) * smooth(-0.4, -0.28, fy) * smooth(0.4, 0.26, fy); };
+const EAR_ROOM = 0.0042; // 耳の下をくぐる髪の、いちばん厚い所(m)
+
 /** 頭皮に沿った、束の丸みと段のある1枚の面 */
 function mass(b, shape, detail, {
   thick, // (th, fy) => 厚み(m)
@@ -2468,8 +2472,9 @@ function mass(b, shape, detail, {
   const carve = bare ? 0 : detail.carve;
   b.grid(cols, rows, (s, v) => {
     const [th, u] = at(s);
-    // 遠くの選手では、横の段も生え際に沿わせる。段が生え際を斜めに横切ると、少ない面ではぎざぎざになる
-    const fy = few ? Math.sin(mix(Math.asin(Math.max(floor, line(th) - 0.15 * jag - 0.034)), Math.PI / 2, v ** 1.5)) : Math.sin(mix(Math.asin(floor), Math.PI / 2, v));
+    // 試合中の選手では、横の段も生え際に沿わせる。段が生え際を斜めに横切ると、少ない面ではぎざぎざになる
+    const from = rows < 60 ? Math.max(floor, line(th) - (few ? 0.15 : 0.7) * jag - 0.034) : floor;
+    const fy = Math.sin(mix(Math.asin(from), Math.PI / 2, few ? v ** 1.5 : v));
     const { p, n } = headPoint(shape, th, fy);
     let hill = 1; // 束の中央=1、束と束の谷=0
     let lay = 0.5;
@@ -2496,6 +2501,7 @@ function mass(b, shape, detail, {
     const m = smooth(bottom - 0.006, bottom + soft, fy);
     let t = thick(th, fy);
     if (bare) hill = 1;
+    else t = mix(t, Math.min(t, EAR_ROOM), byEar(th, fy));
     t += calm * hill * ((lot - 0.5) * 0.26 * t + (layers ? step * (lay - 0.45) : 0)) - calm * depth * (1 - hill);
     if (grain) t += grain * (Math.sin(p[0] * 520 + Math.sin(p[1] * 410) * 2) * Math.sin(p[1] * 470 + Math.sin(p[2] * 390) * 2) * Math.sin(p[2] * 500));
     const light = mix(1, mix(0.5, 1, hill ** 0.7) * (layers ? mix(0.72, 1.05, lay) : 1), calm) * mix(0.86, 1, m);
