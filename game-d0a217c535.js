@@ -24033,7 +24033,7 @@ function $use(path) {
 }
 /** 3Dの部品を借りる。はじめてのときに、3Dの分をまとめて読む */
 async function $far(path) {
-  const stage = await import('./stage-0bfbcac8d8.js');
+  const stage = await import('./stage-ad0a5ded79.js');
   if (!$made.has(path) && !$parts[path]) {
     for (const [name, it] of Object.entries(stage.outside)) $made.set(name, it);
     Object.assign($parts, stage.parts($use));

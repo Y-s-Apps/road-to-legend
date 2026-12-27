@@ -929,7 +929,7 @@ Object.assign($out, { CameraRig });
 },
 
 'js/player/mesh-kit.js': ($out) => {
-Object.assign($out, { curve, spline, seeded });
+Object.assign($out, { spline, seeded });
 // 形を作る共通の道具。頂点の計算だけを受け持ち、THREE は引数でもらう。
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -937,19 +937,9 @@ const mix = (a, b, t) => a + (b - a) * t;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const bell = (x, at, width) => Math.exp(-(((x - at) / width) ** 2));
 
-/** [[x, y], ...] の折れ線をなめらかに読む */
-function curve(points, x) {
-  if (x <= points[0][0]) return points[0][1];
-  for (let i = 1; i < points.length; i++) {
-    const [x1, y1] = points[i];
-    if (x <= x1) { const [x0, y0] = points[i - 1]; return mix(y0, y1, smooth(x0, x1, x)); }
-  }
-  return points[points.length - 1][1];
-}
-
 /**
  * [[x, y], ...] の点を順に通る、なめらかな曲線を作る（x は小さい順）。点と点の間で行きすぎないので、並べた点のとおりの形になる。
- * curve() は点ごとに傾きが0になり、鼻すじのような長い斜面では段に見える。体の線にはこちらを使う
+ * 点ごとに傾きを0にしないので、鼻すじや生え際のような長い斜面が、段に見えない
  */
 function spline(points) {
   const n = points.length;
@@ -1379,7 +1369,7 @@ Object.assign($out, { BASE_HEIGHT, RIG, BONE, BONES, J, JOINTS, Rig });
 },
 
 'js/player/body-3d.js': ($out) => {
-Object.assign($out, { bodyGeometry });
+Object.assign($out, { neckGirth, bodyGeometry });
 // 選手の体の表面。首・シャツ・袖・腕・手・パンツ・脚・ソックス・靴を1枚の面にまとめて、骨組み（rig-3d.js）に沿わせる。
 //
 // ・断面の輪を並べて筒を作り、輪ごとに「どの骨にどれだけ付いていくか」を持たせる。肩・ひじ・股・ひざは、
@@ -1393,7 +1383,7 @@ const { tileUV } = $use('js/player/atlas-3d.js');
 
 /** 細かさ。edit=選手作成と写真、match=操作選手、crowd=ほかの選手。shorts は12の倍数（脚の筒が、そのうち3分の2の数で付く） */
 const FINE = Object.freeze({
-  edit: { steps: 4, torso: [26, 14, 5], neck: 26, shirt: 56, sleeve: 30, arm: 22, shorts: 48, leg: 28, ball: [18, 12], boot: [26, 18], finger: true },
+  edit: { steps: 4, torso: [26, 14, 5], neck: 36, shirt: 56, sleeve: 30, arm: 22, shorts: 48, leg: 28, ball: [18, 12], boot: [26, 18], finger: true },
   match: { steps: 3, torso: [18, 9, 5], neck: 16, shirt: 40, sleeve: 24, arm: 16, shorts: 36, leg: 22, ball: [12, 8], boot: [20, 13], finger: true },
   crowd: { steps: 1, torso: [6, 4, 2], neck: 6, shirt: 18, sleeve: 11, arm: 7, shorts: 12, leg: 10, ball: [7, 4], boot: [10, 7], finger: false },
 });
@@ -1604,6 +1594,16 @@ const CHEST = Object.freeze([
   [1.505, 0.0645, 0.0545, 0.0635, -0.01, 2], [1.54, NECK_SIZE.x, NECK_SIZE.front, NECK_SIZE.back, NECK_SIZE.shift, 2], [1.58, 0.0625, 0.0425, 0.0615, -0.007, 2], [1.615, 0.058, 0.034, 0.058, -0.006, 2],
 ]);
 
+/** 高さ y での、首の太さ [横の半径, 前の半径, 後ろの半径, 前後のずれ]（m）。頭の皮（head-3d.js）を、首の面にぴったり沿わせるために使う */
+function neckGirth(y) {
+  const n = CHEST.length;
+  let i = 0;
+  while (i < n - 2 && y > CHEST[i + 1][0]) i++;
+  const t = clamp((y - CHEST[i][0]) / (CHEST[i + 1][0] - CHEST[i][0]), 0, 1);
+  const at = (q, c) => CHEST[clamp(q, 0, n - 1)][c];
+  return [1, 2, 3, 4].map((c) => spline(at(i - 1, c), at(i, c), at(i + 1, c), at(i + 2, c), t));
+}
+
 /** 断面の表から、高さを選んで表面の点 [x, z] を返す関数を作る。u は1周（0=正面、0.25=左、0.5=背中） */
 function skinOf(rows, k, sq) {
   const size = (part) => (part <= 1 ? mix(k.waist, k.chest, part) : mix(k.chest, k.neck, part - 1));
@@ -1700,7 +1700,8 @@ function neck(s, f, k) {
   s.sheet(rows, f.shirt, (r, c) => {
     const u = c / f.shirt;
     const y = mix(lo, hi, r / rows);
-    const [x, z] = skin(u, y);
+    const thin = 1 - 0.03 * smooth(1.5, 1.52, y); // 頭の皮に覆われる所は、少し細くして、皮の外へ突き出さない
+    const [x, z] = skin(u, y).map((v) => v * thin);
     const l = Math.hypot(x, z) || 1;
     const front = z > 0 ? 1 : 0;
     const side = Math.abs(x);
@@ -1708,9 +1709,9 @@ function neck(s, f, k) {
     const push = front * (
       0.0042 * bell(y, 1.437 + side * 0.12, 0.009) * smooth(0.012, 0.03, side) * smooth(0.12, 0.085, side) // 鎖骨
       - 0.0045 * bell(y, 1.452, 0.012) * bell(x, 0, 0.013) // 鎖骨の間のくぼみ
-      + 0.0028 * bell(side, cord, 0.011) * smooth(1.445, 1.47, y) * smooth(1.6, 1.56, y)
-      + 0.0022 * bell(y, 1.535, 0.014) * bell(x, 0, 0.012)); // のどぼとけ
-    const bend = smooth(1.452, 1.528, y); // 頭の皮が首に重なる高さ（およそ1.53）から上は、頭といっしょに動く。首を振っても、つなぎ目がずれない
+      + 0.0028 * bell(side, cord, 0.011) * smooth(1.445, 1.465, y) * smooth(1.492, 1.468, y) // 筋は、頭の皮がかぶる高さの手前で消す
+      + 0.0022 * bell(y, 1.473, 0.01) * bell(x, 0, 0.012)); // のどぼとけ
+    const bend = smooth(1.43, 1.487, y); // 頭の皮が首に重なる高さ（およそ1.49）から上は、頭といっしょに動く。首を振っても、つなぎ目がずれない
     const w = new Float32Array(BONES);
     w[BONE.torso] = 1 - bend; w[BONE.head] = bend;
     // 襟の内側とあごの下は、少し暗い
@@ -2052,13 +2053,13 @@ function bodyGeometry(THREE, k, quality) {
   legs(s, f, k);
   return s.build(THREE);
 }
-Object.assign($out, { COLLAR_BAND, NECK_SIZE, throatShade });
+Object.assign($out, { COLLAR_BAND, throatShade });
 },
 
 'js/player/head-3d.js': ($out) => {
 Object.assign($out, { uOf, headPoint, headGeometry });
 // 頭の形。輪郭と鼻の選択を、頭の表面の位置の式に変える。髪とひげも同じ式の上に乗る。
-const { NECK_SIZE, throatShade } = $use('js/player/body-3d.js');
+const { neckGirth, throatShade } = $use('js/player/body-3d.js');
 const { RIG } = $use('js/player/rig-3d.js');
 const { MeshBuilder, bell, clamp, mix, smooth, spline } = $use('js/player/mesh-kit.js');
 
@@ -2192,50 +2193,61 @@ function skull(shape, th, fy) {
 }
 
 // ---- あごの裏と、首への流れ ------------------------------------------------
-// あごの線（エラの角から先は、耳たぶの下へ上がる線）から下は、頭の面の傾きのまま丸く折れ、くぼみながら首の面に沿って下りる1本の曲線にする。
-// あご先でも、エラでも、うなじでも同じ式なので、ふちの角や、途中で切れる影の筋ができない。
+// あごの線（エラの角から先は、耳たぶの下へ上がる線）から下は、頭の面の傾きのまま丸く折れて、首のまわりの「輪」へ下りる1本の曲線にする。
+// 輪の高さは、のどからうなじまでほぼ同じ。エラの角は輪より高いので、エラの下は、首の面へなだらかに下りる斜面になる。
+// 輪をあごの線に沿って上げると、首がエラの裏へ突き刺さって見える。
 
 /** 足もとから頭の付け根までの高さ(m) */
 const NECK_BASE = RIG.hips + RIG.spine + RIG.neck[1];
-/** 頭の寸法で表した首の断面 [横の半径, 前の半径, 後ろの半径, 前後のずれ] */
-const neckOf = ({ neck }) => [(NECK_SIZE.x * neck) / HEAD_SCALE[0], (NECK_SIZE.front * neck) / HEAD_SCALE[2], (NECK_SIZE.back * neck) / HEAD_SCALE[2], (NECK_SIZE.shift * neck) / HEAD_SCALE[2]];
+/** 頭の寸法の高さ y での、首の断面 [横の半径, 前の半径, 後ろの半径, 前後のずれ] */
+const neckOf = ({ neck }, y) => {
+  const [x, front, back, shift] = neckGirth(NECK_BASE + y * HEAD_SCALE[1]);
+  return [(x * neck) / HEAD_SCALE[0], (front * neck) / HEAD_SCALE[2], (back * neck) / HEAD_SCALE[2], (shift - RIG.neck[2]) / HEAD_SCALE[2]];
+};
 /** 首の真ん中から見た、点の遠さ。1で、首の表面 */
 const awayFrom = ([ax, front, rear, shift], x, z) => Math.hypot(x / ax, (z - shift) / (z > shift ? front : rear)) || 1e-6;
 
 /** あごの線の高さ（顔の座標）。cos は向きの余弦。正面から頬まではあごのふち。エラの角から後ろは、耳たぶの下まで上がって、うなじへ続く */
-const edgeAt = (cos) => mix(JAW_Y, -0.16, smooth(0.42, -0.35, cos));
+const edgeAt = (cos) => mix(JAW_Y, -0.16, smooth(0.42, -0.12, cos));
+/** 首の面にとけこむ輪の高さ（頭の寸法）。あごの短い輪郭ほど高い */
+const ringAt = (shape, cos) => HEAD.cy - mix(0.109 * shape.tall, 0.101, smooth(0.7, 0, cos));
+/** あごの線から面の端までのうち、輪に着くまでの割合。残りは、首の面に重ねたまま、すかして消す端 */
+const RING = 0.84;
+const HIDE = 0.014; // すかして消す幅(m)
+/** あごの線での折れの丸みと、輪へ着く前のくぼみの長さ（m）。[正面, 耳の下, 後ろ]。後ろは、折れ目が耳の高さの横線に見えないように、大きく丸める */
+const BEND = [0.0125, 0.014, 0.03];
+const LAND = [0.036, 0.044, 0.036];
+const around = ([a, b, c], cos) => mix(mix(a, b, smooth(0.42, -0.1, cos)), c, smooth(0, -0.42, cos));
 
-/** あごの線から下の点。頭の面の傾きのまま丸く折れて、首の中へ引きこむ。t は、0=あごの線、1=首の中に隠れる端 */
+/** あごの線から下の点。t は、0=あごの線、RING=首の表面にぴったり付く輪、1=すけて消える端 */
 function under(shape, th, start, t) {
   const cos = Math.cos(th);
   const from = skull(shape, th, start);
   const above = skull(shape, th, start + 0.03);
-  const size = neckOf(shape);
-  const away = awayFrom(size, from[0], from[2]);
-  const on = (k, y) => [(from[0] / away) * k, y, size[3] + ((from[2] - size[3]) / away) * k]; // 首の真ん中から同じ向きに、首の太さの k 倍の所
-  const back = smooth(0.42, -0.2, cos);
-  const drop = from.map((v, i) => v - above[i]);
-  const bend = mix(0.0125, 0.017, back) / (Math.hypot(...drop) || 1); // 折れ目の丸み
-  const meet = mix(from[1] + 0.03 * shape.tall, HEAD.cy - 0.058, smooth(0.75, -0.1, cos)); // 首にぶつかる高さ
-  const [b, c, d] = [from.map((v, i) => v + drop[i] * bend), on(mix(0.78, 0.56, back), meet), on(mix(0.5, 0.2, back), meet - mix(0.018, 0.04, back))];
-  const s = 1 - t;
-  return from.map((v, i) => s ** 3 * v + 3 * s * s * t * b[i] + 3 * s * t * t * c[i] + t ** 3 * d[i]);
-}
-
-/**
- * 頭と首を、くぼみを付けてなめらかにつなぐ。頭と首を別々の丸い形のまま重ねると、境目が筋になり、頭が首に乗って見える
- * @param t あごの線から面の端まで（0〜1）。端へ行くほど首の中へ沈めて隠し、首をひねっても外へ出さない
- */
-function join(shape, [x, y, z], cos, t) {
-  const low = smooth(-0.004, -0.032, y - HEAD.cy);
-  if (low === 0) return [x, y, z];
-  const size = neckOf(shape);
-  const away = awayFrom(size, x, z);
-  const neck = 1.01 - 0.3 * smooth(0.62, 1, t);
-  const soft = mix(0.26, 0.46, smooth(0.6, -0.3, cos)); // くぼみのなめらかさ
-  const h = Math.max(0, soft - Math.abs(away - neck)) / soft;
-  const k = mix(1, (Math.max(away, neck) + (h * h * soft) / 4) / away, low);
-  return [x * k, y, size[3] + (z - size[3]) * k];
+  const ring = ringAt(shape, cos);
+  // 首の真ん中から見た [遠さ, 高さ] で曲線を引き、向きは変えずに下ろす。遠さが1を下回らないので、首の面がエラの下から突き出ない
+  const size = neckOf(shape, ring);
+  const flat = ([x, y, z]) => [awayFrom(size, x, z), y];
+  const [p0, p1] = [flat(from), flat(above)];
+  const back = smooth(0.42, -0.1, cos);
+  const slope = [p0[0] - p1[0], p0[1] - p1[1]];
+  const bend = around(BEND, cos) / (Math.hypot(slope[0] * size[0], slope[1]) || 1); // 折れ目の丸み
+  const e = Math.max(0, (t - RING) / (1 - RING));
+  const q = Math.min(1, t / RING) ** mix(1.25, 1.1, back);
+  const s = 1 - q;
+  const inner = 1.006; // 首の面の、ごくわずかに外
+  const b = [Math.max(mix(inner, p0[0], 0.3), p0[0] + slope[0] * bend), p0[1] + slope[1] * bend];
+  const c = [inner, ring + around(LAND, cos)]; // 首の面に沿って着く
+  const at = (i, d) => s ** 3 * p0[i] + 3 * s * s * q * b[i] + 3 * s * q * q * c[i] + q ** 3 * d;
+  const far = e > 0 ? mix(inner, 1, e) : at(0, inner);
+  const y = e > 0 ? ring - HIDE * e : at(1, ring);
+  // 遠さを、その高さの首の太さに合わせて位置へ戻す
+  const own = neckOf(shape, y);
+  const k = far / p0[0];
+  const fit = smooth(0, 1, q);
+  const ax = mix(size[0], own[0], fit) / size[0];
+  const dz = from[2] > size[3] ? mix(size[1], own[1], fit) / size[1] : mix(size[2], own[2], fit) / size[2];
+  return [from[0] * k * ax, y, mix(size[3], own[3], fit) + (from[2] - size[3]) * k * dz];
 }
 
 /**
@@ -2248,7 +2260,7 @@ function headPoint(shape, th, fy) {
   const cos = Math.cos(th);
   const start = edgeAt(cos);
   const t = Math.max(0, (start - fy) / (1 + start));
-  const p = join(shape, t > 0 ? under(shape, th, start, t) : skull(shape, th, fy), cos, t);
+  const p = t > 0 ? under(shape, th, start, t) : skull(shape, th, fy);
   const flat = Math.sqrt(Math.max(0, 1 - fy * fy));
   const n = [Math.sin(th) * flat / HEAD.rx, fy / HEAD.ry, Math.cos(th) * flat / HEAD.rz];
   const l = Math.hypot(...n);
@@ -2258,7 +2270,7 @@ function headPoint(shape, th, fy) {
 /** 面の細かさの配り方。鼻・口・目のある正面を細かく、髪に隠れる後ろを粗くする */
 const FINE = 0.68;
 const meshAngle = (u) => { const t = u * 2 - 1; return Math.PI * t - FINE * Math.sin(Math.PI * t); };
-const rowWeight = (fy) => 0.62 + 2.1 * bell(fy, -0.27, 0.11) + 1.1 * bell(fy, MOUTH_Y, 0.075) + 0.8 * bell(fy, 0.02, 0.12) + 0.5 * bell(fy, -0.8, 0.07) + 2.4 * bell(fy, -0.88, 0.026);
+const rowWeight = (fy) => 0.62 + 2.1 * bell(fy, -0.27, 0.11) + 1.1 * bell(fy, MOUTH_Y, 0.075) + 0.8 * bell(fy, 0.02, 0.12) + 0.5 * bell(fy, -0.8, 0.07) + 2.4 * bell(fy, -0.88, 0.026) + 1.6 * bell(fy, -0.95, 0.03);
 /** 段の番号から高さ（顔の座標）への表 */
 function rowHeights(rows) {
   const steps = 720;
@@ -2280,11 +2292,9 @@ function rowHeights(rows) {
  */
 function headGeometry(THREE, shape, cols, rows, ear) {
   const heights = rowHeights(rows);
-  const size = neckOf(shape);
-  const [ax, front, rear, shift] = size;
   const shades = [];
   const spots = []; // 頂点ごとの [向き, 高さ]
-  const b = new MeshBuilder({ shaded: true }).grid(cols, rows, (u, v) => {
+  const b = new MeshBuilder({ veiled: true }).grid(cols, rows, (u, v) => {
     const th = meshAngle(u);
     // あごの線がいつも同じ段に来るように、段の高さを向きごとにずらす（線が面の途中を斜めに横切ると、細かいしわになる）
     const h = clamp(heights[Math.round(v * rows)], -1, 1);
@@ -2292,17 +2302,19 @@ function headGeometry(THREE, shape, cols, rows, ear) {
     const fy = h >= 0 ? h : h >= JAW_Y ? (h / JAW_Y) * edge : edge + ((JAW_Y - h) / (1 + JAW_Y)) * (-1 - edge);
     const { p } = headPoint(shape, th, fy);
     // あごの線から下は、首に近づくほど、首の肌と同じ影へそろえる
+    const size = neckOf(shape, p[1]);
     const near = smooth(1.45, 1.04, awayFrom(size, p[0], p[2])) * smooth(0, 0.12, (edge - fy) / (1 + edge));
     spots.push([th, fy]);
-    shades.push(mix(1, throatShade(p[0] * HEAD_SCALE[0], NECK_BASE + p[1] * HEAD_SCALE[1], (p[2] - shift) * HEAD_SCALE[2]), near));
-    return [...p, uOf(th), Math.asin(fy) / Math.PI + 0.5];
+    shades.push(mix(1, throatShade(p[0] * HEAD_SCALE[0], NECK_BASE + p[1] * HEAD_SCALE[1], (p[2] - size[3]) * HEAD_SCALE[2]), near));
+    const end = ((edge - fy) / (1 + edge) - RING) / (1 - RING); // 首の肌との境目が線に見えないように、少しずつすかす（skin-light.js の VEIL）
+    return [...p, uOf(th), Math.asin(fy) / Math.PI + 0.5, 1, smooth(0.95, 0.05, end)];
   });
   const skin = b.count;
   addEar(b, shape, 1, ...ear);
   addEar(b, shape, -1, ...ear);
   const g = b.build(THREE);
   const { position: at, normal } = g.attributes;
-  shades.forEach((v, i) => g.attributes.color.setXYZ(i, v, v, v));
+  shades.forEach((v, i) => g.attributes.color.setXYZ(i, v, v, v)); // 4つ目の値（濃さ）は、そのまま残す
   // 頂点の間が広い試合中の選手は、耳の後ろから首への面の向きを、式から直に求める。面の割り方が、しわに見えない
   if (cols < 100) spots.forEach(([th, fy], i) => {
     const k = smooth(0.2, -0.15, Math.cos(th)) * smooth(0.08, -0.08, fy);
@@ -2315,15 +2327,18 @@ function headGeometry(THREE, shape, cols, rows, ear) {
     const long = Math.hypot(...m) || 1;
     normal.setXYZ(i, m[0] / long, m[1] / long, m[2] / long);
   });
-  // 首に沿う所は、面の向きも首とそろえる（光の当たり方が変わって、つなぎ目が線に見えないように）
+  // 輪から下は、面の向きも首とそろえる（光の当たり方が変わって、つなぎ目が線に見えないように）
   for (let i = 0; i < skin; i++) {
-    const [x, y, z] = [at.getX(i), at.getY(i) - HEAD.cy, at.getZ(i)];
-    const k = smooth(-0.036, -0.062, y) * smooth(1.12, 1.01, awayFrom(size, x, z));
+    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
+    const ring = ringAt(shape, Math.cos(spots[i][0]));
+    const k = smooth(ring + 0.014, ring + 0.004, y);
     if (k === 0) continue;
-    const depth = z > shift ? front : rear;
-    const [nx, nz] = [x / ax ** 2, (z - shift) / depth ** 2];
-    const l = Math.hypot(nx, nz) || 1;
-    const n = [mix(normal.getX(i), nx / l, k), mix(normal.getY(i), 0, k), mix(normal.getZ(i), nz / l, k)];
+    const far = (yy) => awayFrom(neckOf(shape, yy), x, z);
+    if (far(y) > 1.03) continue; // あごの裏
+    const [ax, front, rear, shift] = neckOf(shape, y);
+    const [nx, ny, nz] = [x / ax ** 2, (far(y + 0.004) - far(y - 0.004)) / 0.008, (z - shift) / (z > shift ? front : rear) ** 2]; // 首は下へ行くほど太いので、少し上を向く
+    const l = Math.hypot(nx, ny, nz) || 1;
+    const n = [mix(normal.getX(i), nx / l, k), mix(normal.getY(i), ny / l, k), mix(normal.getZ(i), nz / l, k)];
     const long = Math.hypot(...n) || 1;
     normal.setXYZ(i, n[0] / long, n[1] / long, n[2] / long);
   }
@@ -2356,7 +2371,7 @@ function addEar(b, shape, side, cols, rows) {
       + 0.0042 * rim * bell(face, 0.93, 0.13)
       - 0.0032 * rim * bell(face, 0.74, 0.1)
       + 0.0032 * spine * bell(face, 0.56, 0.12)
-      - 0.0088 * smooth(0.0088, 0.0022, bowl)
+      - 0.0062 * smooth(0.0088, 0.0022, bowl)
       + 0.0042 * bell(fwd, 0.0098, 0.0032) * bell(up, -0.004, 0.0062) // 手前の出っぱり（耳珠）
       + 0.0016 * low * bell(face, 0.55, 0.5) // 耳たぶのふくらみ
       - 0.0075 * behind ** 0.8;
@@ -2370,23 +2385,38 @@ Object.assign($out, { HEAD, HEAD_SCALE, MOUTH_Y, JAW_Y, headShape, angleOf, sque
 },
 
 'js/player/hair-3d.js': ($out) => {
-Object.assign($out, { hairGeometry, bandGeometry, paintStrands, paintStubble });
+Object.assign($out, { hairUnder, hairGeometry, cropGeometry, bandGeometry, paintStrands, paintStubble });
 // 髪型の立体。頭の表面の式(head-3d.js)の上に、2種類の形を重ねて作る。
 //   ・かたまり(mass) … 頭に沿う1枚のなめらかな面。厚みで髪型の輪郭を作り、毛の流れに沿った大きな束の丸みと、
 //                       先が重なる段（レイヤー）を面そのものに彫り込む。球や円すいを並べないので、粒やとげに見えない
 //   ・毛束(tuft)     … 前髪・えり足・結んだ先など、面から離れて垂れる所だけに足す、幅の広いなめらかな束
-//   ・刈った毛(crop) … 坊主だけに使う。薄い面を何枚も重ね、上の面ほど粒をまばらに抜いて、1本ずつ立った短い毛と、すきまの地肌に見せる
+//   ・刈った毛(crop) … 坊主と、ツーブロック・後ろ結びの刈り上げに使う。薄い面を何枚も重ね、上の面ほど粒をまばらに抜いて、
+//                       1本ずつ立った短い毛と、すきまの地肌に見せる。材料が違うので、ほかの髪とは別の形にする（cropGeometry）
 // 毛の流れは「分け目（つむじ）の線」から外へ向かう。線を1点に縮めればつむじ、額の前に置けばオールバック、後ろの結び目に置けば結び髪になる。
 // 髪型を増やすときは STYLES に1つ足す。
-const { angleOf, headPoint, HEAD } = $use('js/player/head-3d.js');
-const { bell, clamp, curve, MeshBuilder, mix, smooth, seeded } = $use('js/player/mesh-kit.js');
+const { angleOf, headPoint, HEAD, uOf } = $use('js/player/head-3d.js');
+const { bell, clamp, MeshBuilder, mix, smooth, seeded, spline } = $use('js/player/mesh-kit.js');
 
 const RAD = Math.PI / 180;
 const TAU = Math.PI * 2;
 
 /** 生え際の高さ（顔の座標）。向き th は正面が0。84度あたりがもみあげ、180度がえり足 */
 const LINE = [[0, 0.592], [15, 0.612], [30, 0.602], [42, 0.548], [52, 0.474], [64, 0.35], [74, 0.12], [82, -0.12], [88, -0.1], [95, 0.17], [106, 0.15], [120, -0.06], [138, -0.34], [158, -0.47], [180, -0.49]];
-const hairline = (th) => curve(LINE, Math.abs(th) / RAD) + 0.008 * Math.sin(th * 23 + 1) + 0.006 * Math.sin(th * 41);
+const EDGE = spline(LINE);
+/** 刈った毛の生え際。そろえて刈ってあるので、ゆらぎのないなめらかな線 */
+const trimmed = (th) => EDGE(Math.abs(th) / RAD);
+/** 伸ばした髪の生え際。毛のばらつきのぶん、わずかにゆらぐ */
+const hairline = (th) => trimmed(th) + 0.008 * Math.sin(th * 23 + 1) + 0.006 * Math.sin(th * 41);
+/** 刈った毛が、生え際から上へ向かって濃くなりきるまでの幅（顔の座標）。額は狭く、耳の後ろからえり足は広い */
+const taper = (th) => mix(0.1, 0.27, smooth(92, 135, Math.abs(th) / RAD));
+
+/**
+ * 面の縦の列を置く向き。at(u) は [向き, 絵の横位置] を返す。
+ * cols が 0 のとき（列をあまり使えない、遠くの選手）は、生え際を決める点の真上にだけ列を置き、もみあげや耳の後ろの線が階段にならないようにする
+ */
+const SPOTS = LINE.map(([a]) => a * RAD);
+const FEW = [...SPOTS.slice(1).map((a) => -a).reverse(), ...SPOTS].map((th) => [th, uOf(th)]);
+const lanes = (cols) => (cols ? { cols, at: (u) => [angleOf(u), u] } : { cols: FEW.length - 1, at: (u) => FEW[Math.round(u * (FEW.length - 1))], few: true });
 
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -2431,14 +2461,15 @@ function mass(b, shape, detail, {
   skew = 0, // 線から離れるほど、流れを横へ曲げる強さ
   wave = null, // [幅, 細かさ] 束をうねらせる
   grain = 0, // 縮れた毛の、細かいでこぼこ(m)
-  bare = false, // 刈り上げなど、束を彫らない面か
-  glow = 1, // 明るさ。短く刈った所は、地肌が透けるぶん明るくする
+  bare = false, // 縮れ毛など、束を彫らない面か
 }) {
-  const [cols, rows] = detail.mass;
+  const [count, rows] = detail.mass;
+  const { cols, at, few } = lanes(count);
   const carve = bare ? 0 : detail.carve;
-  b.grid(cols, rows, (u, v) => {
-    const th = angleOf(u);
-    const fy = Math.sin(mix(Math.asin(floor), Math.PI / 2, v));
+  b.grid(cols, rows, (s, v) => {
+    const [th, u] = at(s);
+    // 遠くの選手では、横の段も生え際に沿わせる。段が生え際を斜めに横切ると、少ない面ではぎざぎざになる
+    const fy = few ? Math.sin(mix(Math.asin(Math.max(floor, line(th) - 0.15 * jag - 0.034)), Math.PI / 2, v ** 1.5)) : Math.sin(mix(Math.asin(floor), Math.PI / 2, v));
     const { p, n } = headPoint(shape, th, fy);
     let hill = 1; // 束の中央=1、束と束の谷=0
     let lay = 0.5;
@@ -2461,13 +2492,13 @@ function mass(b, shape, detail, {
         lay = f < 0.84 ? f / 0.84 : (1 - f) / 0.16; // 毛先へ向かって浮き、次の段で下がる
       }
     }
-    const bottom = line(th) + jag * calm * (0.5 - hill * mix(0.55, 1.15, lot) + 0.3 * (0.5 - hash(id2, 9)));
+    const bottom = line(th) + (few ? -0.15 * jag : jag * calm * (0.5 - hill * mix(0.55, 1.15, lot) + 0.3 * (0.5 - hash(id2, 9))));
     const m = smooth(bottom - 0.006, bottom + soft, fy);
     let t = thick(th, fy);
     if (bare) hill = 1;
     t += calm * hill * ((lot - 0.5) * 0.26 * t + (layers ? step * (lay - 0.45) : 0)) - calm * depth * (1 - hill);
     if (grain) t += grain * (Math.sin(p[0] * 520 + Math.sin(p[1] * 410) * 2) * Math.sin(p[1] * 470 + Math.sin(p[2] * 390) * 2) * Math.sin(p[2] * 500));
-    const light = mix(1, mix(0.5, 1, hill ** 0.7) * (layers ? mix(0.72, 1.05, lay) : 1), calm) * mix(0.86, 1, m) * glow;
+    const light = mix(1, mix(0.5, 1, hill ** 0.7) * (layers ? mix(0.72, 1.05, lay) : 1), calm) * mix(0.86, 1, m);
     // 毛先のふちは、毛筋ごとに長さを変えて肌へ溶けこませる（描くときに、濃さと毛筋の濃淡を比べて抜く）
     return [...add(p, n, mix(-0.004, Math.max(0.0012, t), m)), u * 9, v * 2.2, light, smooth(bottom - 0.03, bottom + soft * 0.8 + 0.03, fy)];
   });
@@ -2476,27 +2507,32 @@ function mass(b, shape, detail, {
 const LID = 0.6; // 刈った毛の粒の絵を、頭のまわりに巻く当て方から、頭頂から平らに広げる当て方へ切り替える高さ（つむじで粒が細く集まらないように）
 const TILE = 0.07; // 粒の絵1枚ぶんの長さ(m)
 
-/** 短く刈った毛。頂点には色の代わりに [明るさ, 地肌の透け, 0] と、その場所に残す毛の割合を入れる（skin-light.js の TIPS が粒の絵と比べて抜き、色を決める） */
-function crop(b, shape, detail, { high, line = hairline, floor = -0.62, glow = 1 }) {
-  const { sheets, cols, rows, lift } = detail.crop;
+/**
+ * 短く刈った毛。頂点には色の代わりに [明るさ, 地肌の透け, 生え際への近さ] と、その場所に残す毛の割合を入れる（skin-light.js の STUBBLE が粒の絵と比べて抜き、色を決める）。
+ * 生え際では、頭皮に描いたぼかし（face-texture.js の drawScalp）を先に始めて、その上に、地肌に近い色のまばらな毛から重ねる。濃い毛がいきなり並ぶと、散った粒の汚れに見える
+ */
+function crop(b, shape, detail, { high, glow = 1, whole = true }) { // whole: 頭のてっぺんまで刈ってあるか（false なら、横と後ろだけ）
+  const { sheets, rows, lift } = detail.crop;
+  const { cols, at } = lanes(detail.crop.cols);
   for (let i = 0; i < sheets; i++) {
     const k = 0.1 + (0.85 * i) / (sheets - 1); // 毛の根もとから先までの、どの高さの面か
     const sheet = (from, to, count, uv) => {
       const base = b.count;
       b.grid(cols, count, (u, v) => {
-        const th = angleOf(u);
-        const lat = mix(Math.asin(from), Math.asin(to), v);
+        const [th] = at(u);
+        const lat = mix(Math.asin(from(th)), Math.asin(to), v);
         const fy = Math.sin(lat);
         const { p, n } = headPoint(shape, th, fy);
-        const edge = line(th);
-        const fade = smooth(edge - 0.035, edge + mix(0.1, 0.27, smooth(92, 135, Math.abs(th) / RAD)), fy); // 生え際へ向かって、まばらで短くなる。えり足は、特になだらかに
+        const edge = trimmed(th);
+        const fade = smooth(edge - 0.02, edge + taper(th), fy); // 生え際へ向かって、まばらで短くなる。えり足は、特になだらかに
         const side = mix(0.72, 1, smooth(0.05, 0.62, fy)); // 横と後ろは、上より短い
-        return [...add(p, n, lift + high * k * side * mix(0.3, 1, fade)), ...uv(th, lat), [mix(0.62, 1.12, k) * glow, 0.14 * (1 - k) + 0.6 * (1 - side) + 0.34 * (1 - fade), 0], fade * mix(1, 0.37, k) * mix(0.9, 1, side)];
+        return [...add(p, n, lift + high * k * side * mix(0.08, 1, fade)), ...uv(th, lat), [mix(0.62, 1.12, k) * glow, Math.min(0.88, 0.14 * (1 - k) + 0.6 * (1 - side) + 0.55 * (1 - fade)), 1 - fade], fade * mix(1, 0.37, k) * mix(0.9, 1, side)];
       });
       return base;
     };
-    const ring = sheet(floor, LID, rows, (th, lat) => [(th * 0.085) / TILE, (lat * 0.11) / TILE]);
-    const lid = sheet(LID, 1, Math.max(3, Math.round(rows * 0.45)), (th, lat) => { const r = ((Math.PI / 2 - lat) * 0.095) / TILE; return [r * Math.sin(th), r * Math.cos(th)]; });
+    const ring = sheet((th) => trimmed(th) - 0.02, LID, rows, (th, lat) => [(th * 0.085) / TILE, (lat * 0.11) / TILE]); // 横の段を生え際に沿わせて、ぼかしを段々にしない
+    if (!whole) continue;
+    const lid = sheet(() => LID, 1, Math.max(3, Math.round(rows * 0.45)), (th, lat) => { const r = ((Math.PI / 2 - lat) * 0.095) / TILE; return [r * Math.sin(th), r * Math.cos(th)]; });
     for (let c = 0; c <= cols; c++) b.seams.push([ring + rows * (cols + 1) + c, lid + c]); // 上下のつなぎ目で、面の向きをそろえる
   }
 }
@@ -2575,7 +2611,7 @@ const spread = (n, next, fn) => { const m = Math.max(1, Math.round(n)); for (let
 const vary = (r, width, thick, tip) => ({ width: width * mix(0.78, 1.28, r()), thick: thick * mix(0.85, 1.15, r()), tip: tip * mix(0.8, 1.2, r()), light: mix(0.86, 1, r()) });
 
 // ---- 髪型 -----------------------------------------------------------------
-// under は頭皮に描く下地の濃さ（刈り上げの見え方）。
+// under は頭皮に描く下地の濃さ。crop は刈った毛 {from: 刈ってある範囲が始まる向き（度。0=頭全体）, high: 毛の長さ(m), glow: 明るさ（地肌が透けるぶん明るくする）}。
 
 const CROWN = [0.1, -0.5]; // つむじ
 const top = (fy, from = 0.35, to = 0.85) => smooth(from, to, fy);
@@ -2590,8 +2626,8 @@ const STYLES = Object.freeze({
 
   buzz: { // 坊主。数ミリに刈りそろえ、地肌が透ける
     under: 0.82,
-    crop: true,
-    build({ b, shape, detail }) { crop(b, shape, detail, { high: 0.0036, glow: 1.6 }); },
+    crop: { from: 0, high: 0.0036, glow: 1.6 },
+    build() {},
   },
 
   short: { // 額を出した短髪。上は前へ流して、毛先を軽く遊ばせる
@@ -2622,12 +2658,12 @@ const STYLES = Object.freeze({
   },
 
   twoblock: { // 横と後ろを刈り上げ、長めの上を左から右へ流してかぶせる
-    under: 0.62,
+    under: 0.72,
+    crop: { from: 60, high: 0.003, glow: 1.5 },
     build({ b, shape, detail, next }) {
       const step = (th) => mix(0.4, 0.17, smooth(78, 150, deg(th)));
       const line = (th) => Math.max(Math.min(hairline(th), 0.55), step(th));
       const thick = (th, fy) => 0.0058 + 0.0162 * top(fy, 0.24, 0.88) + 0.003 * bell(deg(th), 20, 46) * bell(fy, 0.74, 0.18);
-      mass(b, shape, detail, { thick: () => 0.0026, soft: 0.05, bare: true, glow: 1.3 });
       mass(b, shape, detail, { thick, line, flow: comb([0.42, 0.72], [0.2, -0.42]), clumps: 21, depth: 0.0036, layers: 1.6, step: 0.004, jag: 0.17, soft: 0.11, floor: 0, skew: 0.5 });
       spread(detail.fringe * 0.95, next, (k, r) => { // 前髪。分け目から反対側のこめかみへ、額を斜めに横切る
         const a = mix(25, -58, k);
@@ -2702,11 +2738,11 @@ const STYLES = Object.freeze({
   },
 
   bun: { // 上の髪を後ろへまとめて結ぶ。横は刈り上げ
-    under: 0.7,
+    under: 0.72,
+    crop: { from: 60, high: 0.003, glow: 1.5 },
     build({ b, shape, detail, next }) {
       const step = (th) => mix(0.34, 0.02, smooth(80, 165, deg(th)));
       const line = (th) => Math.max(hairline(th), step(th));
-      mass(b, shape, detail, { thick: () => 0.0028, soft: 0.05, bare: true, glow: 1.3 });
       mass(b, shape, detail, { thick: (th, fy) => 0.0085 + 0.003 * top(fy) + 0.012 * Math.exp(-(((Math.acos(clamp(fy, -1, 1)) * Math.cos(th) + 1.05) ** 2 + (Math.acos(clamp(fy, -1, 1)) * Math.sin(th)) ** 2) / 0.07)), line, flow: comb([0, -1.05]), clumps: 34, depth: 0.0028, soft: 0.09, floor: -0.2 });
       knot(b, detail, [0, HEAD.cy + 0.064, -0.122], [0.0335, 0.0315, 0.0275], 0.0034);
       spread(detail.fringe * 0.4, next, (k, r) => { // 結び目からこぼれる短い毛先
@@ -2774,16 +2810,28 @@ function veil(b, shape, detail) {
   for (let r = 0; r < rows; r++) for (const c of [0, cols]) b.idx.push(id(0, r, c), id(1, r, c), id(0, r + 1, c), id(1, r, c), id(1, r + 1, c), id(0, r + 1, c));
 }
 
-/** 頭皮に描く下地 {under: 濃さ, crop: 生え際の毛も短く刈ってあるか} */
-const hairUnder = (id) => { const { under, crop: cut = false } = STYLES[id] ?? STYLES.short; return { under, crop: cut }; };
-/** つや消しの度合い。短く刈った髪と縮れた髪は、ほとんど光らない */
-const hairRough = (id) => (id === 'buzz' || id === 'afro' ? 0.95 : 0.74);
+/** 頭皮に描く下地 {under: 濃さ, cut(th): その向きの生え際が刈ってある度合い 0〜1} */
+function hairUnder(id) {
+  const { under, crop: cut } = STYLES[id] ?? STYLES.short;
+  return { under, cut: !cut ? () => 0 : cut.from ? (th) => smooth(cut.from - 6, cut.from + 6, deg(th)) : () => 1 };
+}
+/** つや消しの度合い。縮れた髪は、ほとんど光らない */
+const hairRough = (id) => (id === 'afro' ? 0.95 : 0.74);
 
-/** 髪の立体を作る。スキンヘッドなら null */
+/** 伸ばした髪の立体を作る。スキンヘッドと坊主なら null */
 function hairGeometry(THREE, shape, id, detail) {
   const b = new MeshBuilder({ veiled: true });
   (STYLES[id] ?? STYLES.short).build({ b, shape, detail, next: seeded(977) });
   return b.count ? b.build(THREE) : null;
+}
+
+/** 刈った毛の立体を作る。刈った所のない髪型なら null */
+function cropGeometry(THREE, shape, id, detail) {
+  const cut = STYLES[id]?.crop;
+  if (!cut) return null;
+  const b = new MeshBuilder({ veiled: true });
+  crop(b, shape, detail, { high: cut.high, glow: cut.glow, whole: !cut.from });
+  return b.build(THREE);
 }
 
 /** 長髪用の細いヘアバンド。生え際のすぐ上を通り、耳の後ろへ下がる */
@@ -2838,7 +2886,7 @@ function paintStubble(canvas) {
   order.forEach((at, rank) => { image.data.fill(Math.round((rank / (w * h - 1)) * 255), at * 4, at * 4 + 3); image.data[at * 4 + 3] = 255; });
   c.putImageData(image, 0, 0);
 }
-Object.assign($out, { hairline, hairUnder, hairRough });
+Object.assign($out, { trimmed, hairline, taper, hairRough });
 },
 
 'js/player/face-texture.js': ($out) => {
@@ -2849,7 +2897,7 @@ Object.assign($out, { blend, toCanvas, paintFace });
 // 頭の形(head-3d.js)と同じ座標なので、輪郭や鼻を変えても絵と立体がずれない。
 const { EYE_COLORS, HAIR_COLORS, SKINS } = $use('js/player/appearance-data.js');
 const { MOUTH_Y, angleOf, edgeAt, squeeze, uOf } = $use('js/player/head-3d.js');
-const { hairline } = $use('js/player/hair-3d.js');
+const { hairline, taper, trimmed } = $use('js/player/hair-3d.js');
 const { clamp, mix, seeded, smooth, spline } = $use('js/player/mesh-kit.js');
 
 const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
@@ -2989,7 +3037,6 @@ function drawSkin(f, skin, tone) {
     f.glow(d * 0.9, 0.24, 0.2, 0.3, tone.dark, 0.13);
   });
   f.glow(0, -0.76, 0.44, 0.22, tone.cool, 0.2);
-  f.glow(0, -0.99, 0.8, 0.16, tone.dark, 0.5);
 }
 
 /** 鼻。すじの両わきの柔らかな影と、先の小さな光。輪郭線は引かない */
@@ -3181,9 +3228,9 @@ function drawBeard(f, kind, hair, skin, next) {
   const { c, s } = f;
   const q = s / 1024;
   const full = kind !== 'stubble';
-  const grow = (x, y, th) => { // エラの角から後ろは、あごの線より下（首の側）へ回りこませない
+  const grow = (x, y, th) => { // エラの角から後ろは、あごの線より下（首の側）へ回りこませない。あごの裏も、のどに着く手前で薄くなって終わる
     const edge = edgeAt(Math.cos(th));
-    return beardDensity(kind, x, y) * mix(1, smooth(edge - 0.16, edge - 0.02, y), smooth(0.95, 1.3, Math.abs(th)));
+    return beardDensity(kind, x, y) * mix(smooth(0.6, 0.22, (edge - y) / (1 + edge)), smooth(edge - 0.16, edge - 0.02, y), smooth(0.95, 1.3, Math.abs(th)));
   };
   wash(f, blend(hair, skin, full ? 0.12 : 0.3), (x, y, th) => grow(x, y, th) * (1 - smooth(1.36, 1.62, Math.abs(th))) * (full ? 0.8 : 0.42));
   const n = Math.round((full ? 5200 : 3400) * Math.min(1, q * q * 1.2));
@@ -3206,20 +3253,24 @@ function drawBeard(f, kind, hair, skin, next) {
 }
 
 /**
- * 髪の下地と、刈り上げ・坊主の毛。生え際は、産毛のまばらな帯から本数を増やして、かたまりの髪へつなぐ。
+ * 髪の下地。伸ばした髪の生え際は、産毛のまばらな帯から本数を増やして、かたまりの髪へつなぐ。
  * ふちの1本1本は、額では上へ、こめかみでは後ろへ流れる
  */
 function drawScalp(f, look, hair, skin, next) {
   if (look.under <= 0) return;
   const { c, s } = f;
   const q = s / 1024;
-  wash(f, blend(hair, skin, look.crop ? 0.3 : 0.12), (x, y, th) => { const line = hairline(th); return (0.16 * smooth(line - 0.085, line, y) + 0.84 * smooth(line - 0.012, line + 0.1, y)) * look.under; });
+  const cut = look.cut;
+  if (cut(0) < 1) wash(f, blend(hair, skin, 0.12), (x, y, th) => { const line = hairline(th); return (0.16 * smooth(line - 0.085, line, y) + 0.84 * smooth(line - 0.012, line + 0.1, y)) * look.under * (1 - cut(th)); });
+  // 刈ってある所は、毛を1本ずつ描かず、なめらかなぼかしだけにする。ここに描いた毛は、立体の毛（hair-3d.js の crop）の外へはみ出して、散った汚れに見える
+  if (cut(Math.PI) > 0) wash(f, blend(hair, skin, 0.3), (x, y, th) => { const line = trimmed(th); return smooth(line - 0.06, line + 0.75 * taper(th), y) * look.under * cut(th); });
   const n = Math.round(9000 * Math.min(1, q * q * 1.2));
   for (let i = 0; i < n; i++) {
     const px = next() * s;
     const y = mix(-0.6, 1, next());
-    const line = hairline(angleOf(px / s));
-    const near = smooth(line + 0.02, line + 0.11, y); // 生え際の外へ、点が散らばらないようにする
+    const th = angleOf(px / s);
+    const line = hairline(th);
+    const near = smooth(line + 0.02, line + 0.11, y) * (1 - cut(th)); // 生え際の外へ、点が散らばらないようにする
     if (near < 0.12 || next() > near) continue;
     const py = (0.5 - Math.asin(y) / Math.PI) * s;
     c.fillStyle = alpha(hair, 0.5);
@@ -3232,16 +3283,17 @@ function drawScalp(f, look, hair, skin, next) {
     const th = (next() * 2 - 1) * 2.1;
     const deep = next() ** 1.6;
     const y = hairline(th) - 0.055 + deep * 0.13;
-    if (Math.abs(y) > 0.97) continue;
+    if (Math.abs(y) > 0.97 || cut(th) > 0.5) continue;
     const px = uOf(th) * s;
     const py = (0.5 - Math.asin(y) / Math.PI) * s;
     const back = clamp((Math.abs(th) - 0.55) / 0.5, 0, 1); // こめかみは後ろ下へ
     const down = smooth(1.12, 1.3, Math.abs(th)) * (1 - 0.35 * smooth(1.7, 2.1, Math.abs(th))); // もみあげとえり足は下へ流す
-    const len = (9 + next() * 13) * q * (1 - 0.35 * down) * (look.crop ? 0.3 : 1);
-    const dx = Math.sign(th) * mix(mix(0.35, 0.95, back), 0.12, down) * len * (0.7 + next() * 0.6);
+    const len = (9 + next() * 13) * q * (1 - 0.35 * down);
+    const across = squeeze(px / s); // 横顔と後ろでは、絵が横へ引き伸ばされて頭に貼られる。そのぶん細く描かないと、毛が黒い粒に見える
+    const dx = Math.sign(th) * mix(mix(0.35, 0.95, back), 0.12, down) * len * (0.7 + next() * 0.6) * across;
     const dy = mix(mix(-1, 0.28, back), 0.95, down) * len;
     c.strokeStyle = alpha(hair, (0.16 + 0.5 * smooth(0, 0.6, deep)) * Math.min(1, look.under * 1.35));
-    c.lineWidth = Math.max(0.5, (0.8 + next() * 0.7) * q);
+    c.lineWidth = Math.max(0.35, (0.8 + next() * 0.7) * q * across);
     c.beginPath();
     c.moveTo(px, py);
     c.quadraticCurveTo(px + dx * 0.4, py + dy * 0.6, px + dx, py + dy);
@@ -3252,7 +3304,7 @@ function drawScalp(f, look, hair, skin, next) {
 /**
  * 顔を描く。
  * @param canvas 正方形のキャンバス
- * @param look 髪型ごとの下地 {under: 濃さ(0〜1), crop: 短く刈ってあるか}
+ * @param look 髪型ごとの下地 {under: 濃さ(0〜1), cut(th): その向きの生え際が刈ってある度合い(0〜1)}（hair-3d.js の hairUnder）
  */
 function paintFace(canvas, appearance, look) {
   const ctx = canvas.getContext('2d');
@@ -3514,6 +3566,15 @@ const hairShade = (THREE) => `
         #endif
         ${THREE.ShaderChunk.lights_fragment_begin.replace(/directionalLightShadow\.shadowIntensity/g, 'directionalLightShadow.shadowIntensity * veil_')}`;
 
+/** 頭の皮のすそ：首の肌に重なる所を、細かい網目で少しずつ抜く。2つの面の境目が、首をぐるりと回る線に見えないようにする。輪郭のふちでは、点々が出ないように、途中の高さでまとめて切る */
+const VEIL = `
+        #ifdef USE_COLOR_ALPHA
+          if (vColor.a < 0.995) {
+            float rim_ = smoothstep(0.12, 0.34, abs(dot(normalize(vNormal), normalize(vViewPosition))));
+            if (mix(0.5, fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), rim_) > vColor.a) discard;
+          }
+        #endif`;
+
 /** 目：肌と同じつやを乗せると、黒目が灰色に浮く。目のまわり（顔の絵の決まった位置）だけ照り返しを抑え、光は絵に描いた光彩にまかせる */
 const EYES = `
           #ifdef USE_MAP
@@ -3564,18 +3625,21 @@ const DRAPE = `
             #endif
           }`;
 
-/**
- * 髪のふち：頂点の濃さが薄い所ほど、明るい毛筋から先に抜いて、毛先の長さをばらつかせる。
- * 刈った毛（cropped）では、絵は毛の長さの粒。その面の高さまで届かない毛を抜く。
- * 頂点の色は [明るさ, 地肌の透け]。毛の間の地肌は遠くでは点に見えないので、色として混ぜる
- */
+/** 髪のふち：頂点の濃さが薄い所ほど、明るい毛筋から先に抜いて、毛先の長さをばらつかせる */
 const TIPS = `
         #ifdef USE_COLOR_ALPHA
-          if (cropped > 0.5) {
-            float tall_ = texture2D(map, vMapUv).g;
-            if (tall_ <= 1.0 - vColor.a) discard;
-            diffuseColor.rgb = mix(diffuse * vColor.r * (0.7 + 0.6 * tall_), scalp, vColor.g);
-          } else if (vColor.a < 0.97) { float strand = saturate((texture2D(map, vMapUv).g - 0.62) * 2.9); if (vColor.a < 0.1 + strand * 0.78) discard; }
+          if (vColor.a < 0.97) { float strand = saturate((texture2D(map, vMapUv).g - 0.62) * 2.9); if (vColor.a < 0.1 + strand * 0.78) discard; }
+        #endif`;
+
+/**
+ * 刈った毛：絵は毛の長さの粒。その面の高さまで届かない毛を抜く。
+ * 頂点の色は [明るさ, 地肌の透け, 生え際への近さ]。毛の間の地肌は遠くでは点に見えないので、色として混ぜる。生え際では、毛の陰が減るぶん、地肌を明るく、赤みのある色に戻す
+ */
+const STUBBLE = `
+        #ifdef USE_COLOR_ALPHA
+          float tall_ = texture2D(map, vMapUv).g;
+          if (tall_ <= 1.0 - vColor.a) discard;
+          diffuseColor.rgb = mix(diffuse * vColor.r * (0.7 + 0.6 * tall_), scalp * mix(vec3(1.0), vec3(1.9, 1.5, 1.24), vColor.b), vColor.g);
         #endif`;
 
 /** 髪：芝の照り返しの緑が、金髪や銀髪の裏側に色としてうつらないよう、明るさだけを受け取る */
@@ -3593,28 +3657,27 @@ const STRANDS = `
             float th2 = dot(normalize(flow_ + geometryNormal * (-0.14 + lift)), halfway);
             float lit = smoothstep(-0.1, 0.5, dot(geometryNormal, directionalLights[0].direction));
             vec3 band = vec3(0.05) * pow(sqrt(max(0.0, 1.0 - th1 * th1)), 90.0) + diffuseColor.rgb * 0.9 * pow(sqrt(max(0.0, 1.0 - th2 * th2)), 26.0);
-            reflectedLight.directSpecular += band * directionalLights[0].color * lit * 0.55 * (1.0 - cropped); // 立った短い毛は、帯にならない
+            reflectedLight.directSpecular += band * directionalLights[0].color * lit * 0.55;
           #endif`;
 
-/** @param o {fade: 透け具合の入れ物 {value: 0〜1}（1で全部見える。1人の材料全部で共有する）, power: 縁の光の、その材料での強さ, skin:'none'|'all'|'body', folds: 布の谷を暗くするか（aoMap が要る）, steady: 絵の読み取りの幅の上限（0なら付けない）, hair: 髪の光の帯を付けるか, cropped: 刈った毛かどうかの入れ物 {value: 0か1}, scalp: 毛の間に透ける地肌の色の入れ物 */
-function litEdge(THREE, material, { fade = { value: 1 }, power = 1, skin = 'none', folds = false, steady = 0, hair = false, cropped = { value: 0 }, scalp = { value: null } } = {}) {
+/** @param o {fade: 透け具合の入れ物 {value: 0〜1}（1で全部見える。1人の材料全部で共有する）, power: 縁の光の、その材料での強さ, skin:'none'|'all'|'body', folds: 布の谷を暗くするか（aoMap が要る）, steady: 絵の読み取りの幅の上限（0なら付けない）, hair: 'none'|'strand'（毛先を抜き、光の帯を付ける）|'crop'（刈った毛）, scalp: 刈った毛の間に透ける地肌の色の入れ物 */
+function litEdge(THREE, material, { fade = { value: 1 }, power = 1, skin = 'none', folds = false, steady = 0, hair = 'none', scalp = { value: null } } = {}) {
   rimColor.value ??= new THREE.Color(0, 0, 0);
-  const uniforms = { rimColor, rimPower: { value: power }, bodyFade: fade, ...(hair ? { cropped, scalp } : {}) };
+  const uniforms = { rimColor, rimPower: { value: power }, bodyFade: fade, ...(hair === 'crop' ? { scalp } : {}) };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     keepInside(THREE, shader);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;\nuniform float rimPower;\nuniform float bodyFade;' + (hair ? '\nuniform float cropped;\nuniform vec3 scalp;' : ''))
+      .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;\nuniform float rimPower;\nuniform float bodyFade;' + (hair === 'crop' ? '\nuniform vec3 scalp;' : ''))
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         if (bodyFade < 0.995 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > bodyFade) discard; // 細かい網目で、少しずつ透かす`)
       .replace('#include <map_fragment>', `${steady ? STEADY(steady) : '#include <map_fragment>'}
         float isSkin = ${SKIN[skin]};
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.96, 0.85, 0.79), isSkin);
-        ${hair ? TIPS : ''}
+        ${{ strand: TIPS, crop: STUBBLE }[hair] ?? ''}
+        ${skin === 'all' ? VEIL : ''}
         ${folds ? WEAVE : ''}`)
-      .replace('#include <color_fragment>', hair ? `if (cropped < 0.5) {
-        #include <color_fragment>
-        }` : '#include <color_fragment>')
+      .replace('#include <color_fragment>', hair === 'crop' ? '' : '#include <color_fragment>') // 刈った毛の頂点の色は、色ではない
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         ${folds ? 'normal = normalize(mix(nonPerturbedNormal, normal, smoothstep(0.1, 0.5, dot(nonPerturbedNormal, normalize(vViewPosition))))); // 輪郭のふちでは起伏を寝かせ、きらきらした点々を出さない' : ''}`)
       .replace('#include <lights_fragment_begin>', skin === 'all' ? hairShade(THREE) : '#include <lights_fragment_begin>')
@@ -3629,7 +3692,7 @@ function litEdge(THREE, material, { fade = { value: 1 }, power = 1, skin = 'none
           ${folds ? DRAPE : ''}
           ${skin === 'none' ? '' : SCATTER}
           ${skin === 'all' ? EYES : ''}
-          ${hair ? CLEAN + STRANDS : ''}
+          ${{ strand: CLEAN + STRANDS, crop: CLEAN }[hair] ?? ''}
         }`);
   };
   material.customProgramCacheKey = () => `edge|${skin}|${folds}|${steady}|${hair}`;
@@ -3656,7 +3719,7 @@ const { HAIR_COLORS, SKINS, sanitizeAppearance, sanitizeBody } = $use('js/player
 const { paintAtlas } = $use('js/player/atlas-3d.js');
 const { bodyGeometry } = $use('js/player/body-3d.js');
 const { HEAD_SCALE, headGeometry, headPoint, headShape } = $use('js/player/head-3d.js');
-const { bandGeometry, hairGeometry, hairRough, hairUnder, paintStrands, paintStubble } = $use('js/player/hair-3d.js');
+const { bandGeometry, cropGeometry, hairGeometry, hairRough, hairUnder, paintStrands, paintStubble } = $use('js/player/hair-3d.js');
 const { paintFace } = $use('js/player/face-texture.js');
 const { mix } = $use('js/player/mesh-kit.js');
 const { BASE_HEIGHT, Rig } = $use('js/player/rig-3d.js');
@@ -3669,12 +3732,12 @@ const NONE = Object.freeze({ dispose() {} }); // その髪型には無い部品
 
 /**
  * 頭の細かさ。edit=選手作成、match=操作選手、crowd=ほかの選手。
- * 髪は mass=かたまりの面 [横, 縦]、crop=刈った毛の面（sheets=重ねる枚数、lift=頭の面とぶつからないための浮き）と、その粒の絵の大きさ grain、carve=束と段を彫る強さ、fringe=前髪の束の数、rings・sides=束の細かさ、knot=結び目、veil=垂れる後ろ髪、band=ヘアバンド
+ * 髪は mass=かたまりの面 [横, 縦]（横が0なら、生え際の点に合わせて列を置く）、crop=刈った毛の面（sheets=重ねる枚数、lift=頭の面とぶつからないための浮き）と、その粒の絵の大きさ grain、carve=束と段を彫る強さ、fringe=前髪の束の数、rings・sides=束の細かさ、knot=結び目、veil=垂れる後ろ髪、band=ヘアバンド
  */
 const DETAIL = Object.freeze({
   edit: { face: 1024, head: [128, 112], ear: [36, 30], strand: 128, mass: [176, 76], crop: { sheets: 6, cols: 88, rows: 22, lift: 0.0004 }, grain: 256, carve: 1, fringe: 13, rings: 14, sides: 10, knot: 28, veil: [56, 18], band: 72 },
   match: { face: 512, head: [60, 62], ear: [18, 14], strand: 64, mass: [100, 44], crop: { sheets: 4, cols: 56, rows: 14, lift: 0.0007 }, grain: 256, carve: 1, fringe: 10, rings: 7, sides: 6, knot: 18, veil: [32, 9], band: 44 },
-  crowd: { face: 256, head: [26, 18], ear: [12, 7], strand: 64, mass: [32, 15], crop: { sheets: 2, cols: 26, rows: 10, lift: 0.0022 }, grain: 128, carve: 0.55, fringe: 5, rings: 3, sides: 4, knot: 9, veil: [12, 4], band: 20 },
+  crowd: { face: 256, head: [26, 18], ear: [12, 7], strand: 64, mass: [0, 15], crop: { sheets: 2, cols: 0, rows: 10, lift: 0.0022 }, grain: 128, carve: 0.55, fringe: 5, rings: 3, sides: 4, knot: 9, veil: [12, 4], band: 20 },
 });
 
 /** 頭とくらべた首の太さ。ふつうの体格ではそのまま、太くなるほど伸びをおさえる（体重に比例させると、がっしりした重い選手で、首が顔と同じ幅になる） */
@@ -3701,10 +3764,10 @@ function bodyScale(body) {
 }
 
 /** 全体を len 倍するので、太さの倍率はそのぶん割り戻す。少し丸めて、同じ体つきの選手が形を使い回せるようにする */
-function shapeKey(body, keeper, step) {
+function shapeKey(body, keeper, step, neck) {
   const k = bodyScale(body);
   const r = (v) => Math.round(v / k.len / step) * step;
-  return { chest: r(k.chest), waist: r(k.waist), arm: r(k.arm), leg: r(k.leg), neck: r(k.neck), shoulder: r(k.shoulder), keeper };
+  return { chest: r(k.chest), waist: r(k.waist), arm: r(k.arm), leg: r(k.leg), neck: neck * k.head / k.len, shoulder: r(k.shoulder), keeper };
 }
 
 /**
@@ -3714,7 +3777,6 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
   const d = DETAIL[quality] ?? DETAIL.edit;
   const edit = quality === 'edit';
   const fade = { value: 1 }; // 体・顔・髪の全部で共有する、透け具合
-  const cropped = { value: 0 }; // 1=刈った毛（坊主）として描く
   const scalp = { value: new THREE.Color() }; // 刈った毛の間に透ける地肌
   const surface = (o, roughness, { power = 1, ...rest } = {}) => {
     const m = new THREE.MeshStandardMaterial({ ...o, roughness, metalness: 0 });
@@ -3741,7 +3803,8 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
   const mat = {
     body: surface({ map: atlas, vertexColors: true, normalMap: cloth.value.normal, normalScale: new THREE.Vector2(2.1, 2.1), roughnessMap: cloth.value.rough, aoMap: cloth.value.rough, envMapIntensity: 0.8 }, 1, { skin: 'body', folds: true }),
     face: surface({ vertexColors: true, envMapIntensity: 0.7 }, 0.56, { skin: 'all', power: 0.8, steady: { edit: 0.006, match: 0.03 }[quality] ?? 0 }),
-    hair: surface({ color: '#15110f', side: THREE.DoubleSide, vertexColors: true, envMapIntensity: 0.6, bumpScale: 1.6 }, 0.74, { power: 0.4, hair: true, cropped, scalp }),
+    hair: surface({ color: '#15110f', side: THREE.DoubleSide, vertexColors: true, envMapIntensity: 0.6, bumpScale: 1.6 }, 0.74, { power: 0.4, hair: 'strand' }),
+    crop: surface({ color: '#15110f', side: THREE.DoubleSide, vertexColors: true, envMapIntensity: 0.6, bumpScale: 0.5 }, 0.95, { power: 0.4, hair: 'crop', scalp }), // 刈った毛（坊主と刈り上げ）
     band: surface({ color: '#17181b' }, 0.85),
   };
 
@@ -3775,11 +3838,11 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
   let bodyId = '';
   function buildBody() {
     const k = bodyScale(form);
-    const s = shapeKey(form, gloves, quality === 'crowd' ? 0.04 : 0.005);
     figure.scale.setScalar(k.len);
     rig.head.scale.fromArray(HEAD_SCALE).multiplyScalar(k.head / k.len);
     const step = quality === 'crowd' ? 0.1 : 0.05;
     neck = Math.round(k.neck / k.head / step) * step;
+    const s = shapeKey(form, gloves, quality === 'crowd' ? 0.04 : 0.005, neck); // 体の首も、頭と同じ太さにそろえる（少しでも違うと、つなぎ目に段が出る）
     const id = JSON.stringify(s);
     if (id === bodyId) return;
     bodyId = id;
@@ -3811,15 +3874,18 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
       hairId = hid;
       const pick = (g) => (g === NONE ? null : g);
       place('hair', rig.head, mat.hair, pick(hold('hair', `hair|${hid}`, () => hairGeometry(THREE, shape, look.hair, d) ?? NONE)));
+      place('crop', rig.head, mat.crop, pick(hold('crop', `crop|${hid}`, () => cropGeometry(THREE, shape, look.hair, d) ?? NONE)));
       place('band', rig.head, mat.band, pick(hold('band', `band|${hid}`, () => bandGeometry(THREE, shape, look.hair, d) ?? NONE)));
     }
-    mat.hair.color.set(HAIR_COLORS[look.hairColor].id);
+    for (const [slot, wear] of [['hair', strands], ['crop', grains]]) {
+      if (!meshes[slot]?.visible) continue; // その髪型に無いほうの絵は、作らない
+      const m = mat[slot];
+      m.color.set(HAIR_COLORS[look.hairColor].id);
+      m.map = wear();
+      if (quality !== 'crowd') m.bumpMap = m.map; // 毛筋の凹凸
+    }
     mat.hair.roughness = hairRough(look.hair);
-    const cut = hairUnder(look.hair).crop;
-    cropped.value = cut ? 1 : 0;
     scalp.value.set(SKINS[look.skin]).multiply(SHADED);
-    mat.hair.map = cut ? grains() : strands();
-    if (quality !== 'crowd') { mat.hair.bumpMap = mat.hair.map; mat.hair.bumpScale = cut ? 0.5 : 1.6; } // 毛筋の凹凸
     const fid = JSON.stringify(look);
     if (fid !== faceId) {
       faceId = fid;
