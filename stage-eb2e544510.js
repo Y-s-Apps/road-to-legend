@@ -929,7 +929,7 @@ Object.assign($out, { CameraRig });
 },
 
 'js/player/mesh-kit.js': ($out) => {
-Object.assign($out, { curve, seeded });
+Object.assign($out, { curve, spline, seeded });
 // 形を作る共通の道具。頂点の計算だけを受け持ち、THREE は引数でもらう。
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -945,6 +945,33 @@ function curve(points, x) {
     if (x <= x1) { const [x0, y0] = points[i - 1]; return mix(y0, y1, smooth(x0, x1, x)); }
   }
   return points[points.length - 1][1];
+}
+
+/**
+ * [[x, y], ...] の点を順に通る、なめらかな曲線を作る（x は小さい順）。点と点の間で行きすぎないので、並べた点のとおりの形になる。
+ * curve() は点ごとに傾きが0になり、鼻すじのような長い斜面では段に見える。体の線にはこちらを使う
+ */
+function spline(points) {
+  const n = points.length;
+  const slope = points.slice(1).map(([x, y], i) => (y - points[i][1]) / (x - points[i][0]));
+  const lean = points.map((_, i) => {
+    if (i === 0) return slope[0];
+    if (i === n - 1) return slope[n - 2];
+    const [a, b] = [slope[i - 1], slope[i]];
+    if (a * b <= 0) return 0; // 山と谷では、ちょうど水平にする
+    const [l, r] = [points[i][0] - points[i - 1][0], points[i + 1][0] - points[i][0]];
+    return (3 * (l + r)) / ((2 * r + l) / a + (r + 2 * l) / b);
+  });
+  return (x) => {
+    if (x <= points[0][0]) return points[0][1];
+    if (x >= points[n - 1][0]) return points[n - 1][1];
+    let i = 0;
+    while (x > points[i + 1][0]) i++;
+    const w = points[i + 1][0] - points[i][0];
+    const t = (x - points[i][0]) / w;
+    const [t2, t3] = [t * t, t * t * t];
+    return (2 * t3 - 3 * t2 + 1) * points[i][1] + (t3 - 2 * t2 + t) * w * lean[i] + (3 * t2 - 2 * t3) * points[i + 1][1] + (t3 - t2) * w * lean[i + 1];
+  };
 }
 
 /** いつも同じ並びになる乱数（髪の毛先のばらつき用。試合の乱数とは別物） */
@@ -2021,29 +2048,59 @@ Object.assign($out, { COLLAR_BAND });
 'js/player/head-3d.js': ($out) => {
 Object.assign($out, { uOf, headPoint, headGeometry });
 // 頭の形。輪郭と鼻の選択を、頭の表面の位置の式に変える。髪とひげも同じ式の上に乗る。
-const { MeshBuilder, bell, clamp, curve, mix, smooth } = $use('js/player/mesh-kit.js');
+const { MeshBuilder, bell, clamp, mix, smooth, spline } = $use('js/player/mesh-kit.js');
 
 /** 頭の付け根（首の上）から頭の中心までの高さと、頭の半径（m） */
 const HEAD = Object.freeze({ cy: 0.146, rx: 0.0765, ry: 0.119, rz: 0.095 });
 /** 体に載せるときの頭の大きさ [横, 縦, 前後]。身長178cmの選手が、髪を除いて約7頭身になる。顔・髪・耳は、上の寸法で作ってから、頭ごとこの倍率にする */
 const HEAD_SCALE = Object.freeze([1.15, 1.075, 1.12]);
 
-// taper: あごに向かう細さ / jaw: エラの張り / wide: 横幅 / tall: 縦の長さ / chin: あご先の出 / cheek: ほおの丸み
+// 輪郭。
+// jaw: エラの幅（目の高さの幅を1とした割合） / full: ほおの下のふくらみ / lift: エラの角の高さ（大きいほど上がり、あごの線が急になる）
+// chin: あご先の出 / point: あご先の細さ（大きいほどとがる） / wide: 横幅 / tall: 縦の長さ / cheek: ほお骨の張り / hollow: ほおのそげ
 const FACE = Object.freeze({
-  oval: { taper: 0.335, jaw: 0.036, wide: 0.985, tall: 1, chin: 1, cheek: 0.9, hollow: 1 },
-  round: { taper: 0.27, jaw: 0.03, wide: 1.045, tall: 0.96, chin: 0.7, cheek: 1.9, hollow: 0.1 },
-  square: { taper: 0.3, jaw: 0.105, wide: 1.02, tall: 0.985, chin: 1.15, cheek: 0.9, hollow: 0.9 },
-  sharp: { taper: 0.4, jaw: 0.004, wide: 0.975, tall: 1.01, chin: 1.35, cheek: 0.8, hollow: 1.05 },
-  long: { taper: 0.33, jaw: 0.038, wide: 0.945, tall: 1.05, chin: 1.1, cheek: 0.7, hollow: 1.15 },
+  oval: { jaw: 0.75, full: 0.002, lift: 0.373, chin: 1, point: 1.1, wide: 0.985, tall: 1, cheek: 0.9, hollow: 1 },
+  round: { jaw: 0.805, full: 0.008, lift: 0.4, chin: 0.72, point: 0.9, wide: 1.035, tall: 0.965, cheek: 1.35, hollow: 0.1 },
+  square: { jaw: 0.832, full: 0.016, lift: 0.29, chin: 1.1, point: 0.88, wide: 1.01, tall: 0.985, cheek: 0.9, hollow: 0.9 },
+  sharp: { jaw: 0.68, full: -0.012, lift: 0.388, chin: 1.2, point: 1.18, wide: 0.975, tall: 1.005, cheek: 0.95, hollow: 1.15 },
+  long: { jaw: 0.764, full: -0.007, lift: 0.325, chin: 1.1, point: 0.98, wide: 0.945, tall: 1.05, cheek: 0.7, hollow: 1.1 },
 });
+// 鼻。root: 目の間の高さ / tip: 鼻先の高さ / wide: 横幅 / up: 鼻先の上がり（m）
 const NOSE = Object.freeze({
-  normal: { high: 1, wide: 1, drop: 0 }, high: { high: 1.24, wide: 0.92, drop: -0.01 },
-  wide: { high: 0.92, wide: 1.32, drop: 0 }, small: { high: 0.76, wide: 0.88, drop: 0.03 },
+  normal: { root: 1, tip: 1, wide: 1, up: 0 }, high: { root: 1.42, tip: 1.13, wide: 0.93, up: 0 },
+  wide: { root: 0.82, tip: 0.94, wide: 1.3, up: 0 }, small: { root: 0.78, tip: 0.8, wide: 0.88, up: 0.0014 },
+});
+// 目のまわり。deep: 目のくぼみの深さ / puff: まぶたの厚ぼったさ
+const LIDS = Object.freeze({
+  normal: { deep: 1, puff: 1 }, sharp: { deep: 1.08, puff: 0.8 }, round: { deep: 1.05, puff: 1.12 },
+  narrow: { deep: 0.72, puff: 1.2 }, droopy: { deep: 1, puff: 1.05 }, single: { deep: 0.62, puff: 1.45 },
+});
+// 口。wide: 横幅の半分（顔の座標） / lip: くちびるの厚み
+const LIPS = Object.freeze({
+  normal: { wide: 0.248, lip: 1 }, wide: { wide: 0.282, lip: 1 }, thin: { wide: 0.222, lip: 0.6 }, full: { wide: 0.23, lip: 1.32 }, smile: { wide: 0.25, lip: 0.92 },
 });
 /** 口の高さ（顔の座標）。絵（face-texture.js）と、くちびるの立体がそろうように、ここで決める */
 const MOUTH_Y = -0.485;
+/** あごのふちの高さ（顔の座標）。ここより下は、首へ向かって引きこむ、あごの裏の面 */
+const JAW_Y = -0.86;
 
-const headShape = (appearance) => ({ ...FACE[appearance.face], nose: NOSE[appearance.nose] });
+const headShape = (appearance) => ({ ...FACE[appearance.face], nose: NOSE[appearance.nose], lids: LIDS[appearance.eyes], lips: LIPS[appearance.mouth] });
+
+// ---- 正面の真ん中の線（横顔） ----------------------------------------------
+// どれも [顔の座標の高さ, m]。横顔は、この線がそのまま輪郭になる。数を変えたら、横からの写真で確かめる。
+
+/** 鼻とくちびるを除いた、顔の前の面の出 */
+const PLANE = spline([[-0.86, 0.0806], [-0.8, 0.0846], [-0.72, 0.0868], [-0.62, 0.088], [-0.53, 0.0902], [-0.44, 0.0914], [-0.34, 0.0908], [-0.22, 0.0881], [-0.1, 0.0857], [0, 0.085], [0.09, 0.086], [0.19, 0.0884], [0.3, 0.0862], [0.42, 0.0816]]);
+/** 目の高さから下への長さ。口からあご先までを、実際の顔の割合にそろえる */
+const DOWN = spline([[-0.86, -0.1022], [-0.74, -0.0908], [-0.6, -0.0755], [-0.485, -0.061], [-0.345, -0.0412], [-0.2, -0.0238], [-0.1, -0.0119], [0, 0]]);
+/** 鼻の高さ。目の間から鼻先まで、まっすぐ伸びて丸く終わる */
+const RIDGE = spline([[-0.385, 0], [-0.352, 0.0012], [-0.33, 0.0048], [-0.306, 0.0112], [-0.282, 0.0162], [-0.256, 0.0189], [-0.228, 0.0193], [-0.18, 0.0171], [-0.09, 0.0119], [0, 0.0064], [0.09, 0.0017], [0.17, 0]]);
+/** 鼻先の下がり。鼻の下の面を、くちびるのほうへ、わずかに上向きに折り返す */
+const TIP_DOWN = spline([[-0.36, 0], [-0.33, 0.0003], [-0.3, 0.0014], [-0.27, 0.0021], [-0.235, 0.0015], [-0.19, 0.0004], [-0.14, 0]]);
+/** 鼻の横幅（顔の座標） */
+const NOSE_W = spline([[-0.36, 0.1], [-0.3, 0.118], [-0.24, 0.126], [-0.17, 0.108], [-0.08, 0.09], [0.02, 0.08], [0.12, 0.092]]);
+/** 目の高さの幅からエラの幅への減り方。0=目の高さの幅、1=エラの幅 */
+const NARROW = spline([[-0.86, 1], [-0.7, 0.8], [-0.5, 0.48], [-0.32, 0.22], [-0.16, 0.06], [0, 0]]);
 
 /** 正面ほど細かくなるように、テクスチャの横位置(0〜1)と向き(角度)を対応させる */
 const WARP = 0.5;
@@ -2054,65 +2111,111 @@ function uOf(angle) {
   return (t + 1) / 2;
 }
 
+/** 目から上の、頭の横幅の半分 */
+const upperWidth = (fy) => Math.max(0, 1 - fy * fy) ** 0.45 * HEAD.rx * (1 + 0.03 * bell(fy, 0.4, 0.32));
+const TEMPLE = upperWidth(0);
+
+/** あごのふちより上の、頭の表面。引数は headPoint と同じ */
+function skull(shape, th, fy) {
+  const flat = Math.sqrt(Math.max(0, 1 - fy * fy));
+  const [sin, cos] = [Math.sin(th), Math.cos(th)];
+  const sx = sin * flat;
+  const side = Math.abs(sx);
+  const low = smooth(0.05, -1, fy);
+  const jaw = smooth(-0.05, JAW_Y, fy); // 0=目の高さ、1=あごのふち
+
+  // 横幅。目から上は卵、目から下はエラへ向かってすぼまる
+  const width = shape.wide * (fy >= 0 ? upperWidth(fy) : TEMPLE * mix(1, shape.jaw, NARROW(fy)) * (1 + shape.full * bell(fy, -0.52, 0.17)));
+  // 上から見た断面。上のほうは少し角ばらせて、こめかみから頬を平らに見せ、あごのふちでは馬蹄の形にする
+  let x = Math.sign(sin) * Math.abs(sin) ** mix(0.9, shape.point, smooth(-0.5, JAW_Y, fy)) * width;
+  const plane = mix(PLANE(fy), flat ** 0.82 * HEAD.rz * 0.93, smooth(0.22, 0.42, fy));
+  let z = cos >= 0 ? cos ** mix(0.82, 1, jaw) * plane : cos * flat * HEAD.rz * 1.04 * (1 - 0.62 * low);
+  // あごの線。あご先からエラの角までは、横から見てまっすぐ上がり、角からは耳たぶの下へ折れる。後ろは、えり足へなだらかにつなぐ
+  const rise = shape.lift * (cos > 0.3 ? 1 - cos : 1 - Math.max(0, cos + 0.3) ** 2 / 1.2) + 0.11 * smooth(0.46, -0.34, cos) - (shape.lift - 0.17) * smooth(-0.2, -1, cos);
+  let y = (fy >= 0 ? fy * HEAD.ry : DOWN(fy)) * (1 - rise * smooth(-0.14, JAW_Y, fy));
+
+  // 骨格：ほお骨を外へ張り、その下を浅くへこませて、エラの角でもう一度出す
+  const turn = Math.abs(th) / Math.PI * 180;
+  const bone = 0.0034 * shape.cheek * bell(turn, 52, 19) * bell(fy, -0.11, 0.12)
+    - 0.003 * shape.hollow * bell(turn, 52, 18) * bell(fy, -0.44, 0.2) // ほお骨の下のそげ
+    - 0.002 * bell(turn, 66, 16) * bell(fy, 0.24, 0.16) // こめかみ
+    + 0.012 * Math.max(0, shape.jaw - 0.74) * bell(turn, 72, 16) * bell(fy, -0.7, 0.16); // エラの角
+  x += sin * bone;
+  x *= 1 - Math.max(0.16, 1 - 0.61 / (shape.jaw * shape.wide)) * jaw * smooth(0.24, -0.5, cos); // 耳の後ろから下は、どの輪郭でも、首の太さまで沈める
+  z += cos * bone;
+
+  const front = smooth(-0.15, 0.35, cos * flat);
+  if (front > 0) {
+    const { root, tip, wide, up } = shape.nose;
+    const { deep, puff } = shape.lids;
+    const { wide: mouth, lip } = shape.lips;
+    const tall = mix(root, tip, smooth(0.04, -0.2, fy));
+    const across = Math.exp(-((side / (NOSE_W(fy) * wide)) ** 2.3)); // 鼻すじは、上を平らに、わきをなだらかに落とす
+    const wing = bell(side, 0.132 * wide, 0.05 * wide) * bell(fy, -0.268, 0.042);
+    let out = RIDGE(fy) * tall * across;
+    out += 0.0068 * wing * mix(1, tip, 0.5); // 小鼻
+    y -= (TIP_DOWN(fy) * across + 0.0012 * wing - up * across * smooth(-0.12, -0.24, fy) * smooth(-0.36, -0.3, fy)) * front;
+    out -= 0.0074 * deep * bell(side, 0.36, 0.17) * bell(fy, 0.045, 0.11); // 眼のくぼみ
+    out -= 0.0026 * deep * bell(side, 0.19, 0.065) * bell(fy, 0.06, 0.08); // 目頭
+    out += 0.004 * bell(side, 0.33, 0.25) * bell(fy, 0.2, 0.07); // 眉の骨
+    out += 0.0036 * puff * bell(side, 0.378, 0.17) * bell(fy, 0.022, 0.066); // まぶたの下の、眼球の丸み
+    out += 0.0022 * shape.cheek * bell(side, 0.5, 0.18) * bell(fy, -0.17, 0.16);
+    const lips = Math.max(0, 1 - (sx / (mouth * 1.12)) ** 2) ** 2; // 口角へ向かって、なだらかに消える
+    out += 0.0031 * lip * lips * bell(fy, MOUTH_Y + 0.024, 0.032); // 上くちびる
+    out += 0.0033 * lip * lips * bell(fy, MOUTH_Y - 0.034, 0.034); // 下くちびる
+    out -= 0.0014 * lips * bell(fy, MOUTH_Y, 0.01); // 合わせ目
+    out -= 0.0016 * bell(side, mouth * 1.08, 0.06) * bell(fy, MOUTH_Y, 0.06); // 口角のくぼみ
+    out -= 0.0014 * bell(sx, 0, 0.2) * bell(fy, -0.605, 0.04); // くちびるの下のくぼみ
+    out -= 0.0009 * bell(sx, 0, 0.034) * bell(fy, -0.395, 0.035); // 鼻の下の溝
+    out += 0.0034 * shape.chin * bell(sx, 0, 0.23) * bell(fy, -0.75, 0.09); // あご先
+    z += out * front;
+  }
+  return [x, HEAD.cy + y * shape.tall, z];
+}
+
+/** あごの裏の面が集まる所（首の中に隠れる）と、あごのふちの丸みの大きさ（m） */
+const THROAT = Object.freeze([0, -0.082, -0.004]);
+const EDGE = 0.0075;
+
 /**
  * 頭の表面の位置。
  * @param th 正面が0、+X側が正の角度
- * @param fy 高さ。あご先が-1、目が0、頭頂が1
+ * @param fy 高さ。あごのふちが JAW_Y、目が0、頭頂が1。JAW_Y から -1 までは、あごの裏
  * @returns {{p:[number,number,number], n:[number,number,number]}} 位置と、おおよその外向き
  */
 function headPoint(shape, th, fy) {
-  const flat = Math.sqrt(Math.max(0, 1 - fy * fy));
-  const sx = Math.sin(th) * flat;
-  const sz = Math.cos(th) * flat;
-  const low = smooth(0.05, -1, fy);
-  const front = smooth(-0.15, 0.35, sz);
-  const side = Math.abs(sx);
-
-  let wide = 1 - shape.taper * low ** 1.2 + shape.jaw * bell(fy, -0.52, 0.24) + 0.03 * bell(fy, 0.4, 0.32);
-  wide *= shape.wide;
-  // あごまわりは、卵のままだと先がとがり、エラが消える。下半分だけ断面を角ばらせて、あご先の幅とエラの角を出す
-  const square = fy < 0 ? (1 - (-fy) ** 2.5) ** 0.4 / Math.max(0.02, flat) : 1;
-  const block = mix(1, Math.min(1.5, square), smooth(0, -0.4, fy));
-  // 横から見た丸みを少し角ばらせて、こめかみから頬を平らに見せる
-  let x = Math.sign(sx) * (side ** 0.9) * HEAD.rx * wide * block;
-  // あごの線：あご先から耳の下へ向かって、下の面を斜めに引き上げる（丸い卵のままだと、横顔のあごの下がたるんで見える）
-  const cos = Math.cos(th);
-  const back = smooth(0.92, -0.35, cos) ** 1.12;
-  let y = HEAD.cy + fy * HEAD.ry * shape.tall * (1 - (0.29 - shape.jaw * 0.6) * back * smooth(-0.12, -0.9, fy));
-  let z = sz >= 0 ? sz ** 0.82 * HEAD.rz * 0.93 * (1 + 0.36 * low) * mix(1, block, 0.35) : sz * HEAD.rz * 1.04 * (1 - 0.62 * low);
-
-  // 骨格：ほお骨を外へ張り、その下を浅くへこませて、エラの角でもう一度出す。斜めから見たときに、ほおが風船のように見えない
-  const turn = Math.abs(th) / Math.PI * 180;
-  const bone = 0.0034 * shape.cheek * bell(turn, 50, 17) * bell(fy, -0.1, 0.12)
-    - 0.0058 * shape.hollow * bell(turn, 57, 17) * bell(fy, -0.41, 0.21) // ほお骨の下のそげ
-    - 0.0026 * shape.hollow * bell(turn, 96, 26) * bell(fy, -0.4, 0.3) // 耳の下からエラまでの重み
-    - 0.002 * bell(turn, 66, 16) * bell(fy, 0.24, 0.16) // こめかみ
-    + 0.003 * (0.5 + shape.jaw * 8) * bell(turn, 88, 14) * bell(fy, -0.62, 0.1);
-  x += Math.sin(th) * bone;
-  z += cos * bone;
-
-  if (front > 0) {
-    const { high, wide: nw, drop } = shape.nose;
-    const tip = -0.2 + drop;
-    const ridge = curve([[tip - 0.1, 0], [tip - 0.045, 0.74], [tip, 1], [tip + 0.07, 0.84], [0, 0.52], [0.16, 0.17], [0.3, 0]], fy);
-    let out = 0.0262 * high * ridge * bell(sx, 0, 0.06 * nw + 0.036 * bell(fy, tip, 0.075) * nw);
-    out += 0.0062 * nw * bell(side, 0.108 * nw, 0.042) * bell(fy, tip - 0.03, 0.05); // 小鼻
-    out -= 0.0092 * bell(side, 0.36, 0.17) * bell(fy, 0.035, 0.115); // 眼のくぼみ
-    out -= 0.0036 * bell(side, 0.2, 0.07) * bell(fy, 0.06, 0.09); // 目頭
-    out += 0.0052 * bell(side, 0.33, 0.25) * bell(fy, 0.2, 0.07); // 眉の骨
-    out += 0.0026 * bell(side, 0.38, 0.17) * bell(fy, 0.015, 0.05); // まぶたの丸み
-    out += 0.0024 * shape.cheek * bell(side, 0.52, 0.18) * bell(fy, -0.17, 0.16);
-    out += 0.0044 * bell(sx, 0, 0.21) * bell(fy, MOUTH_Y, 0.11); // 口もとの丸み
-    out += 0.0026 * bell(sx, 0, 0.17) * bell(fy, MOUTH_Y + 0.035, 0.026); // 上くちびる
-    out += 0.0034 * bell(sx, 0, 0.14) * bell(fy, MOUTH_Y - 0.038, 0.028); // 下くちびる
-    out -= 0.0034 * bell(sx, 0, 0.18) * bell(fy, -0.605, 0.045); // くちびるの下のくぼみ
-    out -= 0.0011 * bell(sx, 0, 0.032) * bell(fy, -0.37, 0.05); // 鼻の下の溝
-    out += 0.006 * shape.chin * bell(sx, 0, 0.21) * bell(fy, -0.79, 0.12);
-    z += out * front;
+  let p = skull(shape, th, Math.max(fy, JAW_Y));
+  if (fy < JAW_Y) { // ふちより上の面の傾きのまま下り、丸く折れて、のどへ引きこむ（折れ目に筋を作らない）
+    const above = skull(shape, th, JAW_Y + 0.012);
+    const l = Math.hypot(p[0] - above[0], p[1] - above[1], p[2] - above[2]);
+    const t = ((JAW_Y - fy) / (1 + JAW_Y)) ** 1.6;
+    const end = [THROAT[0], HEAD.cy + THROAT[1] * shape.tall, THROAT[2]];
+    const round = EDGE * mix(0.2, 1, smooth(0.05, 0.5, Math.cos(th))); // 耳の下では、首から角が飛び出さないように小さく折る
+    p = p.map((v, i) => (1 - t) ** 2 * v + 2 * t * (1 - t) * (v + ((v - above[i]) / l) * round) + t * t * end[i]);
   }
-  const n = [sx / HEAD.rx, fy / HEAD.ry, sz / HEAD.rz];
+  const flat = Math.sqrt(Math.max(0, 1 - fy * fy));
+  const n = [Math.sin(th) * flat / HEAD.rx, fy / HEAD.ry, Math.cos(th) * flat / HEAD.rz];
   const l = Math.hypot(...n);
-  return { p: [x, y, z], n: [n[0] / l, n[1] / l, n[2] / l] };
+  return { p, n: [n[0] / l, n[1] / l, n[2] / l] };
+}
+
+/** 面の細かさの配り方。鼻・口・目のある正面を細かく、髪に隠れる後ろを粗くする */
+const FINE = 0.68;
+const meshAngle = (u) => { const t = u * 2 - 1; return Math.PI * t - FINE * Math.sin(Math.PI * t); };
+const rowWeight = (fy) => 0.62 + 2.1 * bell(fy, -0.27, 0.11) + 1.1 * bell(fy, MOUTH_Y, 0.075) + 0.8 * bell(fy, 0.02, 0.12) + 0.5 * bell(fy, -0.8, 0.07) + 2.4 * bell(fy, -0.88, 0.026);
+/** 段の番号から高さ（顔の座標）への表 */
+function rowHeights(rows) {
+  const steps = 720;
+  const sum = [0];
+  for (let i = 0; i < steps; i++) sum.push(sum[i] + rowWeight(Math.sin(((i + 0.5) / steps - 0.5) * Math.PI)));
+  const out = [];
+  let i = 0;
+  for (let r = 0; r <= rows; r++) {
+    const want = (r / rows) * sum[steps];
+    while (i < steps - 1 && sum[i + 1] < want) i++;
+    out.push(Math.sin(((i + (want - sum[i]) / (sum[i + 1] - sum[i])) / steps - 0.5) * Math.PI));
+  }
+  return out;
 }
 
 /**
@@ -2120,9 +2223,11 @@ function headPoint(shape, th, fy) {
  * @param ear 耳の細かさ [横, 縦]
  */
 function headGeometry(THREE, shape, cols, rows, ear) {
+  const heights = rowHeights(rows);
   const b = new MeshBuilder({ shaded: true }).grid(cols, rows, (u, v) => {
-    const fy = Math.sin((v - 0.5) * Math.PI);
-    return [...headPoint(shape, angleOf(u), clamp(fy, -1, 1)).p, u, v];
+    const th = meshAngle(u);
+    const fy = clamp(heights[Math.round(v * rows)], -1, 1);
+    return [...headPoint(shape, th, fy).p, uOf(th), Math.asin(fy) / Math.PI + 0.5];
   });
   addEar(b, shape, 1, ...ear);
   addEar(b, shape, -1, ...ear);
@@ -2165,7 +2270,7 @@ function addEar(b, shape, side, cols, rows) {
     return [at[0] + side * (out + open + 0.05 * up), at[1] + up, at[2] - 0.0035 + fwd - up * 0.2, tu, tv, light];
   });
 }
-Object.assign($out, { HEAD, HEAD_SCALE, MOUTH_Y, headShape, angleOf });
+Object.assign($out, { HEAD, HEAD_SCALE, MOUTH_Y, JAW_Y, headShape, angleOf });
 },
 
 'js/player/hair-3d.js': ($out) => {
@@ -2596,7 +2701,7 @@ Object.assign($out, { blend, toCanvas, paintFace });
 const { EYE_COLORS, HAIR_COLORS, SKINS } = $use('js/player/appearance-data.js');
 const { MOUTH_Y, angleOf, uOf } = $use('js/player/head-3d.js');
 const { hairline } = $use('js/player/hair-3d.js');
-const { clamp, mix, seeded, smooth } = $use('js/player/mesh-kit.js');
+const { clamp, mix, seeded, smooth, spline } = $use('js/player/mesh-kit.js');
 
 const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
 /** 色を混ぜる。t=0 で a、1 で b */
@@ -2608,15 +2713,45 @@ function blend(a, b, t) {
 const alpha = (hex, a) => `rgba(${rgb(hex).join(',')},${a})`;
 const lightness = (hex) => { const [r, g, b] = rgb(hex); return (r * 0.3 + g * 0.59 + b * 0.11) / 255; };
 
-// 目：w=横幅の半分, up/down=まぶたの開き, tilt=目尻の上がり, peak=まぶたの一番高い位置, fold=二重の幅, iris=黒目の大きさ
+// 目。まぶたの線そのものを、目の形ごとに別々に決める（同じ線を伸び縮みさせると、どれも似て見える）。
+// 点は [横, 縦] で、横は目頭が-1・目尻が1、縦は目の横幅の半分を1とした長さ。横と縦の縮尺はそろえてあるので、黒目は丸くなる。
+//   up / low: 上と下のまぶたの線  w: 横幅の半分（顔の座標）  at: 顔の中心からの距離  iris: 黒目の半径と、中心の高さ
+//   fold: 二重の幅 [目頭, 真ん中, 目尻]（null なら一重）  lash: まつげの線の太さ  wing: 目尻から先へ引く長さ  bag: 下まぶたのふくらみ  shade: まぶたのくぼみの影
+const lid = (...points) => spline(points);
 const EYE = Object.freeze({
-  normal: { w: 0.2, up: 0.082, down: 0.047, tilt: 0.016, peak: 0.06, fold: 0.03, iris: 0.094 },
-  sharp: { w: 0.214, up: 0.066, down: 0.036, tilt: 0.036, peak: 0.14, fold: 0.022, iris: 0.087 },
-  round: { w: 0.194, up: 0.102, down: 0.062, tilt: 0.006, peak: 0, fold: 0.034, iris: 0.104 },
-  narrow: { w: 0.206, up: 0.05, down: 0.028, tilt: 0.02, peak: 0.1, fold: 0.018, iris: 0.08 },
-  droopy: { w: 0.202, up: 0.078, down: 0.053, tilt: -0.026, peak: -0.14, fold: 0.033, iris: 0.094 },
-  single: { w: 0.202, up: 0.063, down: 0.038, tilt: 0.022, peak: 0.04, fold: 0, iris: 0.09 },
+  normal: { // 二重のアーモンド形
+    w: 0.194, at: 0.378, iris: [0.43, 0.05], fold: [0.02, 0.15, 0.17], lash: 1, wing: 0.05, bag: 0.35, shade: 0.8,
+    up: lid([-1, -0.12], [-0.74, 0.2], [-0.32, 0.42], [0.08, 0.47], [0.5, 0.38], [0.82, 0.18], [1, 0]),
+    low: lid([-1, -0.12], [-0.62, -0.25], [-0.12, -0.34], [0.34, -0.34], [0.72, -0.22], [1, 0]),
+  },
+  sharp: { // 横に長く、目尻が上がる。上の線はゆるい坂で、いちばん高い所が外寄り
+    w: 0.226, at: 0.388, iris: [0.36, 0.05], fold: [0, 0.07, 0.07], lash: 1.12, wing: 0.17, bag: 0, shade: 1,
+    up: lid([-1, -0.2], [-0.8, -0.05], [-0.4, 0.14], [0.05, 0.28], [0.48, 0.35], [0.78, 0.31], [1, 0.18]),
+    low: lid([-1, -0.2], [-0.66, -0.25], [-0.2, -0.25], [0.3, -0.18], [0.7, -0.03], [1, 0.18]),
+  },
+  round: { // 縦に大きく開き、黒目の全体が見える
+    w: 0.178, at: 0.374, iris: [0.51, 0.05], fold: [0.12, 0.2, 0.16], lash: 1.2, wing: 0, bag: 0.6, shade: 0.6,
+    up: lid([-1, -0.08], [-0.84, 0.22], [-0.45, 0.48], [0, 0.56], [0.45, 0.48], [0.84, 0.22], [1, -0.06]),
+    low: lid([-1, -0.08], [-0.78, -0.32], [-0.35, -0.47], [0.1, -0.5], [0.55, -0.42], [0.86, -0.24], [1, -0.06]),
+  },
+  narrow: { // 糸のように細い弓なり。黒目は真ん中だけがのぞく
+    w: 0.204, at: 0.382, iris: [0.36, 0.01], fold: null, lash: 0.95, wing: 0.06, bag: 0.9, shade: 0.35,
+    up: lid([-1, -0.14], [-0.62, 0.06], [-0.15, 0.17], [0.3, 0.16], [0.72, 0.03], [1, -0.13]),
+    low: lid([-1, -0.14], [-0.5, -0.165], [0, -0.165], [0.5, -0.165], [1, -0.13]),
+  },
+  droopy: { // 目頭が高く、目尻へ向かって下がる
+    w: 0.2, at: 0.378, iris: [0.43, -0.01], fold: [0.1, 0.18, 0.2], lash: 1, wing: 0.05, bag: 0.8, shade: 0.7,
+    up: lid([-1, 0.08], [-0.8, 0.35], [-0.42, 0.47], [0.04, 0.39], [0.48, 0.21], [0.82, -0.04], [1, -0.22]),
+    low: lid([-1, 0.08], [-0.62, -0.18], [-0.12, -0.37], [0.36, -0.45], [0.76, -0.4], [1, -0.22]),
+  },
+  single: { // 一重。上のまぶたが重くかぶさり、線がまっすぐに近い。黒目の上は隠れ、下に白目がのぞく
+    w: 0.2, at: 0.386, iris: [0.39, 0.03], fold: null, lash: 1.3, wing: 0.03, bag: 0.1, shade: 0.25,
+    up: lid([-1, -0.2], [-0.84, 0.04], [-0.5, 0.17], [0, 0.21], [0.5, 0.215], [0.86, 0.15], [1, 0.03]),
+    low: lid([-1, -0.2], [-0.62, -0.34], [-0.1, -0.42], [0.4, -0.37], [0.8, -0.17], [1, 0.03]),
+  },
 });
+/** 顔の座標の横1と縦1は、実際の長さが違う（縦のほうが長い）。目を描くときに、縦へ掛けてそろえる */
+const EVEN = 0.63;
 // 眉：y=目からの高さ, t=太さ, tilt=外側の上がり, arch=山の高さ, inner/outer=内端と外端
 const BROW = Object.freeze({
   natural: { y: 0.176, t: 0.052, tilt: 0.024, arch: 0.022, inner: 0.15, outer: 0.6 },
@@ -2711,16 +2846,16 @@ function drawSkin(f, skin, tone) {
 /** 鼻。すじの両わきの柔らかな影と、先の小さな光。輪郭線は引かない */
 function drawNose(f, tone, nose) {
   const w = nose === 'wide' ? 1.3 : nose === 'high' ? 0.93 : nose === 'small' ? 0.88 : 1;
-  const y = nose === 'small' ? -0.21 : -0.24;
+  const y = -0.24;
   f.glow(0, y + 0.02, 0.17 * w, 0.11, tone.warm, 0.2);
   both((d) => {
     f.glow(d * 0.13 * w, 0.045, 0.055, 0.12, tone.dark, 0.3); // 目頭から鼻すじへ
     f.glow(d * 0.105 * w, -0.1, 0.045, 0.12, tone.dark, 0.13);
-    f.glow(d * 0.158 * w, y - 0.002, 0.034, 0.05, tone.dark, 0.34); // 小鼻のわき
-    f.fill(steps(18, (t) => [d * 0.058 * w + Math.cos(t * 6.283) * 0.031 * w, y - 0.046 + Math.sin(t * 6.283) * 0.0115 ]), alpha(tone.line, 0.54));
-    f.glow(d * 0.058 * w, y - 0.044, 0.05, 0.024, tone.line, 0.24);
+    f.glow(d * 0.19 * w, y - 0.012, 0.03, 0.05, tone.dark, 0.26); // 小鼻のわき
+    f.fill(steps(18, (t) => [d * 0.066 * w + Math.cos(t * 6.283) * 0.034 * w, y - 0.064 + Math.sin(t * 6.283) * 0.0125]), alpha(tone.line, 0.54));
+    f.glow(d * 0.066 * w, y - 0.062, 0.05, 0.026, tone.line, 0.22);
   });
-  f.glow(0, y - 0.075, 0.12 * w, 0.032, tone.dark, 0.24);
+  f.glow(0, y - 0.09, 0.1 * w, 0.03, tone.dark, 0.12);
   f.glow(0, 0.02, 0.026, 0.17, tone.light, 0.42);
   f.glow(-0.012, y + 0.05, 0.042, 0.036, tone.shine, 0.5);
 }
@@ -2728,68 +2863,74 @@ function drawNose(f, tone, nose) {
 /** 目。白目の上側にまぶたの影を落とし、虹彩に放射状の濃淡と縁取り、同じ光源からの大きな光彩を入れる */
 function drawEyes(f, shape, iris, skin, tone, next) {
   const e = EYE[shape];
-  const cx = 0.378;
   const lash = tone.lash;
   both((d) => {
+    /** 目の中の位置（横 -1〜1、縦は横幅の半分が1）から、顔の座標へ */
+    const at = (x, y) => [d * (e.at + x * e.w), y * e.w * EVEN];
+    const along = (line, from, to, n, lift = () => 0) => steps(n, (t) => { const x = mix(from, to, t); return at(x, line(x) + lift(x)); });
     // まぶたのくぼみの、やわらかな影
-    f.glow(d * cx, 0.085, 0.25, 0.09, tone.dark, 0.36);
-    f.glow(d * 0.205, 0.045, 0.075, 0.09, tone.dark, 0.34);
-    f.glow(d * (cx + 0.02), -0.085, 0.19, 0.045, tone.dark, 0.2);
-    // t: 0=目頭, 1=目尻
-    const lid = (open, peak) => (t) => {
-      const k = t * 2 - 1;
-      const bend = Math.max(0, 1 - Math.abs(k) ** 2.3) ** 0.74;
-      return [d * (cx + k * e.w), mix(-e.tilt * 0.6, e.tilt, t) + open * bend * (1 + peak * k)];
-    };
-    const up = steps(30, lid(e.up, e.peak));
-    const low = steps(30, lid(-e.down, 0.22));
+    f.glow(...at(0.04, 0.68), 0.25, 0.09, tone.dark, 0.3 * e.shade);
+    f.glow(d * 0.205, 0.05, 0.075, 0.09, tone.dark, 0.32 * mix(0.55, 1, e.shade));
+    f.glow(...at(0.1, e.low(0) - 0.4), 0.19, 0.04, tone.dark, 0.16);
+    if (e.bag) { // 下まぶたのふくらみ：上に光、その下に浅い影
+      f.glow(...at(0, e.low(0) - 0.17), 0.17, 0.022, tone.light, 0.42 * e.bag);
+      f.glow(...at(0, e.low(0) - 0.36), 0.18, 0.02, tone.dark, 0.26 * e.bag);
+    }
+    const up = along(e.up, -1, 1, 36);
+    const low = along(e.low, -1, 1, 36);
     const { c } = f;
     c.save();
     f.path([...up, ...low.slice().reverse()]);
     c.clip();
-    f.fill([[d * cx - 0.3, 0.2], [d * cx + 0.3, 0.2], [d * cx + 0.3, -0.2], [d * cx - 0.3, -0.2]], '#f1ece6');
-    both((q) => f.glow(d * cx + q * e.w, 0, e.w * 0.62, 0.11, '#a98d86', 0.5)); // 丸い眼球の、両わきの陰
-    f.glow(d * (cx - e.w * 0.97), -0.006, 0.042, 0.04, '#c4766c', 0.85);
-    const ix = d * (cx - 0.006);
-    const iy = 0.013;
-    const ring = (r, dx = 0, dy = 0) => steps(36, (t) => [ix + Math.cos(t * 6.2832) * r + dx, iy + Math.sin(t * 6.2832) * r * 0.99 + dy]);
-    f.glow(ix, iy, e.iris * 1.2, e.iris * 1.2, '#4a3a36', 0.5);
-    f.fill(ring(e.iris), blend(iris, '#050303', 0.84));
-    f.fill(ring(e.iris * 0.85), blend(iris, '#0a0504', 0.3)); // 選んだ色より少し深めに塗る
+    f.fill([at(-1.5, 1.5), at(1.5, 1.5), at(1.5, -1.5), at(-1.5, -1.5)], '#f1ece6');
+    both((q) => f.glow(...at(q, 0), e.w * 0.62, 0.11, '#a98d86', 0.5)); // 丸い眼球の、両わきの陰
+    f.glow(...at(-0.97, e.up(-1)), 0.04, 0.032, '#c4766c', 0.8);
+    const [size, high] = e.iris;
+    const ring = (r, dx = 0, dy = 0) => steps(40, (t) => at(-0.03 + dx + Math.cos(t * 6.2832) * r, high + dy + Math.sin(t * 6.2832) * r));
+    const [ix, iy] = at(-0.03, high);
+    const [rx, ry] = [size * e.w, size * e.w * EVEN];
+    f.glow(ix, iy, rx * 1.7, ry * 1.25, '#4a3a36', 0.42);
+    f.fill(ring(size), blend(iris, '#050303', 0.84));
+    f.fill(ring(size * 0.86), blend(iris, '#0a0504', 0.3)); // 選んだ色より少し深めに塗る
     c.save();
-    f.path(ring(e.iris * 0.85));
+    f.path(ring(size * 0.86));
     c.clip();
     for (let i = 0; i < 46; i++) { // 虹彩のすじ
       const a = (i / 46) * 6.2832 + next() * 0.1;
-      const r0 = e.iris * (0.42 + next() * 0.1);
-      const r1 = e.iris * (0.66 + next() * 0.2);
-      f.line([[ix + Math.cos(a) * r0, iy + Math.sin(a) * r0], [ix + Math.cos(a) * r1, iy + Math.sin(a) * r1]], 0.0052, alpha(blend(iris, i % 2 ? '#ffffff' : '#000000', i % 2 ? 0.16 : 0.45), 0.5));
+      const spoke = (r) => at(-0.03 + Math.cos(a) * size * r, high + Math.sin(a) * size * r);
+      f.line([spoke(0.42 + next() * 0.1), spoke(0.66 + next() * 0.2)], 0.0036, alpha(blend(iris, i % 2 ? '#ffffff' : '#000000', i % 2 ? 0.16 : 0.45), 0.5));
     }
-    f.glow(ix, iy - e.iris * 0.52, e.iris * 0.8, e.iris * 0.42, blend(iris, '#c9793a', 0.26), 0.62); // 下側に透ける光
-    f.glow(ix, iy + e.iris * 0.62, e.iris * 1.1, e.iris * 0.62, '#050303', 0.62);
+    f.glow(ix, iy - ry * 0.52, rx * 1.5, ry * 0.5, blend(iris, '#c9793a', 0.26), 0.62); // 下側に透ける光
+    f.glow(ix, iy + ry * 0.62, rx * 1.9, ry * 0.62, '#050303', 0.58);
     c.restore();
-    f.fill(ring(e.iris * 0.47), '#030202');
+    f.fill(ring(size * 0.46), '#030202');
     // まぶたが落とす影
-    f.line(up.map(([x, y]) => [x, y - 0.01]), 0.034, 'rgba(38,20,16,.42)');
-    f.line(up.map(([x, y]) => [x, y - 0.02]), 0.05, 'rgba(38,20,16,.16)');
-    // 光彩。照明の四角い光を映した大きな光と、反対側の小さな照り返し
-    const g = e.iris;
-    f.fill(steps(24, (t) => { const a = t * 6.2832; const k = 1 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) ** 0.55; return [ix - g * 0.34 + Math.cos(a) * g * 0.17 * k, iy + g * 0.36 + Math.sin(a) * g * 0.19 * k]; }), 'rgba(255,255,255,.97)');
-    f.fill(ring(g * 0.08, g * 0.36, -g * 0.38), 'rgba(255,255,255,.4)');
+    f.line(along(e.up, -1, 1, 36, () => -0.05), 0.02, 'rgba(38,20,16,.4)');
+    f.line(along(e.up, -1, 1, 36, () => -0.1), 0.034, 'rgba(38,20,16,.16)');
+    // 光彩。照明の四角い光を映した大きな光と、反対側の小さな照り返し。細い目では、見えている高さに合わせて小さくし、下げる
+    const seen = clamp((e.up(-0.15) - e.low(-0.15)) / (size * 1.5), 0.5, 1);
+    const top = Math.min(size * 0.36, e.up(-0.15) - high - size * 0.28 * seen);
+    f.fill(steps(24, (t) => { const a = t * 6.2832; const k = 1 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) ** 0.55; return [ix - rx * 0.32 + Math.cos(a) * rx * 0.17 * seen * k, iy + top * e.w * EVEN + Math.sin(a) * ry * 0.2 * seen * k]; }), 'rgba(255,255,255,.97)');
+    f.fill(ring(size * 0.08, size * 0.36, -size * 0.36), 'rgba(255,255,255,.4)');
     c.restore();
     // 下まぶた：ぬれたふちの光と、細いまつげの影
-    f.line(low.slice(4, 28).map(([x, y]) => [x, y + 0.004]), 0.006, alpha(blend(skin, '#ffffff', 0.4), 0.5));
-    f.line(low.slice(6, 29).map(([x, y]) => [x, y - 0.004]), 0.0062, alpha(tone.line, 0.5));
-    // 上まぶた：目頭は細く、目尻へ向かって太くなる一筆
-    const thick = (t) => 0.0065 + 0.0125 * smooth(0, 0.62, t) * (1 - 0.4 * smooth(0.86, 1, t));
-    const over = steps(30, (t) => { const [x, y] = lid(e.up, e.peak)(t); return [x + d * 0.012 * smooth(0.86, 1, t), y + thick(t)]; });
-    f.fill([...over, ...up.slice().reverse()], lash);
-    f.line(up, 0.008, lash);
+    f.line(along(e.low, -0.8, 0.88, 30, () => 0.025), 0.005, alpha(blend(skin, '#ffffff', 0.4), 0.45));
+    f.line(along(e.low, -0.7, 0.98, 30, () => -0.025), 0.0058, alpha(tone.line, 0.5));
+    // 上まぶた：目頭は細く、目尻へ向かって太くなる一筆。目尻の先は、上まぶたの流れのまま細く抜く
+    const thick = (x) => e.lash * (0.034 + 0.072 * smooth(-1, 0.3, x) * (1 - 0.45 * smooth(0.75, 1, x)));
+    const end = (e.up(1) - e.up(0.9)) / 0.1;
+    const tail = e.wing ? [at(1 + e.wing, e.up(1) + mix(end, 0.35, 0.75) * e.wing)] : [];
+    f.fill([...along(e.up, -1, 1, 36, thick), ...tail, ...up.slice().reverse()], lash);
+    f.line(up, 0.006, lash);
     if (e.fold) {
-      const fold = steps(24, (t) => { const q = 0.07 + t * 0.92; const [x, y] = lid(e.up, e.peak)(q); return [x, y + 0.012 + e.fold * (0.35 + 0.65 * Math.sin(Math.min(1, t * 1.1) * 2.5))]; });
-      f.line(fold, 0.02, alpha(tone.dark, 0.2));
-      f.line(fold, 0.0075, alpha(tone.line, 0.62));
-    } else f.glow(d * cx, e.up + 0.035, 0.2, 0.035, tone.light, 0.3);
+      const [inner, middle, outer] = e.fold;
+      const fold = along(e.up, -0.94, 1.02, 30, (x) => thick(x) + (x < 0 ? mix(inner, middle, smooth(-1, 0, x)) : mix(middle, outer, smooth(0, 1, x))));
+      f.line(fold, 0.018, alpha(tone.dark, 0.2));
+      f.line(fold, 0.0066, alpha(tone.line, 0.6));
+    } else { // 一重：線を引かず、まぶたの厚みを淡い光で見せる
+      f.glow(...at(0.05, e.up(0) + 0.36), 0.22, 0.04, tone.light, 0.42);
+      f.glow(...at(-1.02, e.up(-1) + 0.12), 0.04, 0.03, tone.dark, 0.3); // 目頭にかぶさる皮膚
+    }
   });
 }
 
@@ -2836,7 +2977,7 @@ function drawMouth(f, shape, skin, tone) {
   both((d) => {
     f.glow(d * (m.w + 0.01), MOUTH_Y + m.curl, 0.03, 0.026, tone.dark, 0.42);
     f.glow(d * 0.25, -0.34, 0.05, 0.12, tone.dark, shape === 'smile' ? 0.26 : 0.12); // ほおと口もとの境。線は引かない
-    f.glow(d * 0.03, -0.375, 0.016, 0.05, tone.dark, 0.2);
+    f.glow(d * 0.032, -0.395, 0.018, 0.04, tone.dark, 0.09);
   });
 }
 
@@ -2984,6 +3125,7 @@ function paintFace(canvas, appearance, look) {
   drawBrows(f, appearance.brows, faceHair, next);
   drawEyes(f, appearance.eyes, EYE_COLORS[appearance.eyeColor].id, skin, tone, next);
 }
+Object.assign($out, { EYE });
 },
 
 'js/player/shared-3d.js': ($out) => {
@@ -3412,6 +3554,8 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
     band: surface({ color: '#17181b' }, 0.85),
   };
 
+  if (edit) mat.face.shadowSide = THREE.DoubleSide; // あごの影を首まで途切れず落とす（裏の面だけで影を作ると、あごのすぐ下に光の帯が残る）
+
   /** 形や絵を借りて、前に借りたものを返す */
   const held = {};
   const hold = (slot, key, make) => {
@@ -3460,9 +3604,9 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
   let skinId = look.skin;
   function buildHead() {
     const shape = headShape(look);
-    const id = `${look.face}|${look.nose}`;
-    if (id !== headId) { headId = id; hairId = ''; place('head', rig.head, mat.face, hold('head', `head|${id}`, () => headGeometry(THREE, shape, ...d.head, d.ear))); }
-    const hid = `${id}|${look.hair}`;
+    const id = `${look.face}|${look.nose}|${look.eyes}|${look.mouth}`;
+    if (id !== headId) { headId = id; place('head', rig.head, mat.face, hold('head', `head|${id}`, () => headGeometry(THREE, shape, ...d.head, d.ear))); }
+    const hid = `${look.face}|${look.hair}`; // 髪は、鼻・目・口の形には左右されない
     if (hid !== hairId) {
       hairId = hid;
       const pick = (g) => (g === NONE ? null : g);
@@ -8662,8 +8806,10 @@ function createPreviewKit(THREE, { number = 27, back = '', keeper = false } = {}
 
 'js/player/framing.js': ($out) => {
 // 顔と髪のパーツの見本を、どこからどの大きさで写すか。
-// 位置は「顔の座標」（head-3d.js：横は正面からの角度、縦は目の高さが0・あご先が-1・頭頂が1）で書き、
+// 位置は「顔の座標」（head-3d.js：横は正面からの角度、縦は目の高さが0・あごのふちが JAW_Y・頭頂が1）で書き、
 // 注視点は、組み上がった頭の骨から実際の3D座標を求める（appearance-3d.js の facePoint）。頭の大きさ・身長・輪郭が変わってもずれない。
+
+const { JAW_Y } = $use('js/player/head-3d.js');
 
 /** 見本画像の縦横比（横÷縦） */
 const THUMB_RATIO = 1.32;
@@ -8673,7 +8819,7 @@ const THUMB_RATIO = 1.32;
  * width: 画面の横いっぱいに写す長さ(m)  yaw: 顔の向き（0=正面、＋で顔の左側を見せる、πで真後ろ）  pitch: 見下ろす角度
  */
 const FRAMES = Object.freeze({
-  face: { parts: [[0, 0.9], [0, -1]], width: 0.39, yaw: 0, pitch: 0.02 },
+  face: { parts: [[0, 0.9], [0, JAW_Y]], width: 0.39, yaw: 0, pitch: 0.02 },
   eyes: { parts: [[-0.38, 0.02], [0.38, 0.02]], width: 0.14, yaw: 0, pitch: 0 },
   brows: { parts: [[-0.38, 0.13], [0.38, 0.13]], width: 0.15, yaw: 0, pitch: 0 },
   nose: { parts: [[0, -0.16], [0.2, -0.16]], width: 0.148, yaw: -0.78, pitch: 0.02 },
