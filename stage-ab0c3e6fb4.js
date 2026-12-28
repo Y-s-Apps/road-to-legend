@@ -3459,7 +3459,7 @@ Object.assign($out, { EYE });
 },
 
 'js/player/shared-3d.js': ($out) => {
-Object.assign($out, { borrow });
+Object.assign($out, { borrow, borrowSteps });
 // 同じ形・同じ絵を、何人もの選手で使い回すための置き場。
 // 使う人がいなくなったら GPU の分は手放し、作った形そのものは少しのあいだ残して、次の試合で作り直さずに済ませる。
 
@@ -3486,10 +3486,16 @@ function borrow(key, make) {
     },
   };
 }
+
+/** borrow と同じ。無ければ、区切りながら作る（steps は function*）。作っているあいだに、ほかの人が同じ部品を作り終えていたら、そちらを借りる */
+function* borrowSteps(key, steps) {
+  const made = store.has(key) ? null : yield* steps();
+  return borrow(key, () => made);
+}
 },
 
 'js/player/cloth-maps.js': ($out) => {
-Object.assign($out, { clothMaps });
+Object.assign($out, { clothSteps });
 // 体の表面の「細かい凹凸」と「つや」。全員が同じ1組を使い回す（絵の並びは atlas-3d.js と同じ）。
 //   normal … 布のたるみ・縫い目・すその二重ステッチ・ソックスの編み目・スパイクの切り替え
 //   rough  … 緑=つや消しの度合い（生地はつや消し、肌はしっとり、スパイクはわずかに光る）、赤=たるみの谷や縫い目の暗がり
@@ -3575,8 +3581,10 @@ const ROUGH = Object.freeze({ shirt: 0.96, sleeve: 0.96, shorts: 0.94, shortsLeg
 
 function canvas(size) { const c = document.createElement('canvas'); c.width = size; c.height = size; return c; }
 
-/** @param size 一辺（1024 か 512）  @returns {normal, rough, dispose()} */
-function clothMaps(THREE, size = 1024) {
+const BATCH = 16; // 何行ぶん計算するごとに、ひと息ついてよいか
+
+/** 区切りながら作る（yield は、ひと息ついてよい所）。@param size 一辺（1024 か 512）  @returns {normal, rough, dispose()} */
+function* clothSteps(THREE, size = 1024) {
   const k = size / 512;
   const c = canvas(size);
   const g = c.getContext('2d');
@@ -3591,10 +3599,14 @@ function clothMaps(THREE, size = 1024) {
     const [rw, rh] = REAL[name];
     const row = new Float32Array((pw + 1) * (ph + 1));
     const edge = PAD * k; // 絵と同じ余白を空ける。そろえないと、1周のつなぎ目（のどの真ん中など）で起伏がずれて、縦の線に見える
-    for (let j = 0; j <= ph; j++) for (let i = 0; i <= pw; i++) row[j * (pw + 1) + i] = high((i - edge) / (pw - edge * 2), 1 - (j - edge) / (ph - edge * 2));
+    for (let j = 0; j <= ph; j++) {
+      if (j % BATCH === 0) yield;
+      for (let i = 0; i <= pw; i++) row[j * (pw + 1) + i] = high((i - edge) / (pw - edge * 2), 1 - (j - edge) / (ph - edge * 2));
+    }
     const img = g.createImageData(pw, ph);
     const [sx, sy] = [(pw / rw) * 0.001, (ph / rh) * 0.001];
     for (let j = 0; j < ph; j++) {
+      if (j % BATCH === 0) yield;
       for (let i = 0; i < pw; i++) {
         const o = j * (pw + 1) + i;
         const dx = clamp(-(row[o + 1] - row[o]) * sx, -1.4, 1.4);
@@ -3612,6 +3624,7 @@ function clothMaps(THREE, size = 1024) {
     const far = Math.round(size / 85);
     const at = (i, j) => row[clamp(j, 0, ph) * (pw + 1) + (((i % pw) + pw) % pw)];
     for (let j = 0; j < hh; j++) {
+      if (j % BATCH === 0) yield;
       for (let i = 0; i < hw; i++) {
         const [cx, cy] = [i * 2, j * 2];
         const around4 = (at(cx - far, cy) + at(cx + far, cy) + at(cx, cy - far) + at(cx, cy + far)) / 4;
@@ -3854,7 +3867,7 @@ Object.assign($out, { rimColor });
 },
 
 'js/player/appearance-3d.js': ($out) => {
-Object.assign($out, { bodyScale, createPlayerModel });
+Object.assign($out, { bodyScale, createPlayerModel, modelSteps });
 // 選手の3Dモデル。試合・特訓・見せ場・写真・選手作成のプレビューの全部が、この1つの部品を使う。
 //
 // 使い方：
@@ -3875,8 +3888,8 @@ const { bandGeometry, cropGeometry, hairGeometry, hairRough, hairUnder, paintStr
 const { paintFace } = $use('js/player/face-texture.js');
 const { mix } = $use('js/player/mesh-kit.js');
 const { BASE_HEIGHT, Rig } = $use('js/player/rig-3d.js');
-const { borrow } = $use('js/player/shared-3d.js');
-const { clothMaps } = $use('js/player/cloth-maps.js');
+const { borrow, borrowSteps } = $use('js/player/shared-3d.js');
+const { clothSteps } = $use('js/player/cloth-maps.js');
 const { litEdge } = $use('js/player/skin-light.js');
 
 const BASE_WEIGHT = 72;
@@ -3925,7 +3938,17 @@ function shapeKey(body, keeper, step, neck) {
 /**
  * @param o {appearance, body, kit, quality:'edit'|'match'|'crowd', shadows, boots:靴の色, keeper, edge:縁の光の強さ（1=ふつう）}
  */
-function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edit', shadows = true, boots = '#111214', keeper = false, edge = 1 } = {}) {
+function createPlayerModel(THREE, o) { return finish(modelSteps(THREE, o)); }
+
+/** 区切りのある仕事（function*）を、休まずに終わりまで進める */
+function finish(steps) {
+  let r;
+  do r = steps.next(); while (!r.done);
+  return r.value;
+}
+
+/** createPlayerModel と同じものを、区切りながら作る。yield は、ひと息ついてよい所。裏で用意するとき（view3d/ceremony-stage.js）に使う */
+function* modelSteps(THREE, { appearance, body, kit = null, quality = 'edit', shadows = true, boots = '#111214', keeper = false, edge = 1 } = {}) {
   const d = DETAIL[quality] ?? DETAIL.edit;
   const edit = quality === 'edit';
   const fade = { value: 1 }; // 体・顔・髪の全部で共有する、透け具合
@@ -3951,7 +3974,7 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
   figure.add(rig.root);
 
   const atlas = texture(paintAtlas({ kit, skin: SKINS[look.skin], boots, scale: scaleOf(kit) }));
-  const cloth = borrow('cloth', () => clothMaps(THREE));
+  const cloth = yield* borrowSteps('cloth', () => clothSteps(THREE));
   const mat = {
     body: surface({ map: atlas, vertexColors: true, normalMap: cloth.value.normal, normalScale: new THREE.Vector2(2.1, 2.1), roughnessMap: cloth.value.rough, aoMap: cloth.value.rough, envMapIntensity: 0.8 }, 1, { skin: 'body', folds: true }),
     face: surface({ vertexColors: true, envMapIntensity: 0.7 }, 0.56, { skin: 'all', scalp, power: 0.8, steady: { edit: 0.006, match: 0.03 }[quality] ?? 0 }),
@@ -4017,12 +4040,13 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
   let faceId = '';
   let skinId = look.skin;
   let headBox = null; // 髪まで入れた頭の範囲。聞かれたときに測り、頭か髪を作り直すまで使い回す
-  function buildHead() {
+  const buildHead = () => finish(headSteps());
+  function* headSteps() {
     headBox = null;
     const shape = headShape(look, neck);
     const base = `${look.face}|${neck.toFixed(2)}`;
     const id = `${base}|${look.nose}|${look.eyes}|${look.mouth}`;
-    if (id !== headId) { headId = id; place('head', rig.head, mat.face, hold('head', `head|${id}`, () => headGeometry(THREE, shape, ...d.head, d.ear))); }
+    if (id !== headId) { headId = id; place('head', rig.head, mat.face, hold('head', `head|${id}`, () => headGeometry(THREE, shape, ...d.head, d.ear))); yield; }
     const hid = `${base}|${look.hair}`; // 髪は、鼻・目・口の形には左右されない
     if (hid !== hairId) {
       hairId = hid;
@@ -4030,6 +4054,7 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
       place('hair', rig.head, mat.hair, pick(hold('hair', `hair|${hid}`, () => hairGeometry(THREE, shape, look.hair, d) ?? NONE)));
       place('crop', rig.head, mat.crop, pick(hold('crop', `crop|${hid}`, () => cropGeometry(THREE, shape, look.hair, d) ?? NONE)));
       place('band', rig.head, mat.band, pick(hold('band', `band|${hid}`, () => bandGeometry(THREE, shape, look.hair, d) ?? NONE)));
+      yield;
     }
     for (const [slot, wear] of [['hair', strands], ['crop', grains]]) {
       if (!meshes[slot]?.visible) continue; // その髪型に無いほうの絵は、作らない
@@ -4038,6 +4063,7 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
       m.map = wear();
       if (quality !== 'crowd') m.bumpMap = m.map; // 毛筋の凹凸
     }
+    yield;
     mat.hair.roughness = hairRough(look.hair);
     scalp.value.set(SKINS[look.skin]).multiply(SHADED);
     const fid = JSON.stringify(look);
@@ -4059,8 +4085,23 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
     atlas.needsUpdate = true;
   }
 
-  buildBody();
-  buildHead();
+  function dispose() {
+    for (const h of Object.values(held)) h.free();
+    cloth.free();
+    for (const m of Object.values(mat)) m.dispose();
+    atlas.dispose();
+    rig.dispose();
+    group.removeFromParent();
+  }
+
+  let whole = false;
+  try {
+    yield;
+    buildBody();
+    yield;
+    yield* headSteps();
+    whole = true;
+  } finally { if (!whole) dispose(); } // 途中でやめたとき。借りた形と絵を返さないと、メモリに残る
 
   return {
     group, rig, meshes, materials: mat,
@@ -4096,14 +4137,7 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
     /** 体を透かす。1=ふつう、0=見えない */
     setFade(k) { fade.value = k; },
     setShadow(on) { for (const m of Object.values(meshes)) m.castShadow = on; },
-    dispose() {
-      for (const h of Object.values(held)) h.free();
-      cloth.free();
-      for (const m of Object.values(mat)) m.dispose();
-      atlas.dispose();
-      rig.dispose();
-      group.removeFromParent();
-    },
+    dispose,
   };
 }
 
@@ -4861,7 +4895,7 @@ Object.assign($out, { REST, Motion, TUCK_BALL });
 // 正面は +Z、足元が原点、単位はメートル。試合の状態を pose() に渡すと、走り・キック・転倒などの姿勢になる。
 const THREE = $use('vendor/three/three.module.min.js');
 const { clamp } = $use('js/core/util.js');
-const { createPlayerModel } = $use('js/player/appearance-3d.js');
+const { createPlayerModel, modelSteps } = $use('js/player/appearance-3d.js');
 const { crowdAppearance, crowdBody } = $use('js/player/appearance-data.js');
 const { Motion, TUCK_BALL } = $use('js/player/motion.js');
 
@@ -4869,19 +4903,27 @@ const BOOTS = Object.freeze(['#f4f4f0', '#111216', '#e8ff3a', '#ff4d3a', '#2b7bf
 const box = new THREE.Box3();
 const bootColor = (seed) => BOOTS[(seed * 3 + 1) % BOOTS.length];
 
+/** 体と顔の作り方（appearance-3d.js の createPlayerModel に渡す） */
+function planOf(o) {
+  const seed = o.seed ?? 0;
+  const mine = Boolean(o.figure);
+  return {
+    appearance: mine ? o.figure.appearance : crowdAppearance(o.look, seed), body: mine ? o.figure.body : crowdBody(clamp(o.height ?? 176 + ((seed * 13) % 9), 160, 205), seed),
+    kit: o.textures, quality: mine ? (o.close ? 'edit' : 'match') : 'crowd', edge: mine ? 1.6 : 0.8, boots: bootColor(seed), keeper: Boolean(o.keeper),
+  };
+}
+
 class Footballer {
+  /** 区切りながら作る（yield は、ひと息ついてよい所）。@param o constructor と同じ */
+  static* build(o) { return new Footballer(o, yield* modelSteps(THREE, planOf(o))); }
+
   /**
    * @param o {look:{skin,hair}, textures:kitTextures()の返り値, foot:'R'|'L', keeper:boolean, seed:数, height:身長cm,
    *   figure:{appearance, body}, close: 顔が大きく映る場面か（エディットと同じ細かさで組む）} figure があれば、エディットで作った外見で組む（look と height は使わない）
    */
-  constructor(o) {
-    const seed = o.seed ?? 0;
-    this.motion = new Motion({ foot: o.foot, seed });
-    const mine = Boolean(o.figure);
-    this.model = createPlayerModel(THREE, {
-      appearance: mine ? o.figure.appearance : crowdAppearance(o.look, seed), body: mine ? o.figure.body : crowdBody(clamp(o.height ?? 176 + ((seed * 13) % 9), 160, 205), seed),
-      kit: o.textures, quality: mine ? (o.close ? 'edit' : 'match') : 'crowd', edge: mine ? 1.6 : 0.8, boots: bootColor(seed), keeper: Boolean(o.keeper),
-    });
+  constructor(o, model = createPlayerModel(THREE, planOf(o))) {
+    this.motion = new Motion({ foot: o.foot, seed: o.seed ?? 0 });
+    this.model = model;
     // 布の絵は1枚の絵に写し終えているので、もう要らない
     o.textures?.dispose?.();
     this.group = new THREE.Group();
@@ -9030,10 +9072,10 @@ class CeremonyStage {
     this.feet = new FootShadows(this.scene, 14, look.lamps);
     this.rig = new CameraRig({ camera: 'pro', follow: 'me', zoom: 100 });
     this.rng = new Rng(seed);
-    this.me = this.#person(cast.me);
+    this.me = yield* this.#person(cast.me);
     yield;
     this.mates = [];
-    for (const m of cast.mates.slice(0, light ? Math.min(6, plan.mates) : plan.mates)) { this.mates.push(this.#person(m)); yield; }
+    for (const m of cast.mates.slice(0, light ? Math.min(6, plan.mates) : plan.mates)) { this.mates.push(yield* this.#person(m)); yield; }
     this.#place();
     if (kind === 'trophy' || kind === 'award') {
       this.cup = makeTrophy(kind === 'award' ? 'ball' : trophy);
@@ -9053,9 +9095,10 @@ class CeremonyStage {
     for (const e of [this.host, this.above, this.below]) this.ro.observe(e, { box: 'border-box' }); // 言葉の大きさは、書体が届いたあとや、ノッチの余白が変わったときにも変わる
   }
 
-  #person(o) {
+  * #person(o) {
     const textures = kitTextures({ clubId: o.clubId, kit: o.kit, number: o.number, back: o.back, scale: o.figure ? (this.q.rich ? 4 : 2) : 1 });
-    const body = new Footballer({ look: o.look, textures, foot: o.foot, keeper: Boolean(o.keeper), seed: hash32(`${o.name}${o.number}`) % 997, height: o.height, figure: o.figure, close: this.kind === 'join' && this.q.rich });
+    yield;
+    const body = yield* Footballer.build({ look: o.look, textures, foot: o.foot, keeper: Boolean(o.keeper), seed: hash32(`${o.name}${o.number}`) % 997, height: o.height, figure: o.figure, close: this.kind === 'join' && this.q.rich });
     this.scene.add(body.group);
     const p = { body, x: 0, y: 0, face: FRONT, stride: 0, speed: 0, act: null, joy: false, sad: false };
     this.people.push(p);

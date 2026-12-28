@@ -7246,7 +7246,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.6.2',
+  version: '2.6.3',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -13726,7 +13726,7 @@ Object.assign($out, { LATIN });
 },
 
 'js/ui/screens/ceremony.js': ($out) => {
-Object.assign($out, { ceremonyScreen, rehearse });
+Object.assign($out, { ceremonyScreen, backstage });
 // 節目の見せ場。3Dの舞台に言葉を重ね、終わったら次の画面へ送る。3Dが使えない端末では、言葉だけを見せる。
 // 場面は伏せたまま用意し、はじめの1コマが描けたところで、言葉・音・3Dを同時に見せる。先に音だけが鳴ったり、止まった画面を見せたりしない。
 const { h, replace } = $use('js/ui/dom.js');
@@ -13749,6 +13749,7 @@ const MOOD = Object.freeze({
   farewell: { crowd: 1, heat: 0.5, sound: () => { sfx.cheer(0.7); }, buzz: [60, 80, 60, 80, 200] },
 });
 
+const SETTLE = 350; // 行き先を決める画面で、選んでから見せ場の用意を始めるまで（ms）。画面の切り替えと、続けての選び直しを邪魔しない
 const PATIENCE = 5000; // 3Dの用意を待つ、いちばん長い時間（ms）。過ぎたら言葉と音を先に見せ、3Dは用意ができしだい浮かび上がらせる
 const LETTERS = 2500; // 書体が届くのを待つ、いちばん長い時間（ms）。遅れて届いた書体は、あとから入れ替わる
 const HOLD = 1000; // 見せた直後の、ボタンを受け付けない時間（ms）。言葉が出そろうまで。前の画面の連打で、見せ場を飛ばさない。端末が重いと、指の知らせは遅れて届くので、届いた時刻ではなく押した時刻で数える
@@ -13781,6 +13782,44 @@ function rehearse(app, c, params) {
   view.el.inert = true;
   view.build();
   return view;
+}
+
+/**
+ * 行き先を決める画面（契約、冬と夏の移籍）が、決めたあとの見せ場を裏で用意しておくための係。用意するのは、いつも1つだけ。
+ * 画面を離れるときは drop を呼ぶ
+ * @param box 見せ場を隠して置く、画面いっぱいの要素
+ */
+function backstage(app, box) {
+  let set = null; // {make, made: make の返り値（作り終えていれば）, timer}
+  /** 用意した分を片づける。選び直したとき、選ぶのをやめたとき、画面を離れるとき */
+  const drop = () => {
+    if (!set) return;
+    clearTimeout(set.timer);
+    const ahead = set.made?.show.ahead;
+    ahead?.leave();
+    ahead?.el.remove();
+    set = null;
+  };
+  return {
+    drop,
+    /** 選んだ。@param make 決めたあとのキャリアと、見せ場の params を {career, show} で返す関数。いまのキャリアは書きかえず、保存もしない */
+    plan(make) {
+      drop();
+      const mine = set = { make, made: null, timer: 0 };
+      mine.timer = setTimeout(() => {
+        const { career, show } = mine.made = make();
+        show.ahead = rehearse(app, career, show);
+        box.append(show.ahead.el);
+      }, SETTLE);
+    },
+    /** 決めた。{career, show} を受けとる。ここから先の片づけは、見せ場の画面が受け持つ */
+    take() {
+      const { make, made, timer } = set;
+      clearTimeout(timer);
+      set = null;
+      return made ?? make();
+    },
+  };
 }
 
 function ceremony(app, c, { acts, next, last = '次へ' }) {
@@ -14004,7 +14043,7 @@ Object.assign($out, { createScreen });
 const { h, replace, setText } = $use('js/ui/dom.js');
 const { badge, divTag, pitchBoard, tabs } = $use('js/ui/parts.js');
 const { stylePanel } = $use('js/ui/style-panel.js');
-const { rehearse } = $use('js/ui/screens/ceremony.js');
+const { backstage } = $use('js/ui/screens/ceremony.js');
 const { part } = $use('js/ui/lazy.js');
 const { Rng } = $use('js/core/rng.js');
 const { FORMATIONS, POSITIONS } = $use('js/data/positions.js');
@@ -14029,7 +14068,6 @@ const HARD = ['', '出番が多い', '挑戦しやすい', '競争あり', '厳�
 const SPOTS = [...FORMATIONS['4-2-3-1']].map((s, i) => ({ ...s, i })).filter((s) => s.i !== 2);
 const TITLES = Object.freeze(['選手エディット', 'ポジション', 'スタイル', 'クラブ', '入団']);
 const LAST = TITLES.length - 1;
-const SETTLE = 350; // 契約のページを出してから、入団の見せ場の用意を始めるまで（ms）。画面の切り替えと、背番号の選び直しを邪魔しない
 
 function createScreen(app) {
   app.theme(null);
@@ -14039,12 +14077,12 @@ function createScreen(app) {
   let step = 0;
   let creator = null;
   let alive = true;
-  let deal = null; // 契約のページを開いているあいだの {career: サインしたら始まるキャリア, show: 見せ場の params, timer}
   const body = h('div.scroll');
   const head = h('header.bar');
   const foot = h('footer.foot');
   const steps = h('main.screen.create', head, body, foot);
   const el = h('div.create-root');
+  const wings = backstage(app, el); // 契約のページを開いているあいだに、入団の見せ場を用意する
 
   const okay = () => [true, d.pos, d.style, d.clubId, true][step];
 
@@ -14069,31 +14107,17 @@ function createScreen(app) {
 
   function closeEdit() { creator?.dispose(); creator = null; }
 
-  /** サインしたあとのキャリアを決め、契約書を読んでいるあいだに、入団の見せ場を裏で用意しておく。サインの前には、何も保存しない */
-  function draftDeal() {
-    dropDeal();
+  /** サインしたあとのキャリアと、入団の見せ場 */
+  const debut = () => {
     const career = createCareer({ ...d.look, number: d.number, pos: d.pos, style: d.style, clubId: d.clubId, seed: (rng.next() * 4294967296) >>> 0 });
-    const show = { acts: [debutMoment(career)], last: 'プロ生活を始める', next: () => app.go('hub', { welcome: true }), ahead: null };
-    const timer = setTimeout(() => { show.ahead = rehearse(app, career, show); el.append(show.ahead.el); }, SETTLE);
-    deal = { career, show, timer };
-  }
-
-  /** 用意した見せ場を片づける。ページを戻ったときと、背番号を選び直したとき */
-  function dropDeal() {
-    if (!deal) return;
-    clearTimeout(deal.timer);
-    deal.show.ahead?.leave();
-    deal.show.ahead?.el.remove();
-    deal = null;
-  }
+    return { career, show: { acts: [debutMoment(career)], last: 'プロ生活を始める', next: () => app.go('hub', { welcome: true }) } };
+  };
 
   const next = () => {
     if (!okay()) return;
     sfx.tap();
     if (step < LAST) { step++; draw(); return; }
-    const { career, show, timer } = deal;
-    clearTimeout(timer);
-    deal = null; // ここから先は、見せ場の画面が片づける
+    const { career, show } = wings.take();
     app.career = career;
     app.save({ take: true });
     app.go('ceremony', show);
@@ -14108,14 +14132,14 @@ function createScreen(app) {
   const refresh = () => { nextBtn.disabled = !okay(); setText(nextBtn, step === LAST ? '契約書にサインする' : '次へ'); };
 
   function draw() {
-    dropDeal();
+    wings.drop();
     if (el.firstChild !== steps) replace(el, steps);
     replace(head, h('button.back', { onclick: back, 'aria-label': '戻る' }), h('h1', TITLES[step]), h('span.steps', TITLES.map((_, i) => h('i', { class: i <= step ? 'on' : '' }))));
     replace(body, [null, position, style, club, confirm][step]());
     replace(foot, nextBtn);
     body.scrollTop = 0;
     refresh();
-    if (step === LAST) draftDeal();
+    if (step === LAST) wings.plan(debut);
   }
 
   function position() {
@@ -14167,7 +14191,7 @@ function createScreen(app) {
     const picks = h('div.numbers', { role: 'radiogroup', 'aria-label': '背番号' });
     const drawNumbers = () => replace(picks, free.map((x) => h('button.pick', {
       role: 'radio', class: x.num === d.number ? 'on' : '', 'aria-checked': x.num === d.number ? 'true' : 'false', 'aria-label': `${x.num}番 ${x.label}`,
-      onclick: () => { sfx.tap(); if (d.number === x.num) return; d.number = x.num; plate.textContent = x.num; drawNumbers(); draftDeal(); },
+      onclick: () => { sfx.tap(); if (d.number === x.num) return; d.number = x.num; plate.textContent = x.num; drawNumbers(); wings.plan(debut); },
     }, x.num)));
     drawNumbers();
     return [
@@ -14187,7 +14211,7 @@ function createScreen(app) {
   return {
     el,
     enter() { edit().catch(app.crash); },
-    leave() { alive = false; dropDeal(); closeEdit(); },
+    leave() { alive = false; wings.drop(); closeEdit(); },
   };
 }
 },
@@ -23897,6 +23921,7 @@ Object.assign($out, { playoffScreen, winterScreen, reviewScreen, transferScreen 
 const { h, replace, setText } = $use('js/ui/dom.js');
 const { badge, divTag, ratingChip } = $use('js/ui/parts.js');
 const { brackets } = $use('js/ui/bracket.js');
+const { backstage } = $use('js/ui/screens/ceremony.js');
 const { lastSummer } = $use('js/ui/screens/farewell.js');
 const { getClub } = $use('js/data/index.js');
 const { DIVISIONS, seasonLabel } = $use('js/data/leagues.js');
@@ -23950,6 +23975,18 @@ function offerCard(c, o, picked, onPick) {
     h('strong', Math.round(c.world.str[o.clubId]), h('small', '戦力')));
 }
 
+/**
+ * 移籍が決まったあとのキャリアと、お披露目の見せ場を返す関数を作る（backstage に渡す）。キャリアの写しを進めるので、決めるまでは何も変わらない
+ * @param move 移籍を進める関数（closeWinter か startNextSeason）  @param show お披露目のあとの {last, next}
+ */
+const signing = (c, offerId, move, show) => () => {
+  const career = structuredClone(c);
+  const from = S.myDiv(career);
+  const loan = career.offers.find((o) => o.id === offerId).type === 'loan';
+  move(career, offerId);
+  return { career, show: { acts: [joinMoment(career, from, loan)], ...show } };
+};
+
 // ---- 冬の中断 ------------------------------------------------------------
 
 function winterScreen(app) {
@@ -23959,11 +23996,20 @@ function winterScreen(app) {
   const row = S.myRow(c);
   const s = c.season;
   let pick = null;
+  const el = h('main.screen.winter');
+  const wings = backstage(app, el);
   const list = h('div.offers');
   const btn = h('button.btn.big.primary');
+  const choose = (id) => {
+    sfx.tap();
+    if (id === pick) return;
+    pick = id;
+    if (pick) wings.plan(signing(c, pick, S.closeWinter, { last: '後半戦へ', next: () => app.go('hub') })); else wings.drop();
+    draw();
+  };
   const draw = () => {
-    replace(list, h('button.offer', { class: pick === null ? 'on' : '', 'aria-pressed': pick === null ? 'true' : 'false', onclick: () => { pick = null; sfx.tap(); draw(); } }, badge(c.clubId, 46), h('span.offer-main', h('b', `${getClub(c.clubId).short}に残る`), h('span', '後半戦もこのクラブで戦う'))),
-      c.offers.map((o) => offerCard(c, o, pick === o.id, () => { pick = o.id; sfx.tap(); draw(); })));
+    replace(list, h('button.offer', { class: pick === null ? 'on' : '', 'aria-pressed': pick === null ? 'true' : 'false', onclick: () => choose(null) }, badge(c.clubId, 46), h('span.offer-main', h('b', `${getClub(c.clubId).short}に残る`), h('span', '後半戦もこのクラブで戦う'))),
+      c.offers.map((o) => offerCard(c, o, pick === o.id, () => choose(o.id))));
     setText(btn, pick ? '移籍して後半戦へ' : '後半戦へ');
   };
   btn.addEventListener('click', async () => {
@@ -23973,18 +24019,21 @@ function winterScreen(app) {
       const club = getClub(c.offers.find((o) => o.id === pick).clubId);
       const i = await app.ask({ title: `${club.name}へ移籍しますか`, body: '次の節から新しいクラブで戦います。', buttons: [{ label: '移籍する' }, { label: '考え直す', kind: 'ghost' }] });
       if (i !== 0) { btn.disabled = false; return; }
+      const { career, show } = wings.take();
+      app.career = career;
+      app.save();
+      app.go('ceremony', show);
+      return;
     }
-    const from = S.myDiv(c);
-    const loan = c.offers.find((o) => o.id === pick)?.type === 'loan';
-    const moved = S.closeWinter(c, pick);
+    S.closeWinter(c);
     app.save();
-    if (moved) { app.go('ceremony', { acts: [joinMoment(c, from, loan)], last: '後半戦へ', next: () => app.go('hub') }); return; }
     sfx.ok();
     app.go('hub');
   });
   draw();
   return {
-    el: h('main.screen.winter', h('header.bar', h('h1', '冬の中断期間'), h('span.bar-side', seasonLabel(c.year))),
+    leave: wings.drop,
+    el: replace(el, h('header.bar', h('h1', '冬の中断期間'), h('span.bar-side', seasonLabel(c.year))),
       h('div.scroll', h('section.halfway', h('p', '前半戦を終えて'), h('strong', `${row.rank}位`), h('span', `勝点${row.pts}　目標：${S.clubGoal(c)}`)),
         h('section.totals', [...tallies(c.player.pos, s), ['平均採点', s.ratingN ? (s.ratingSum / s.ratingN).toFixed(1) : '−']].map(([k, v]) => h('div', h('b', v), h('span', k)))),
         h('section.block', h('h2', c.offers.length ? '届いたオファー' : '移籍市場'), c.offers.length ? null : h('p.muted', 'この冬、オファーは届かなかった。'), list)),
@@ -24034,13 +24083,23 @@ function transferScreen(app) {
   const st = c.stay;
   const stayClub = getClub(st.clubId);
   let pick = st.released ? undefined : null;
+  const el = h('main.screen.transfer');
+  const wings = backstage(app, el);
   const list = h('div.offers');
   const btn = h('button.btn.big.primary');
+  const open = (note = '') => { app.go('hub'); app.toast(`${seasonLabel(app.career.year)}シーズン開幕${note}`); };
+  const choose = (id) => {
+    sfx.tap();
+    if (id === pick) return;
+    pick = id;
+    if (pick) wings.plan(signing(c, pick, S.startNextSeason, { last: '新しいシーズンへ', next: () => open() })); else wings.drop();
+    draw();
+  };
   const draw = () => {
-    replace(list, st.released ? null : h('button.offer', { class: pick === null ? 'on' : '', 'aria-pressed': pick === null ? 'true' : 'false', onclick: () => { pick = null; sfx.tap(); draw(); } },
+    replace(list, st.released ? null : h('button.offer', { class: pick === null ? 'on' : '', 'aria-pressed': pick === null ? 'true' : 'false', onclick: () => choose(null) },
       badge(st.clubId, 46), h('span.offer-main', h('b', st.returning ? `${stayClub.short}へ復帰` : st.renew ? `${stayClub.short}と契約更新` : `${stayClub.short}に残る`), h('small', divTag(st.div), ` ${stayClub.town}`), h('span', `${formatMan(st.salary)}　${st.renew ? `${st.years}年契約` : `契約残り${st.years}年`}`)),
       h('strong', Math.round(c.world.str[st.clubId]), h('small', '戦力'))),
-    c.offers.map((o) => offerCard(c, o, pick === o.id, () => { pick = o.id; sfx.tap(); draw(); })));
+    c.offers.map((o) => offerCard(c, o, pick === o.id, () => choose(o.id))));
     btn.disabled = pick === undefined;
     setText(btn, pick === undefined ? '行き先を選ぶ' : pick === null ? '来季へ' : '移籍して来季へ');
   };
@@ -24053,19 +24112,17 @@ function transferScreen(app) {
       const club = getClub(o.clubId);
       const i = await app.ask({ title: `${club.name}へ${o.type === 'loan' ? '期限付き移籍' : '移籍'}しますか`, body: `${o.type === 'loan' ? '出場機会を約束された' : `${o.role}として迎えられる`}。${formatMan(o.salary)}、${o.type === 'loan' ? '1シーズン' : `${o.years}年契約`}。`, buttons: [{ label: 'サインする' }, { label: '考え直す', kind: 'ghost' }] });
       if (i !== 0) { busy = false; return; }
+      const { career, show } = wings.take();
+      app.career = career;
+      app.save();
+      app.go('ceremony', show);
+      return;
     }
-    const number = p.number;
-    const from = S.myDiv(c);
-    const loan = c.offers.find((o) => o.id === pick)?.type === 'loan';
-    S.startNextSeason(c, pick);
+    const { number } = p;
+    S.startNextSeason(c);
     app.save();
-    const open = () => {
-      app.go('hub');
-      app.toast(p.number === number || pick ? `${seasonLabel(c.year)}シーズン開幕` : `${seasonLabel(c.year)}シーズン開幕。背番号は${p.number}番`);
-    };
-    if (pick) { app.go('ceremony', { acts: [joinMoment(c, from, loan)], last: '新しいシーズンへ', next: open }); return; }
     sfx.ok();
-    open();
+    open(p.number === number ? '' : `。背番号は${p.number}番`);
   });
   const quit = async () => {
     sfx.tap();
@@ -24074,7 +24131,8 @@ function transferScreen(app) {
   };
   draw();
   return {
-    el: h('main.screen.transfer', h('header.bar', h('h1', '夏の移籍市場'), h('span.bar-side', `${p.age}歳`)),
+    leave: wings.drop,
+    el: replace(el, h('header.bar', h('h1', '夏の移籍市場'), h('span.bar-side', `${p.age}歳`)),
       h('div.scroll',
         h('p.lead', st.released ? `${stayClub.short}との契約は更新されなかった。次の行き先を選ぶ。` : c.offers.length ? `${c.offers.length}つのクラブが声をかけてきた。` : 'オファーは届かなかった。来季、見返すしかない。'),
         list,
@@ -24152,7 +24210,7 @@ function $use(path) {
 }
 /** 3Dの部品を借りる。はじめてのときに、3Dの分をまとめて読む */
 async function $far(path) {
-  const stage = await import('./stage-cc63e7145b.js');
+  const stage = await import('./stage-ab0c3e6fb4.js');
   if (!$made.has(path) && !$parts[path]) {
     for (const [name, it] of Object.entries(stage.outside)) $made.set(name, it);
     Object.assign($parts, stage.parts($use));

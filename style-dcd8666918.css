@@ -2280,7 +2280,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .cer-wait { position: absolute; inset: 0; display: grid; place-items: center; animation: fade .4s .2s backwards; }
 .cer-wait > * { animation: breathe 1.6s ease-in-out infinite alternate; }
 .ceremony:not(.wait) .cer-wait { display: none; }
-/* 前の画面の裏で、同じ大きさのまま用意している間（ui/screens/create.js） */
+/* 前の画面の裏で、同じ大きさのまま用意している間（ui/screens/ceremony.js の backstage） */
 .ceremony.ahead { visibility: hidden; pointer-events: none; }
 .cer-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(6, 9, 15, .86) 0%, rgba(6, 9, 15, .5) 24%, rgba(6, 9, 15, 0) 42%, rgba(6, 9, 15, 0) 62%, rgba(6, 9, 15, .8) 84%, rgba(6, 9, 15, .94) 100%); }
 .ceremony[data-kind="join"] .cer-art::after { background: linear-gradient(180deg, rgba(6, 9, 15, .84) 0%, rgba(6, 9, 15, .5) calc(var(--clear, 26%) * .6), rgba(6, 9, 15, .1) var(--clear, 26%), rgba(6, 9, 15, 0) calc(var(--clear, 26%) * 1.12), rgba(6, 9, 15, 0) calc(var(--dim, 79%) - 13%), rgba(6, 9, 15, .8) calc(var(--dim, 79%) + 5%), rgba(6, 9, 15, .94) 100%); } /* 選手に暗幕がかからないように、上の言葉が終わる所（--clear）で晴らし、下の言葉（無いときはボタン）が始まる所（--dim）から暗くする。どちらも view3d/ceremony-stage.js が測る */
