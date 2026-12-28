@@ -9,27 +9,27 @@
 //   ・同じ「ユーザー名.github.io」に置いた、ほかのページの入れ物には触らない（入れ物の名前に、置いてあるフォルダを入れて見分ける）
 'use strict';
 
-const APP = '2.6.2-c1361e37'; // 版の名前。ページの側も同じ名前を知っている（index.html の data-app）
+const APP = '2.6.3-cbf72a1f'; // 版の名前。ページの側も同じ名前を知っている（index.html の data-app）
 const HOME = new URL('./', self.location).href;
 const MINE = `road-to-legend ${new URL(HOME).pathname} `; // この場所に置いた、このゲームの入れ物の名前の先頭
-const CACHE = `${MINE}2.6.2-c1361e3719f6`; // 出荷版の全ファイルの中身から決めた名前。1つでも変われば、別の入れ物になる
+const CACHE = `${MINE}2.6.3-cbf72a1f16d6`; // 出荷版の全ファイルの中身から決めた名前。1つでも変われば、別の入れ物になる
 const FILES = new Map(Object.entries({
- "./": "144dab7a31678d93a42664c6116007bf60594feef242b0fa92ad3669e9eb6f12",
- "./manifest.webmanifest?v=2.6.2": "846c65dc037530c455053a27988d9623b200cc55b14f2375b68e2c75f46a4270",
- "./apple-touch-icon.png?v=2.6.2": "c0817a8ebaee7ddf89762747f0340afde1acccc59d617b56d13ac783426d0003",
- "./favicon.png?v=2.6.2": "7fdcedcdf5f478913c3cf49e5428d3c4333cb960be8bece14bea65e9f1d8cd17",
+ "./": "985ca125acc5afed666c6ab1bc0d23f53943e5abe57d536c8c459f49f302e608",
+ "./manifest.webmanifest?v=2.6.3": "874e139db345486c2dec493b232c9059301e9c7e49d46e865dfc1ce84391e323",
+ "./apple-touch-icon.png?v=2.6.3": "c0817a8ebaee7ddf89762747f0340afde1acccc59d617b56d13ac783426d0003",
+ "./favicon.png?v=2.6.3": "7fdcedcdf5f478913c3cf49e5428d3c4333cb960be8bece14bea65e9f1d8cd17",
  "./title-9558924089.jpg": "9558924089da005e77890442c523aa37e9bbf3025c118ede6e55086d0e3580cd",
- "./style-dc673ea124.css": "dc673ea124137cc43e4d3aa7836d63661c3147ae93002785613d63719ace08c0",
+ "./style-dcd8666918.css": "dcd8666918482af4eb8ea15762ff7b75cc2c3e3746e10def8dd26745e01d9055",
  "./zen-900-latin.woff2": "9b7779306c604c1c056261847ce5f7dda666f8ac6f7de0ff8105cf88bcce450f",
  "./zen-900-k01.woff2": "fc1111a03f96db4894684e2566a46350f33cf6c777a66e489bc9665b9b196296",
  "./barlow-800i-latin.woff2": "59b48100622b2dea5b10bbf9e98d02eecf20ea8ae000821877f2d470ec16ee55",
- "./game-fa2c795ce1.js": "fa2c795ce137e9996a90e7ecaa6db3f19baea4bceb29d3777d0011f61859388e",
+ "./game-6527d00c7e.js": "6527d00c7e8bfdab9d89cb90e48cb382658af78c719ff2f98e09231000a2bc1a",
  "./boot.js": "a6fb398ac28626455c97fca61f26722015bc4da5beff62eac3ccd739cd60adf2",
- "./icon-192.png?v=2.6.2": "068b6b1852ba3fdab88cc7a8d5d3f624bfdae407eb1f81f8ec8512dde877679c",
- "./icon-512.png?v=2.6.2": "637e1e1525eddcf1cd3a83f9ae9da12f9598fe0b7e0f2824dd12fb5694596c47",
+ "./icon-192.png?v=2.6.3": "068b6b1852ba3fdab88cc7a8d5d3f624bfdae407eb1f81f8ec8512dde877679c",
+ "./icon-512.png?v=2.6.3": "637e1e1525eddcf1cd3a83f9ae9da12f9598fe0b7e0f2824dd12fb5694596c47",
  "./three.module.min.js": "979c1ae4b0579c9901eacf797602c0b46df129d87102c6443d14be4a1f790b70",
  "./three.core.min.js": "295a28f4a9786dd24a2a357a4ce90921eb041127e53a508335b9a0556c1e0875",
- "./stage-cc63e7145b.js": "cc63e7145ba7ecc33ea891a237295873370a5848b25711dcc66bb79a480183e8",
+ "./stage-ab0c3e6fb4.js": "ab0c3e6fb4a89af4073ef7b4ed1ac8967d74c40ffd200b607472cc5f1b8a1bfb",
  "./barlow-700i-vietnamese.woff2": "41897978bd2693a8137492963623e2db14398b6a4b9d5eb9b71ce6b299a9431b",
  "./barlow-700i-latin-ext.woff2": "3ce6b38d5662777ce6e36adbe7ed4b953e0659ed44c13e6e56559239c356321a",
  "./barlow-700i-latin.woff2": "3e91132781a58039c31d419b741d75de86107897428f95680323ff5ce279fee6",
