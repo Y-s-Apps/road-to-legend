@@ -3863,7 +3863,7 @@ Object.assign($out, { bodyScale, createPlayerModel });
 const { HAIR_COLORS, SKINS, sanitizeAppearance, sanitizeBody } = $use('js/player/appearance-data.js');
 const { paintAtlas } = $use('js/player/atlas-3d.js');
 const { bodyGeometry } = $use('js/player/body-3d.js');
-const { HEAD_SCALE, headGeometry, headPoint, headShape } = $use('js/player/head-3d.js');
+const { HEAD_SCALE, JAW_Y, headGeometry, headPoint, headShape } = $use('js/player/head-3d.js');
 const { bandGeometry, cropGeometry, hairGeometry, hairRough, hairUnder, paintStrands, paintStubble } = $use('js/player/hair-3d.js');
 const { paintFace } = $use('js/player/face-texture.js');
 const { mix } = $use('js/player/mesh-kit.js');
@@ -4009,7 +4009,9 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
   let hairId = '';
   let faceId = '';
   let skinId = look.skin;
+  let headBox = null; // 髪まで入れた頭の範囲。聞かれたときに測り、頭か髪を作り直すまで使い回す
   function buildHead() {
+    headBox = null;
     const shape = headShape(look, neck);
     const base = `${look.face}|${neck.toFixed(2)}`;
     const id = `${base}|${look.nose}|${look.eyes}|${look.mouth}`;
@@ -4068,6 +4070,19 @@ function createPlayerModel(THREE, { appearance, body, kit = null, quality = 'edi
     facePoint(out, th, fy) {
       group.updateWorldMatrix(true, true);
       return rig.head.localToWorld(out.fromArray(headPoint(headShape(look, neck), th, fy).p));
+    },
+    /** 髪まで入れた頭の範囲（Box3。頭の骨から見た座標）。下のはしは、あご先か、それより下へ垂れた髪の先 */
+    get headBox() {
+      if (headBox) return headBox;
+      const shape = headShape(look, neck);
+      headBox = new THREE.Box3().setFromArray([[0, 1], [0, 0.2], [0, JAW_Y], [Math.PI, 0.2], [Math.PI / 2, 0], [-Math.PI / 2, 0]].flatMap(([th, fy]) => headPoint(shape, th, fy).p));
+      for (const slot of ['hair', 'crop', 'band']) {
+        if (!meshes[slot]?.visible) continue;
+        const { geometry } = meshes[slot];
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
+        headBox.union(geometry.boundingBox);
+      }
+      return headBox;
     },
     /** 動き（motion.js の Motion）を反映する */
     move(m) { rig.set(m); },
@@ -9292,11 +9307,16 @@ function createPreviewKit(THREE, { number = 27, back = '', keeper = false } = {}
 },
 
 'js/player/framing.js': ($out) => {
-// 顔と髪のパーツの見本を、どこからどの大きさで写すか。
+Object.assign($out, { fitClear, aimHead, placeCamera });
+// 顔と髪を、どこからどの大きさで写すか。上半分は選択肢の見本、下半分は、選んでいる項目に合わせて動く舞台のカメラ。
 // 位置は「顔の座標」（head-3d.js：横は正面からの角度、縦は目の高さが0・あごのふちが JAW_Y・頭頂が1）で書き、
 // 注視点は、組み上がった頭の骨から実際の3D座標を求める（appearance-3d.js の facePoint）。頭の大きさ・身長・輪郭が変わってもずれない。
 
-const { JAW_Y } = $use('js/player/head-3d.js');
+const { JAW_Y, MOUTH_Y } = $use('js/player/head-3d.js');
+const { clamp, mix, smooth } = $use('js/player/mesh-kit.js');
+
+/** エディットのカメラの縦の画角（度） */
+const FOV = 24;
 
 /** 見本画像の縦横比（横÷縦） */
 const THUMB_RATIO = 1.32;
@@ -9325,7 +9345,83 @@ const HAIR_FRAMES = Object.freeze({
 
 /** @param key 部位（appearance の項目名）  @param id その部位で選ぶ値 */
 const frameOf = (key, id) => (key === 'hair' ? HAIR_FRAMES[id] : null) ?? FRAMES[key] ?? FRAMES.face;
-Object.assign($out, { THUMB_RATIO, frameOf });
+
+// ---- 舞台のカメラ -----------------------------------------------------------
+
+/**
+ * 「顔」と「髪」の項目ごとの構図。
+ * yaw・pitch: その項目がいちばんよく分かる向き（見本と同じ数え方）
+ * close: 寄って写す所。parts の平均を真ん中に置き、size（横, 縦。m）がかならず入る。無い項目は、髪まで入れた頭の全体を写す
+ */
+const SHOTS = Object.freeze({
+  face: { yaw: 0, pitch: 0.02 },
+  skin: { yaw: 0.36, pitch: 0.02 },
+  eyes: { yaw: 0, pitch: 0, close: { parts: [[-0.38, 0.03], [0.38, 0.03]], size: [0.146, 0.09] } },
+  eyeColor: { yaw: 0, pitch: 0, close: { parts: [[-0.38, 0], [0.38, 0]], size: [0.12, 0.06] } },
+  brows: { yaw: 0, pitch: 0, close: { parts: [[-0.38, 0.13], [0.38, 0.13]], size: [0.15, 0.09] } },
+  nose: { yaw: -0.86, pitch: 0.02, close: { parts: [[0, -0.12], [0.2, -0.12]], size: [0.138, 0.12] } },
+  mouth: { yaw: 0, pitch: 0, close: { parts: [[0, MOUTH_Y]], size: [0.118, 0.08] } },
+  beard: { yaw: -0.36, pitch: -0.05, close: { parts: [[0, -0.5]], size: [0.21, 0.16] } },
+  hair: { yaw: -1.3, pitch: 0.06 },
+  hairColor: { yaw: -1.3, pitch: 0.06 },
+});
+
+/** 頭の全体を写すときの余白（頭の大きさに対する倍率）。大きさは頭の真ん中で測るので、カメラに近い顔の面が大きめに映るぶんも、ここに入れる */
+const AIR = 1.18;
+
+/** 寄っている所が、回されて見えなくなったら、頭の全体へ引く。0=寄ったまま、1=引ききる。真横（1.57）までは、鼻やあごの線が見えるので寄ったまま */
+const pullBack = (yaw) => smooth(1.7, 2.3, Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw))));
+
+/**
+ * 写したい大きさ（m）を、ボタンと名札に隠れない所の真ん中へ、ちょうど収める。
+ * @param size [横, 縦]（m）  @param view 舞台の [幅, 高さ]（px）  @param cover 右のボタンの列と、下の名札が隠す長さ（px）
+ * @returns span=舞台の縦いっぱいに写る長さ（m）、x・y=舞台の真ん中からずらす量（幅・高さに対する割合。右と下が＋）
+ */
+function fitClear(size, view, { right = 0, bottom = 0 } = {}) {
+  const wide = clamp(1 - right / view[0], 0.5, 1);
+  const tall = clamp(1 - bottom / view[1], 0.5, 1);
+  return { span: Math.max((size[0] / (wide * view[0])) * view[1], size[1] / tall), x: (wide - 1) / 2, y: (tall - 1) / 2 };
+}
+
+/**
+ * 顔と髪を写すときに、カメラが向かう先。場所も大きさも、いまの姿勢の頭の骨から求めるので、身長・輪郭・髪型が変わってもずれない。
+ * @param model appearance-3d.js の選手。向き（group.rotation.y = yaw）と姿勢は、先に決めておく
+ * @param o {yaw, moving:走る姿か、GKの構えを見せているか, view:舞台の [幅, 高さ]（px）, cover:隠れる長さ（fitClear と同じ）}
+ * @param work 計算に使い回す Vector3 を3つ。答えの at は、その1つめ
+ * @returns {{at, span, x, y}} at=注視点（選手の向きを0に戻したときの座標）。ほかは fitClear と同じ
+ */
+function aimHead(model, { close }, { yaw, moving, view, cover }, [at, part, middle]) {
+  const { headBox: { min, max }, group, rig: { head } } = model;
+  group.updateWorldMatrix(true, true);
+  const scale = part.setFromMatrixScale(head.matrixWorld);
+  let size = [Math.max((max.x - min.x) * scale.x, (max.z - min.z) * scale.z) * AIR, (max.y - min.y) * scale.y * AIR]; // 横は、どちらへ回しても入る幅
+  head.localToWorld(at.addVectors(min, max).multiplyScalar(0.5));
+  const back = close && !moving ? pullBack(yaw) : 1;
+  if (back < 1) {
+    middle.set(0, 0, 0);
+    for (const [th, fy] of close.parts) middle.add(model.facePoint(part, th, fy));
+    at.lerp(middle.multiplyScalar(1 / close.parts.length), 1 - back);
+    size = size.map((v, i) => mix(close.size[i], v, back));
+  }
+  return { at: group.worldToLocal(at), ...fitClear(size, view, cover) };
+}
+
+/** これより近づかない距離（m）。もっと大きく写すときは、画角を狭めて望遠にする。近づいて大きくすると、鼻や口だけがふくらんで見える */
+const NEAREST = 0.95;
+
+/**
+ * カメラを置く。
+ * @param at 注視点 {x, y, z}  @param span 縦に写す長さ（m）  @param pitch 見下ろす角度  @param x,y 注視点を、画面の真ん中からずらす量（fitClear と同じ数え方）  @param view 舞台の [幅, 高さ]（px）
+ */
+function placeCamera(camera, { at, span, pitch, x = 0, y = 0 }, [w, h]) {
+  const dist = Math.max(span / 2 / Math.tan((FOV * Math.PI) / 360), NEAREST);
+  camera.fov = (Math.atan(span / 2 / dist) * 360) / Math.PI;
+  camera.aspect = w / h;
+  camera.position.set(at.x, at.y + Math.sin(pitch) * dist, at.z + Math.cos(pitch) * dist);
+  camera.lookAt(at.x, at.y, at.z);
+  camera.setViewOffset(w, h, -x * w, -y * h, w, h); // ここで、画角と縦横比も反映される
+}
+Object.assign($out, { FOV, THUMB_RATIO, frameOf, SHOTS });
 },
 
 'js/player/preview-stage.js': ($out) => {
@@ -9334,20 +9430,20 @@ Object.assign($out, { createStage });
 const { createPlayerModel } = $use('js/player/appearance-3d.js');
 const { strideRate } = $use('js/core/gait.js');
 const { clamp, mix } = $use('js/player/mesh-kit.js');
-const { frameOf } = $use('js/player/framing.js');
+const { FOV, SHOTS, aimHead, frameOf, placeCamera } = $use('js/player/framing.js');
 const { Motion, REST } = $use('js/player/motion.js');
 const { lookOf } = $use('js/view3d/look.js');
 const { closeRenderer, cutTies, letGo, lightScene, openRenderer, watchLoss } = $use('js/view3d/render-kit.js');
 
-/** カメラの構図。y=注視点（身長に対する高さ）、span=縦に写す長さ(m)、x=選手を右へずらす量（画面幅に対する割合）。wide=舞台が横長になったときに足すずらし量 */
+/** 体を写す構図。y=注視点の高さ(m)、span=縦に写す長さ(m)、x=選手を右へずらす量（画面幅に対する割合）。wide=舞台が横長になったときに足すずらし量。顔と髪の構図は framing.js の SHOTS */
 const VIEWS = Object.freeze({
   full: { y: (h) => h * 0.49, span: (h) => h * 1.14, x: 0.07, wide: 0.18 },
   // 体格を選ぶときは、カメラを身長に合わせず固定する。高さの線と比べて、背の違いがそのまま見える
   body: { y: () => 1.01, span: () => 2.26, x: 0.07, wide: 0.18 },
   bust: { y: (h) => h * 0.8, span: (h) => h * 0.56, x: 0.05, wide: 0.16 },
-  face: { y: null, span: () => 0.47, x: -0.06, wide: 0.06 }, // 高さは、頭の骨の位置から毎回求める
 });
-const FOV = 24;
+const STAND = Object.freeze({ yaw: 0.42, pitch: 0.02 }); // 体を写すときの、はじめの向き
+const FRONT = 0.25; // 体を写しているときの「正面」。少し斜めのほうが、立ち姿が映える
 const TURN = 0.0095;
 const SHOW = Object.freeze({ kind: 'show', t: 0, side: 1 }); // 立ち姿（motion.js）
 
@@ -9440,9 +9536,10 @@ function light(THREE, scene) {
 /**
  * @param host 舞台を入れる要素。大きさの変化に自動で合わせる
  * @param shift 左下の名札をよけて選手を右へ寄せる強さ。0なら中央
+ * @param cover 舞台の上に重なるボタンと名札が隠す長さ {right, bottom}（px）を返す関数。顔と髪は、隠れない所の真ん中に写す
  * @returns 舞台。使い終わったら dispose() を呼ぶ
  */
-function createStage(THREE, { host, appearance, body, kit, keeper = false, onSpin, shift = 1 }) {
+function createStage(THREE, { host, appearance, body, kit, keeper = false, onSpin, shift = 1, cover = () => ({}) }) {
   const renderer = openRenderer({ alpha: true, exposure: 1 });
   renderer.setClearColor(0x000000, 0);
   const el = renderer.domElement;
@@ -9468,14 +9565,15 @@ function createStage(THREE, { host, appearance, body, kit, keeper = false, onSpi
   const motion = new Motion({ seed: 3 }); // 試合と同じ動き
   let stride = 0;
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 30);
+  const work = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const point = new THREE.Vector3();
 
   let view = 'full';
-  let now = { y: VIEWS.full.y(model.height), span: VIEWS.full.span(model.height), x: VIEWS.full.x * shift };
-  let yaw = 0.42;
+  let now = null; // いまのカメラ。at=注視点（選手の向きを0に戻したときの座標）、span=縦に写す長さ、x・y=画面の真ん中からのずれ
+  let yaw = STAND.yaw;
   let spin = 0;
-  let home = null;
-  let tilt = 0.02;
+  let home = null; // 自動で向けている先 {yaw, pitch}。指でなぞるか、着いたら消える
+  let tilt = STAND.pitch;
   let moving = false; // 走る姿（GKは構える姿）を見せているか
   let gk = keeper;
   let size = [0, 0];
@@ -9483,7 +9581,8 @@ function createStage(THREE, { host, appearance, body, kit, keeper = false, onSpi
   let last = 0;
   let clock = 0;
   let alive = true;
-  let eyeLevel = model.height - 0.12; // 目の高さ（m）。呼吸で画面が揺れないように、ゆっくり追う
+  let hidden = {};
+  const calm = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches); // 「動きを減らす」なら、カメラを滑らせず、すぐに切り替える
 
   // ---- 指での回転 ---------------------------------------------------------
 
@@ -9524,29 +9623,23 @@ function createStage(THREE, { host, appearance, body, kit, keeper = false, onSpi
     size = [w, h];
     renderer.setPixelRatio(Math.min(2, globalThis.devicePixelRatio || 1));
     renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    hidden = cover();
   }
 
-  function aim(cam, y, span, pitch, aspect) {
-    const half = Math.tan((FOV * Math.PI) / 360);
-    // 横が狭い画面では、肩幅が切れない距離まで下がる
-    const dist = Math.max(span / 2 / half, (span * 0.36) / (half * aspect));
-    cam.position.set(0, y + Math.sin(pitch) * dist, Math.cos(pitch) * dist);
-    cam.lookAt(0, y, 0);
+  /** 体を写すときに、カメラが向かう先 */
+  function bodyGoal({ y, span, x, wide }) {
+    const [w, h] = size;
+    const tall = span(model.height);
+    return { at: work[0].set(0, y(model.height), 0), span: Math.max(tall, (tall * 0.72 * h) / w), x: (x + wide * clamp(0.94 - h / w, 0, 0.45)) * shift, y: 0 }; // 横が狭い画面では、肩幅が切れない距離まで下がる
   }
 
   function draw(dt) {
     clock += dt;
-    const goal = VIEWS[view];
-    const k = 1 - Math.exp(-dt * 7);
-    now.y = mix(now.y, goal.y ? goal.y(model.height) : eyeLevel, k);
-    now.span = mix(now.span, goal.span(model.height), k);
-    now.x = mix(now.x, (goal.x + goal.wide * clamp(0.94 - size[1] / size[0], 0, 0.45)) * shift, k);
-    if (home != null) {
-      yaw = mix(yaw, home, k);
-      tilt = mix(tilt, 0.02, k);
-      if (Math.abs(yaw - home) < 0.002) home = null;
+    const k = calm ? 1 : 1 - Math.exp(-dt * 7);
+    if (home) {
+      yaw = mix(yaw, home.yaw, k);
+      tilt = mix(tilt, home.pitch, k);
+      if (Math.abs(yaw - home.yaw) < 0.002 && Math.abs(tilt - home.pitch) < 0.002) home = null;
     } else if (!finger) {
       yaw += spin * dt * 1000;
       spin *= Math.exp(-dt * 3.2);
@@ -9555,11 +9648,15 @@ function createStage(THREE, { host, appearance, body, kit, keeper = false, onSpi
     const speed = running ? 5.8 : 0;
     stride += strideRate(speed) * dt;
     model.move(motion.step({ ...REST, speed, stride, look: running ? 0 : Math.sin(clock * 0.4) * 0.12, act: moving ? null : SHOW, ready: moving && gk ? 1 : 0 }, dt));
-    if (!moving) { const y = model.facePoint(point, 0, 0).y; eyeLevel += (y - eyeLevel) * (Math.abs(y - eyeLevel) > 0.02 ? 1 : 0.05); }
     model.group.rotation.y = yaw;
-    camera.setViewOffset(size[0], size[1], -now.x * size[0], 0, size[0], size[1]);
-    aim(camera, now.y, now.span, tilt, camera.aspect);
-    focusShadow(now.y, now.span);
+    const goal = SHOTS[view] ? aimHead(model, SHOTS[view], { yaw, moving, view: size, cover: hidden }, work) : bodyGoal(VIEWS[view]);
+    if (!now) now = { ...goal, at: goal.at.clone() };
+    now.at.lerp(goal.at, k); // 場所と広さを同じ割合で近づけると、全身から目もとまで寄る途中でも、顔が画面から出ない
+    now.span = mix(now.span, goal.span, k);
+    now.x = mix(now.x, goal.x, k);
+    now.y = mix(now.y, goal.y, k);
+    placeCamera(camera, { ...now, at: model.group.localToWorld(point.copy(now.at)), pitch: tilt }, size);
+    focusShadow(now.at.y, now.span);
     renderer.render(scene, camera);
   }
 
@@ -9636,13 +9733,24 @@ function createStage(THREE, { host, appearance, body, kit, keeper = false, onSpi
   });
   frame = requestAnimationFrame(loop);
 
+  /** 向きを変える。いちばん近い回り方を選ぶ */
+  const turn = (to, pitch) => { spin = 0; home = { yaw: to + Math.round((yaw - to) / (Math.PI * 2)) * Math.PI * 2, pitch }; };
+
   return {
     model,
-    setView(next) { if (VIEWS[next]) { view = next; ruler.mesh.visible = next === 'body'; } },
+    /** 選んでいる項目に、カメラを合わせる。同じ項目のままなら、指で回した向きを変えない。next: full / body / bust か、顔と髪の部位（SHOTS） */
+    show(next) {
+      if (next === view || !(VIEWS[next] || SHOTS[next])) return;
+      view = next;
+      ruler.mesh.visible = next === 'body';
+      hidden = cover();
+      const { yaw: to, pitch } = SHOTS[next] ?? STAND;
+      turn(to, pitch);
+    },
     setMoving(on) { moving = Boolean(on); },
     setKeeper(on) { gk = Boolean(on); model.setKeeper(gk); },
-    /** 正面（少し斜め）へ戻す。いちばん近い回り方を選ぶ */
-    face(angle = 0.3) { spin = 0; home = angle + Math.round((yaw - angle) / (Math.PI * 2)) * Math.PI * 2; },
+    /** 正面か、決めた向きを見せる */
+    face(angle = SHOTS[view] ? 0 : FRONT) { turn(angle, STAND.pitch); },
     get yaw() { return yaw; },
     /** 見本の予約。前の予約は取り消す。jobs: [{canvas, appearance, key:部位}] */
     setThumbs(jobs) { thumbs = [...jobs]; },
@@ -9686,10 +9794,11 @@ const { createStage } = $use('js/player/preview-stage.js');
 const { THUMB_RATIO } = $use('js/player/framing.js');
 const { h, once, phrases, segment, slider, svg } = $use('js/ui/broadcast.js');
 
+// view: 3Dの写し方。顔と髪は、選んでいる部位ごとに変わる（framing.js の SHOTS）
 const TABS = Object.freeze([
   { id: 'base', name: '基本', view: 'full' },
-  { id: 'face', name: '顔', view: 'face' },
-  { id: 'hair', name: '髪', view: 'face' },
+  { id: 'face', name: '顔', view: null },
+  { id: 'hair', name: '髪', view: null },
   { id: 'body', name: '体格', view: 'body' },
   { id: 'story', name: '経歴', view: 'bust' },
 ]);
@@ -9742,22 +9851,23 @@ function mountCreator(root, { THREE, initial = null, makeKit = null, onDone = ()
     poseBtn.setAttribute('aria-pressed', String(on));
     stage?.setMoving(on);
   } }, h('span', '走る'));
-  const frontBtn = h('button.cr-tool', { type: 'button', onclick: () => stage?.face(0.25) }, h('span', '正面'));
+  const frontBtn = h('button.cr-tool', { type: 'button', onclick: () => stage?.face() }, h('span', '正面'));
   const diceBtn = h('button.cr-tool', { type: 'button', 'aria-label': '見た目をおまかせ', onclick: () => { draft = randomLook(draft); refreshAll(); } }, h('span', 'おまかせ'));
 
+  const tools = h('div.cr-tools', frontBtn, poseBtn, diceBtn);
+  const plate = h('div.cr-plate', plateNumber, h('span.cr-plate-text', plateName, plateBody));
   const el = h('main.bc.cr',
     h('header.bc-head',
       onBack ? h('button.bc-back', { type: 'button', 'aria-label': '戻る', onclick: once(() => onBack()) }) : null,
       h('h1', h('span', '選手エディット'))),
     h('div.cr-stage', ghost, stageHost,
-      h('div.cr-tools', frontBtn, poseBtn, diceBtn), hint,
-      h('div.cr-plate', plateNumber, h('span.cr-plate-text', plateName, plateBody))),
+      tools, hint, plate),
     tabs, panel, h('footer.bc-foot', doneBtn));
   root.replaceChildren(el);
 
   let stage = null;
   try {
-    stage = createStage(THREE, { host: stageHost, appearance: draft.appearance, body: draft.body, keeper: draft.keeper, onSpin: () => hint.classList.add('off') });
+    stage = createStage(THREE, { host: stageHost, appearance: draft.appearance, body: draft.body, keeper: draft.keeper, onSpin: () => hint.classList.add('off'), cover: () => ({ right: stageHost.clientWidth - tools.offsetLeft, bottom: stageHost.clientHeight - plate.offsetTop }) });
   } catch (err) {
     console.warn('[creator] 3D unavailable:', err?.message);
     stageHost.append(h('p.cr-no3d', phrases('この端末では|3D表示が使えません。|選んだ内容は|そのまま反映されます。')));
@@ -9821,7 +9931,7 @@ function mountCreator(root, { THREE, initial = null, makeKit = null, onDone = ()
   function drawPanel() {
     el.dataset.tab = tab;
     stage?.setThumbs([]);
-    stage?.setView(TABS.find((t) => t.id === tab).view);
+    stage?.show(TABS.find((t) => t.id === tab).view ?? part[tab]);
     panel.setAttribute('aria-labelledby', `cr-tab-${tab}`);
     panel.replaceChildren(...{ base: basePanel, face: () => partsPanel('face', FACE_PARTS), hair: () => partsPanel('hair', HAIR_PARTS), body: bodyPanel, story: storyPanel }[tab]());
     panel.scrollTop = 0;
