@@ -7246,7 +7246,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.4.1',
+  version: '2.5',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -13456,7 +13456,7 @@ function debutMoment(c) {
   const club = getClub(c.clubId);
   const p = c.player;
   const div = c.world.div[c.clubId];
-  return { kind: 'join', over: `${DIVISIONS[div].name}　新加入`, word: club.short, full: fullOf(club), sub: `背番号${p.number}　${p.name}`, lines: [['いきなり、日本のいちばん上の舞台。', '上にも下にも、道が続いている場所。', 'いちばん下から、頂点を目指す。'][div] ?? '', 'ここから、すべてが始まる。'].filter(Boolean) };
+  return { kind: 'join', over: '新加入', word: club.short, full: fullOf(club), sub: `背番号${p.number}　${p.name}`, lines: [['いきなり、日本のいちばん上の舞台。', '上にも下にも、道が続いている場所。', 'いちばん下から、頂点を目指す。'][div] ?? '', 'ここから、すべてが始まる。'].filter(Boolean) };
 }
 
 /** 移籍したとき、新しいクラブのスタジアムに立つ場面。fromDiv は移る前のカテゴリ */
@@ -23464,11 +23464,13 @@ function ceremonyScreen(app, params) {
     close();
     const art = h('div.cer-art', { 'aria-hidden': 'true' });
     const btn = h('button.btn.big.primary', { id: 'cer-next', onclick: () => { sfx.tap(); if (i + 1 < acts.length) show(); else finish(); } }, i + 1 < acts.length ? '次へ' : last);
-    replace(el, art,
-      h('div.cer-top', h('p.cer-over', badge(c.clubId, 34), h('span', act.over)),
-        fitWords(h('h1', { class: act.name ? 'name' : '' }, words.map(wordmark)), words),
-        act.full ? h('p.cer-full', h('span', document.createTextNode(act.full))) : null, h('p.cer-sub', act.sub)),
-      h('div.cer-low', act.lines.length ? h('div.cer-lines', act.lines.flatMap((x) => x.split(/(?<=。)(?!$|」)/)).map((x, n) => h('p', { style: { '--i': n } }, x))) : null, h('div.cta.solo', btn)));
+    const top = h('div.cer-top', h('p.cer-over', badge(c.clubId, 34), h('span', act.over)),
+      fitWords(h('h1', { class: act.name ? 'name' : '' }, words.map(wordmark)), words),
+      act.full ? h('p.cer-full', h('span', document.createTextNode(act.full))) : null, h('p.cer-sub', act.sub));
+    const low = h('div.cer-low',
+      act.lines.length ? h('div.cer-lines', act.lines.flatMap((x) => x.split(/(?<=。)(?!$|」)/)).map((x, n) => h('p', { style: { '--i': n } }, x))) : null,
+      h('div.cta.solo', btn));
+    replace(el, art, top, low);
     el.dataset.kind = act.kind;
     el.classList.remove('ready');
     mood.sound();
@@ -23478,7 +23480,7 @@ function ceremonyScreen(app, params) {
       const { CeremonyStage } = await part('ceremony');
       await document.fonts?.ready;
       if (!alive || mine !== turn) return;
-      stage = new CeremonyStage({ host: art, kind: act.kind, trophy: act.trophy, club, div: S.myDiv(c), cast: teamCast(c), quality: app.settings.quality });
+      stage = new CeremonyStage({ host: art, kind: act.kind, trophy: act.trophy, club, div: S.myDiv(c), cast: teamCast(c), quality: app.settings.quality, above: top, below: low });
       stage.render(0.001);
       el.classList.add('ready');
       loop();
@@ -24062,7 +24064,7 @@ function $use(path) {
 }
 /** 3Dの部品を借りる。はじめてのときに、3Dの分をまとめて読む */
 async function $far(path) {
-  const stage = await import('./stage-f5f7812b73.js');
+  const stage = await import('./stage-65915a1a8e.js');
   if (!$made.has(path) && !$parts[path]) {
     for (const [name, it] of Object.entries(stage.outside)) $made.set(name, it);
     Object.assign($parts, stage.parts($use));
