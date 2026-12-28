@@ -1626,6 +1626,8 @@ const HEM = 0.885;
 const NECK = 1.474; // 襟ぐりの、首の後ろの高さ
 /** シャツの絵のうち、襟（リブ）に使う上の端の割合。ユニフォームの絵（clubpack/kit/textures.js・view3d/kits.js・preview-kit.js）も同じ幅で襟の色を塗る */
 const COLLAR_BAND = 0.04;
+/** 服の絵の高さ（上からの割合。KIT_LAYOUT と同じ数え方）が、体のどの高さに来るか（m。身長 BASE_HEIGHT のとき） */
+const shirtHeight = (top) => mix(HEM, NECK, (1 - top) / (1 - COLLAR_BAND));
 
 /** 胴の形 [高さ, 横, 前, 後ろ, 前後のずれ, 腹(0)〜胸(1)〜首(2)]。肩の線は、首のつけ根から肩先へなだらかに下がる */
 const TORSO = Object.freeze([
@@ -1745,9 +1747,13 @@ function shirt(s, f, k) {
   });
 }
 
-/** 首と、襟ぐりの中に見える鎖骨まわりの肌。首の前の両わきには、斜めに走る筋がうっすら浮く */
+/**
+ * 首と、襟ぐりの中に見える鎖骨まわりの肌。首の前の両わきには、斜めに走る筋がうっすら浮く。
+ * 頭といっしょに動く所（bend）は、大きさも頭の倍率（k.head）にそろえる。頭の付け根から同じ割合で縮め伸ばしするので、背の高い選手でも低い選手でも、首の面と頭の皮のすそ（head-3d.js の under）が同じ所に来る
+ */
 function neck(s, f, k) {
   const skin = skinOf(CHEST, k, () => 1);
+  const joint = RIG.hips + RIG.spine + RIG.neck[1];
   const [lo, hi] = [CHEST[0][0], CHEST[CHEST.length - 1][0]];
   const rows = f.neck;
   s.sheet(rows, f.shirt, (r, c) => {
@@ -1769,7 +1775,8 @@ function neck(s, f, k) {
     w[BONE.torso] = 1 - bend; w[BONE.head] = bend;
     // 襟の内側とあごの下は、少し暗い
     const ao = mix(0.62, 1, smooth(-0.012, 0.02, y - neckline(u))) * throatShade(x, y, z - NECK_SIZE.shift);
-    return { p: [x + (x / l) * push, y, z + (z / l) * push], uv: tileUV('skin', u, clamp((y - lo) / (hi - lo), 0.02, 0.98)), shade: ao, w };
+    const grow = bend * ((k.head ?? 1) - 1); // 太さは k.neck に入っているので、ここでは高さと前後のずれだけを合わせる
+    return { p: [x + (x / l) * push, y + (y - joint) * grow, z + (z / l) * push + (neckGirth(y)[3] - RIG.neck[2]) * grow], uv: tileUV('skin', u, clamp((y - lo) / (hi - lo), 0.02, 0.98)), shade: ao, w };
   });
 }
 
@@ -2093,7 +2100,7 @@ function boot(s, f, x0, side, w) {
 
 /**
  * 体の表面を作る。
- * @param k {chest, waist, arm, leg, neck, shoulder: 太さの倍率, keeper: 手袋と長袖にするか}
+ * @param k {chest, waist, arm, leg, neck, shoulder: 太さの倍率, head: 頭の大きさの倍率（省くと1）, keeper: 手袋と長袖にするか}
  */
 function bodyGeometry(THREE, k, quality) {
   const f = FINE[quality] ?? FINE.match;
@@ -2106,7 +2113,7 @@ function bodyGeometry(THREE, k, quality) {
   legs(s, f, k);
   return s.build(THREE);
 }
-Object.assign($out, { COLLAR_BAND, throatShade });
+Object.assign($out, { COLLAR_BAND, shirtHeight, throatShade });
 },
 
 'js/player/head-3d.js': ($out) => {
@@ -3683,12 +3690,12 @@ const hairShade = (THREE) => `
         #endif
         ${THREE.ShaderChunk.lights_fragment_begin.replace(/directionalLightShadow\.shadowIntensity/g, 'directionalLightShadow.shadowIntensity * veil_')}`;
 
-/** 頭の皮のすそ：首の肌に重なる所を、細かい網目で少しずつ抜く。2つの面の境目が、首をぐるりと回る線に見えないようにする。輪郭のふちでは、点々が出ないように、途中の高さでまとめて切る */
+/** 頭の皮のすそ：首の肌に重なる所を、細かい網目で少しずつ抜く。2つの面の境目が、首をぐるりと回る線に見えないようにする。輪郭のふちでは、点々が出ないように抜かず、首の面にぴったり着く端まで残す（途中で切ると、浮いている分だけ輪郭に段が出る） */
 const VEIL = `
         #ifdef USE_COLOR_ALPHA
           if (vColor.a < 0.995) {
             float rim_ = smoothstep(0.12, 0.34, abs(dot(normalize(vNormal), normalize(vViewPosition))));
-            if (mix(0.5, fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), rim_) > vColor.a) discard;
+            if (rim_ * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > vColor.a) discard;
           }
         #endif`;
 
@@ -3912,7 +3919,7 @@ function bodyScale(body) {
 function shapeKey(body, keeper, step, neck) {
   const k = bodyScale(body);
   const r = (v) => Math.round(v / k.len / step) * step;
-  return { chest: r(k.chest), waist: r(k.waist), arm: r(k.arm), leg: r(k.leg), neck: neck * k.head / k.len, shoulder: r(k.shoulder), keeper };
+  return { chest: r(k.chest), waist: r(k.waist), arm: r(k.arm), leg: r(k.leg), neck: neck * k.head / k.len, head: r(k.head), shoulder: r(k.shoulder), keeper };
 }
 
 /**
@@ -9307,13 +9314,16 @@ function createPreviewKit(THREE, { number = 27, back = '', keeper = false } = {}
 },
 
 'js/player/framing.js': ($out) => {
-Object.assign($out, { fitClear, aimHead, placeCamera });
-// 顔と髪を、どこからどの大きさで写すか。上半分は選択肢の見本、下半分は、選んでいる項目に合わせて動く舞台のカメラ。
+Object.assign($out, { fitClear, aimHead, aimBack, placeCamera });
+// 顔と髪と背中の文字を、どこからどの大きさで写すか。上半分は選択肢の見本、下半分は、選んでいる項目に合わせて動く舞台のカメラ。
 // 位置は「顔の座標」（head-3d.js：横は正面からの角度、縦は目の高さが0・あごのふちが JAW_Y・頭頂が1）で書き、
 // 注視点は、組み上がった頭の骨から実際の3D座標を求める（appearance-3d.js の facePoint）。頭の大きさ・身長・輪郭が変わってもずれない。
 
+const { KIT_LAYOUT } = $use('js/clubpack/kit/lettering.js');
+const { shirtHeight } = $use('js/player/body-3d.js');
 const { JAW_Y, MOUTH_Y } = $use('js/player/head-3d.js');
 const { clamp, mix, smooth } = $use('js/player/mesh-kit.js');
+const { RIG } = $use('js/player/rig-3d.js');
 
 /** エディットのカメラの縦の画角（度） */
 const FOV = 24;
@@ -9369,7 +9379,7 @@ const SHOTS = Object.freeze({
 /** 頭の全体を写すときの余白（頭の大きさに対する倍率）。大きさは頭の真ん中で測るので、カメラに近い顔の面が大きめに映るぶんも、ここに入れる */
 const AIR = 1.18;
 
-/** 寄っている所が、回されて見えなくなったら、頭の全体へ引く。0=寄ったまま、1=引ききる。真横（1.57）までは、鼻やあごの線が見えるので寄ったまま */
+/** 寄っている所が、回されて見えなくなったら、全体へ引く。0=寄ったまま、1=引ききる。真横（1.57）までは、鼻やあごの線が見えるので寄ったまま。yaw は、寄っている所の正面を0とした向き */
 const pullBack = (yaw) => smooth(1.7, 2.3, Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw))));
 
 /**
@@ -9406,6 +9416,28 @@ function aimHead(model, { close }, { yaw, moving, view, cover }, [at, part, midd
   return { at: group.worldToLocal(at), ...fitClear(size, view, cover) };
 }
 
+/** 背中の、襟から背番号の下のはしまで。at=胴の骨から見た [真ん中の高さ, 前後の位置]、size=写す [横, 縦]（m） */
+const PRINT = (() => {
+  const { collar, number, numberHeight } = KIT_LAYOUT;
+  const [top, bottom] = [shirtHeight(collar), shirtHeight(number + numberHeight / 2)];
+  return Object.freeze({ at: [(top + bottom) / 2 - RIG.hips - RIG.spine, -0.12], size: [0.42, (top - bottom) * 1.1] });
+})();
+
+/**
+ * 背ネームと背番号に寄るときに、カメラが向かう先。背中が見えない向きでは、体の全体を写す。
+ * @param whole 体の全体を写すときに向かう先（答えと同じ形）
+ * @param o {yaw, view, cover}（aimHead と同じ）  @param at 計算に使う Vector3。答えの at になる
+ */
+function aimBack(model, whole, { yaw, view, cover }, at) {
+  const { group, rig: { torso } } = model;
+  group.updateWorldMatrix(true, true);
+  const scale = at.setFromMatrixScale(torso.matrixWorld).y;
+  const near = fitClear(PRINT.size.map((v) => v * scale), view, cover);
+  const back = pullBack(yaw - Math.PI);
+  group.worldToLocal(torso.localToWorld(at.set(0, ...PRINT.at))).lerp(whole.at, back);
+  return { at, span: mix(near.span, whole.span, back), x: mix(near.x, whole.x, back), y: mix(near.y, whole.y, back) };
+}
+
 /** これより近づかない距離（m）。もっと大きく写すときは、画角を狭めて望遠にする。近づいて大きくすると、鼻や口だけがふくらんで見える */
 const NEAREST = 0.95;
 
@@ -9430,7 +9462,7 @@ Object.assign($out, { createStage });
 const { createPlayerModel } = $use('js/player/appearance-3d.js');
 const { strideRate } = $use('js/core/gait.js');
 const { clamp, mix } = $use('js/player/mesh-kit.js');
-const { FOV, SHOTS, aimHead, frameOf, placeCamera } = $use('js/player/framing.js');
+const { FOV, SHOTS, aimBack, aimHead, frameOf, placeCamera } = $use('js/player/framing.js');
 const { Motion, REST } = $use('js/player/motion.js');
 const { lookOf } = $use('js/view3d/look.js');
 const { closeRenderer, cutTies, letGo, lightScene, openRenderer, watchLoss } = $use('js/view3d/render-kit.js');
@@ -9569,6 +9601,7 @@ function createStage(THREE, { host, appearance, body, kit, keeper = false, onSpi
   const point = new THREE.Vector3();
 
   let view = 'full';
+  let lettering = false; // 背ネームを打っている間、背中の文字に寄るか
   let now = null; // いまのカメラ。at=注視点（選手の向きを0に戻したときの座標）、span=縦に写す長さ、x・y=画面の真ん中からのずれ
   let yaw = STAND.yaw;
   let spin = 0;
@@ -9649,7 +9682,8 @@ function createStage(THREE, { host, appearance, body, kit, keeper = false, onSpi
     stride += strideRate(speed) * dt;
     model.move(motion.step({ ...REST, speed, stride, look: running ? 0 : Math.sin(clock * 0.4) * 0.12, act: moving ? null : SHOW, ready: moving && gk ? 1 : 0 }, dt));
     model.group.rotation.y = yaw;
-    const goal = SHOTS[view] ? aimHead(model, SHOTS[view], { yaw, moving, view: size, cover: hidden }, work) : bodyGoal(VIEWS[view]);
+    let goal = SHOTS[view] ? aimHead(model, SHOTS[view], { yaw, moving, view: size, cover: hidden }, work) : bodyGoal(VIEWS[view]);
+    if (lettering) goal = aimBack(model, goal, { yaw, view: size, cover: hidden }, work[1]);
     if (!now) now = { ...goal, at: goal.at.clone() };
     now.at.lerp(goal.at, k); // 場所と広さを同じ割合で近づけると、全身から目もとまで寄る途中でも、顔が画面から出ない
     now.span = mix(now.span, goal.span, k);
@@ -9740,6 +9774,7 @@ function createStage(THREE, { host, appearance, body, kit, keeper = false, onSpi
     model,
     /** 選んでいる項目に、カメラを合わせる。同じ項目のままなら、指で回した向きを変えない。next: full / body / bust か、顔と髪の部位（SHOTS） */
     show(next) {
+      lettering = false;
       if (next === view || !(VIEWS[next] || SHOTS[next])) return;
       view = next;
       ruler.mesh.visible = next === 'body';
@@ -9751,6 +9786,13 @@ function createStage(THREE, { host, appearance, body, kit, keeper = false, onSpi
     setKeeper(on) { gk = Boolean(on); model.setKeeper(gk); },
     /** 正面か、決めた向きを見せる */
     face(angle = SHOTS[view] ? 0 : FRONT) { turn(angle, STAND.pitch); },
+    /** 背ネームを打っている間だけ、背中を向けて文字に寄る。終えると、向きはそのままで元の構図へ戻る */
+    setLettering(on) {
+      lettering = Boolean(on);
+      if (!lettering) return;
+      hidden = cover();
+      turn(Math.PI, STAND.pitch);
+    },
     get yaw() { return yaw; },
     /** 見本の予約。前の予約は取り消す。jobs: [{canvas, appearance, key:部位}] */
     setThumbs(jobs) { thumbs = [...jobs]; },
@@ -9942,10 +9984,10 @@ function mountCreator(root, { THREE, initial = null, makeKit = null, onDone = ()
     const auto = () => toBackName(cleanName(draft.name));
     const input = h('input.cr-back', {
       id: 'cr-back', type: 'text', maxlength: BACK_MAX, placeholder: 'ローマ字', autocomplete: 'off', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false', inputmode: 'latin', enterkeyhint: 'done',
-      onfocus: () => stage?.face(Math.PI), // 背中を見せて、仕上がりを確かめながら打てるようにする
+      onfocus: () => stage?.setLettering(true), // 背中の文字に寄って、仕上がりを確かめながら打てるようにする
       oninput: () => { draft.back = cleanBack(input.value) || cleanBack(kanaToRomaji(input.value)); changed({ shirt: true }); }, // かなで打っても、ローマ字に直す
       onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) input.blur(); },
-      onblur: () => { if (draft.back === auto()) draft.back = ''; show(); },
+      onblur: () => { stage?.setLettering(false); if (draft.back === auto()) draft.back = ''; show(); },
     });
     const chip = h('button.bc-chip', { type: 'button', onclick: () => {
       const plain = auto();
