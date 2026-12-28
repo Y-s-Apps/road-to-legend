@@ -313,6 +313,8 @@ class Ball3D {
     this.streak = new Mesh(g, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, transparent: true, depthWrite: false, depthFunc: GreaterDepth }));
     this.streak.frustumCulled = false;
     this.streak.renderOrder = 5;
+    this.ghost.visible = false; // 出すかどうかは update が決める。update を呼ばずに置き場所だけを決める場面（見せ場）で、原点に残らないように
+    this.streak.visible = false;
     this.through = 0;
     this.path = [];
     this.hot = 0;
@@ -4842,6 +4844,7 @@ const { crowdAppearance, crowdBody } = $use('js/player/appearance-data.js');
 const { Motion, TUCK_BALL } = $use('js/player/motion.js');
 
 const BOOTS = Object.freeze(['#f4f4f0', '#111216', '#e8ff3a', '#ff4d3a', '#2b7bff']);
+const box = new THREE.Box3();
 const bootColor = (seed) => BOOTS[(seed * 3 + 1) % BOOTS.length];
 
 class Footballer {
@@ -4882,6 +4885,19 @@ class Footballer {
 
   /** 姿勢を決める。@param s motion.js の step と同じ  @param dt 試合の中で進んだ秒数 */
   pose(s, dt) { this.model.move(this.motion.step(s, dt)); }
+
+  /** いまの姿勢での、髪のてっぺんの高さ（m）。髪型と身長で変わる */
+  crown() {
+    this.group.updateWorldMatrix(true, true);
+    let top = 0;
+    for (const slot of ['head', 'hair', 'crop', 'band']) {
+      const m = this.model.meshes[slot];
+      if (!m?.visible) continue;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      top = Math.max(top, box.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld).max.y);
+    }
+    return top;
+  }
 
   /** 両手の先の中間点（3D空間の座標）。かかげる物を置くために使う */
   hands(out) { return this.model.rig.hands(out); }
@@ -8723,6 +8739,7 @@ function makeTrophy(kind) {
 },
 
 'js/view3d/ceremony-stage.js': ($out) => {
+Object.assign($out, { joinShot });
 // 節目の見せ場の3D舞台。試合と同じスタジアムと選手を使い、短い場面を見せる。
 //   trophy  … 優勝。仲間に囲まれて、紙吹雪の中でトロフィーをかかげる
 //   promote … 昇格。肩を組んで跳ねる　stay … 残留。安堵の輪（紙吹雪なし）
@@ -8755,6 +8772,33 @@ const FRONT = -Math.PI / 2; // カメラのほう（手前）を向く
 const BACK = Math.PI / 2;
 const ease = (t) => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); };
 
+/** お披露目のカメラ。time=寄り終えるまでの秒数 far / near=選手までの距離（m。言葉の間がせまい画面では、もっと離れる）
+ *  gap=上の言葉と髪のすき間（画面の高さに対する割合） knee=寄り終えたとき、下の言葉に隠さずに見せる所（髪までの高さに対する割合） */
+const JOIN = Object.freeze({ time: 9, fov: 37, far: 7.4, near: 4.7, gap: 0.02, knee: 0.3 });
+const JOIN_VIEW = 2 * Math.tan((JOIN.fov * Math.PI) / 360); // 距離1mで、画面の上から下までに映る高さ（m）
+
+/**
+ * お披露目の構図。引きで全身を見せてから、顔の高さへ上がりながらゆっくり寄っていく。寄り終えたあとも、わずかに回り続ける。
+ * 言葉の場所は、機種（ノッチや画面の高さ）とクラブ名で変わる。そこで髪が画面のどの高さに映るかを先に決め、そうなるだけレンズをずらす（shift）。
+ * 傾きは言葉の場所に左右されないので、どの画面でも選手の形は同じに見える。
+ * @param t 場面が始まってからの秒数  @param crown 髪のてっぺんの高さ（m）
+ * @param room {top, bottom} 上の言葉の下のはしと、下の言葉の上のはし（画面の上から、高さに対する割合）
+ */
+function joinShot(t, crown, room) {
+  const k = 1 - (1 - clamp(t / JOIN.time, 0, 1)) ** 2.4;
+  const a = lerp(0.42, 0.05, k) + (t > JOIN.time ? Math.sin((t - JOIN.time) * 0.18) * 0.12 : 0);
+  const top = room.top + JOIN.gap;
+  const space = Math.max(0.12, room.bottom - top);
+  const far = Math.max(JOIN.far, crown / JOIN_VIEW / space);
+  const near = Math.max(JOIN.near, (crown * (1 - JOIN.knee)) / JOIN_VIEW / space);
+  const d = lerp(far, near, k);
+  const z = lerp(0.62, 1.38, k);
+  const at = lerp(1.42, 1.19, k);
+  const first = top + (space - crown / JOIN_VIEW / far) / 2; // はじめは、全身が言葉と言葉のまんなかに入る
+  const natural = 0.5 - Math.tan(Math.atan2(crown - z, d) + Math.atan2(z - at, d)) / JOIN_VIEW; // レンズをずらさないときの、髪の高さ
+  return { x: Math.sin(a) * d, y: -Math.cos(a) * d, z, at: [0, 0, at], fov: JOIN.fov, shift: natural - lerp(first, top, k) };
+}
+
 /** 場面ごとの舞台。time=時間帯 fill=客入り excite=盛り上がり flash=写真のフラッシュ */
 const SCENES = Object.freeze({
   trophy: { time: 'night', fill: 1, excite: 1, flash: 0.9, mates: 10, paper: 'gold', screen: '優勝' },
@@ -8769,10 +8813,12 @@ const SCENES = Object.freeze({
 class CeremonyStage {
   /**
    * @param o {host: 描く先の要素, kind: SCENES の名前, club: getClub() の返り値, div, trophy: トロフィーの形（trophy.js）,
-   *   cast: {me, mates} の選手の並び（ui/life/cast.js の teamCast）, quality}
+   *   cast: {me, mates} の選手の並び（ui/life/cast.js の teamCast）, quality, above / below: 舞台に重なる、上と下の言葉の要素}
    */
-  constructor({ host, kind, club, div, trophy = 'cup', cast, quality }) {
+  constructor({ host, kind, club, div, trophy = 'cup', cast, quality, above, below }) {
     this.host = host;
+    this.above = above;
+    this.below = below;
     this.kind = kind;
     const plan = this.plan = SCENES[kind];
     const light = quality === 'light';
@@ -8820,7 +8866,7 @@ class CeremonyStage {
     keepColors(this.scene);
     this.resize();
     this.ro = new ResizeObserver(() => this.resize());
-    this.ro.observe(host);
+    for (const e of [host, above, below]) this.ro.observe(e, { box: 'border-box' }); // 言葉の大きさは、書体が届いたあとや、ノッチの余白が変わったときにも変わる
   }
 
   #person(o) {
@@ -8900,14 +8946,20 @@ class CeremonyStage {
   }
 
   resize() {
-    const w = this.w = Math.max(1, this.host.clientWidth);
-    const h = this.h = Math.max(1, this.host.clientHeight);
-    this.gl.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, this.q.ratio));
-    this.gl.setSize(w, h, false);
-    this.rig.resize(w, h);
+    const w = Math.max(1, this.host.clientWidth);
+    const h = Math.max(1, this.host.clientHeight);
+    if (w !== this.w || h !== this.h) { // 大きさを入れ直すと絵が消えるので、言葉だけが変わったときは触らない
+      this.w = w; this.h = h;
+      this.gl.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, this.q.ratio));
+      this.gl.setSize(w, h, false);
+      this.rig.resize(w, h);
+    }
+    // 言葉と言葉の間の、選手を見せられる所。出てくる動き（transform）の途中でも、落ち着く場所で測る
+    this.room = { top: (this.above.offsetTop + this.above.offsetHeight) / h, bottom: this.below.offsetTop / h };
+    this.host.style.setProperty('--clear', `${(this.room.top * 100).toFixed(2)}%`); // 上の暗がりを晴らす高さ（css/ceremony.css）
   }
 
-  /** 場面ごとのカメラ {x, y（奥行き）, z（高さ）, at:[x, y, z] 見る点, fov} */
+  /** 場面ごとのカメラ {x, y（奥行き）, z（高さ）, at:[x, y, z] 見る点, fov, shift: 絵を上へずらす量（画面の高さに対する割合。なければ、場面ごとの決まった量）} */
   #shot() {
     const { t, kind } = this;
     const sway = Math.sin(t * 0.32);
@@ -8915,12 +8967,7 @@ class CeremonyStage {
     if (kind === 'promote' || kind === 'stay') { const k = ease(t / 6); return { x: lerp(-1.7, sway * 1.5, k), y: lerp(-4.2, -6.8, k), z: lerp(0.75, 1.5, k), at: [0, 0.3, lerp(1.35, 1.6, k)], fov: 44 }; }
     if (kind === 'fall') { const k = ease(t / 11); return { x: lerp(0.9, 0.35, k), y: lerp(-5.8, -4, k), z: lerp(2.3, 1.35, k), at: [0, 0.8, lerp(1.1, 1.25, k)], fov: 44 }; }
     if (kind === 'award') { const a = -0.55 + t * 0.07; return { x: Math.sin(a) * 4.7, y: -Math.cos(a) * 4.7, z: 1.1, at: [0, 0, 1.62], fov: 44 }; }
-    if (kind === 'join') { // 腰の高さの引きから、顔の高さへ上がりながらゆっくり寄っていく。寄り終えたあとも、わずかに回り続ける
-      const k = 1 - (1 - clamp(t / 9, 0, 1)) ** 2.4;
-      const a = lerp(0.42, 0.05, k) + (t > 9 ? Math.sin((t - 9) * 0.18) * 0.12 : 0);
-      const d = lerp(7.4, 4.7, k);
-      return { x: Math.sin(a) * d, y: -Math.cos(a) * d, z: lerp(0.62, 1.38, k), at: [0, 0, lerp(1.42, 1.19, k)], fov: 37 };
-    }
+    if (kind === 'join') return joinShot(t, this.crown ??= this.me.body.crown(), this.room);
     const k = ease((t - 7) / 6); // farewell：花道の後ろをついて行き、抜けたら上がって満員のゴール裏を見せる
     return { x: lerp(0, 0.9, k), y: this.me.y - lerp(3.6, 6.4, k), z: lerp(1.75, 2.5, k), at: [0, this.me.y + 4, lerp(1.6, 2.9, k)], fov: 48 };
   }
@@ -8958,7 +9005,7 @@ class CeremonyStage {
     if (this.bits) this.#flutter(dt);
     const s = this.#shot();
     const flatD = Math.hypot(s.at[0] - s.x, s.at[1] - s.y);
-    this.rig.pose({ x: s.x, y: s.z, z: -s.y, yaw: Math.atan2(s.at[0] - s.x, s.at[1] - s.y), pitch: Math.atan2(s.z - s.at[2], flatD), fov: s.fov, shift: kind === 'farewell' ? 0 : 0.04 });
+    this.rig.pose({ x: s.x, y: s.z, z: -s.y, yaw: Math.atan2(s.at[0] - s.x, s.at[1] - s.y), pitch: Math.atan2(s.z - s.at[2], flatD), fov: s.fov, shift: s.shift ?? (kind === 'farewell' ? 0 : 0.04) });
     const { cam } = this.rig;
     this.stadium.update(dt, plan.excite, clamp(plan.flash * (0.55 + 0.45 * Math.sin(t * 1.7)) + pop * 0.6, 0, 1), cam);
     this.sun.follow(0, -(kind === 'farewell' ? me.y + 2 : 0.8));
