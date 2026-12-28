@@ -1401,7 +1401,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .cr-tool[aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--bc-mark); }
 .cr[data-tab="story"] .cr-tool:not(:first-child) { display: none; }
 .cr-hint { position: absolute; top: 14px; left: calc(16px + var(--bc-left)); color: rgba(255, 255, 255, .78); font-size: 13px !important; line-height: 1.4; pointer-events: none; transition: opacity .3s; }
-.cr-hint.off, .cr[data-tab="body"] .cr-hint, .cr[data-tab="face"] .cr-hint { opacity: 0; }
+.cr-hint.off, .cr[data-tab="body"] .cr-hint, .cr[data-tab="face"] .cr-hint, .cr:has(.cr-back:focus) .cr-hint { opacity: 0; }
 .cr[data-tab="hair"] .cr-hint { top: 10px; left: calc(10px + var(--bc-left)); padding: 3px 8px; background: rgba(6, 12, 26, .6); } /* 髪に重なっても読めるように */
 
 .cr-plate { position: absolute; left: 0; bottom: 10px; display: flex; align-items: center; max-width: calc(100% - 70px); background: rgba(6, 12, 26, .66); pointer-events: none; }
