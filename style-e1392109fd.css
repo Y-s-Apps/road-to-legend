@@ -756,10 +756,10 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 /* タイトル：イラストを全面に敷き、夜空にロゴ、いちばん下にだけボタンを置く */
 .title {
   /* 絵（1080×1920）は、画面を覆う大きさまで広げる。--dot は、絵の1点が画面で何pxになるか。
-     絵のほうが縦に長くて余るときは、足もと（絵の上から1276点）がメニューのすぐ上に来るまで絵を下げて、ロゴを置く夜空を広くとる（--art は、絵の上の端の位置）。
-     --hair は、髪のてっぺん（688点）が画面の上から何pxに来るか。--menu は下のメニューの高さ、--air はくっつけないための間。絵を替えたら、688 と 1276 を測り直す */
+     絵のほうが縦に長くて余るときは、足もと（絵の上から1271点）がメニューのすぐ上に来るまで絵を下げて、ロゴを置く夜空を広くとる（--art は、絵の上の端の位置）。
+     --hair は、髪のてっぺん（691点）が画面の上から何pxに来るか。--menu は下のメニューの高さ、--air はくっつけないための間。絵を替えたら、691 と 1271 を測り直す */
   --air: 1.1dvh; --menu: calc(155px + var(--bottom)); --dot: max(min(100vw, 540px) / 1080, 100dvh / 1920);
-  --art: clamp(100dvh - 1920 * var(--dot), 100dvh - var(--menu) - var(--air) - 1276 * var(--dot), 0px); --hair: calc(var(--art) + 688 * var(--dot));
+  --art: clamp(100dvh - 1920 * var(--dot), 100dvh - var(--menu) - var(--air) - 1271 * var(--dot), 0px); --hair: calc(var(--art) + 691 * var(--dot));
   background: #060a14; color: #fff; justify-content: space-between; overflow: hidden;
 }
 .title-art { position: absolute; inset: 0; overflow: hidden; }
