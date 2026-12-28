@@ -147,7 +147,7 @@ ROAD TO LEGEND で、絶対に越えてはいけない線と、守り続ける�
 | 成長、練習 | `growth-sim.mjs`、`life-balance.mjs` |
 | セーブ、引き継ぎ | `save.test.mjs`、`transfer.test.mjs`、`hostile.test.mjs` |
 | 画面、文章、CSS | 前後の撮影、`e2e.mjs layout`、小さい画面と大きい画面 |
-| 3D、カメラ、選手モデル | `visual.mjs`、`camera.test.mjs`、`body.test.mjs`、`robust.mjs leak`、実機 |
+| 3D、カメラ、選手モデル | `visual.mjs`、`camera.test.mjs`、エディットなら `editor.test.mjs`、`body.test.mjs`、`robust.mjs leak`、実機 |
 | 起動、オフライン、ビルド | `release.mjs`、`offline.mjs`、起動時間 |
 | 文書だけ | 実装との食い違い、リンク、名前とメールの混入、出荷版の81ファイルが変わっていないこと |
 
