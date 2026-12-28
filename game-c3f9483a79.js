@@ -7246,7 +7246,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.4',
+  version: '2.4.1',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -8115,10 +8115,9 @@ function sidMap(seed, clubId, year, strength) {
   return map;
 }
 
-/** 今季の得点とアシストの記録を、実在の名簿の選手へ付け替える */
-function moveScorers(d) {
+/** 今季の得点とアシストの記録を、実在の名簿の選手へ付け替える。maps は番号の対応表の控え（同じ年・同じ戦力のまま何度も呼ぶときに渡す） */
+function moveScorers(d, maps = new Map()) {
   const out = {};
-  const maps = new Map();
   if (!Number.isInteger(d.year) || d.year < 2026 || d.year > 2090 || !Number.isInteger(d.seed)) return out; // ありえない年の名簿を作りに行かない
   for (const [key, v] of Object.entries(isObj(d.scorers) ? d.scorers : {})) {
     const [id, sid] = key.split(':');
@@ -8165,7 +8164,7 @@ const { sanitizeAppearance, sanitizeBody, toSimpleLook } = $use('js/player/appea
 const { BACKSTORIES } = $use('js/player/backstory.js');
 const { milestoneById } = $use('js/data/milestones.js');
 const { ROUNDS, CLUBS_PER_DIVISION, DIVISIONS } = $use('js/data/leagues.js');
-const { newSeasonStats, playedCount, allPlayed } = $use('js/career/season.js');
+const { newSeasonStats, playedCount, allPlayed, table } = $use('js/career/season.js');
 const { validateLife } = $use('js/career/life.js');
 const { MIGRATIONS } = $use('js/save/migrations.js');
 
@@ -8188,7 +8187,7 @@ const fail = (msg) => { throw new Error(`broken save: ${msg}`); };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const num = (v, lo, hi, def) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : def ?? fail('number'));
 const int = (v, lo, hi, def) => Math.round(num(v, lo, hi, def));
-const arr = (v) => (Array.isArray(v) ? v : fail('array'));
+const arr = (v) => (Array.isArray(v) ? [...v] : fail('array')); // 写し取ると、抜けている所も undefined として並ぶ（map は抜けを飛ばすので、検査をすり抜ける）
 const oneOf = (v, list, def) => (list.includes(v) ? v : def ?? fail(`enum ${String(v).slice(0, 20)}`));
 const clubId = (v) => (typeof v === 'string' && hasClub(v) ? v : fail('club'));
 const label = (v) => cleanText(v, 60);
@@ -8223,9 +8222,11 @@ function results(r) {
   const all = arr(r);
   if (all.length !== 4) fail('results');
   return all.map((d) => {
-    if (arr(d).length > ROUNDS) fail('results length');
-    return d.map((row) => {
-      if (arr(row).length !== CLUBS_PER_DIVISION) fail('results row');
+    const rows = arr(d);
+    if (rows.length > ROUNDS) fail('results length');
+    return rows.map((line) => {
+      const row = arr(line);
+      if (row.length !== CLUBS_PER_DIVISION) fail('results row');
       return row.map((x, i) => (row[i ^ 1] == null || x == null ? null : int(x, 0, 30)));
     });
   });
@@ -8260,6 +8261,21 @@ function review(r) {
     rank: int(r.rank, 1, 20), div: divId(r.div), promoted: Boolean(r.promoted), relegated: Boolean(r.relegated),
     awards: arr(r.awards).map((a) => ({ key: label(a.key), label: label(a.label) })), avg: num(r.avg, 0, 10, 0),
   };
+}
+
+/** 総括の昇格と降格が、翌年も20クラブずつに分かれる組み合わせか */
+function movable({ world, review: { up, down } }) {
+  const from = (ids, d) => ids.every((id) => world.div[id] === d);
+  if (![1, 2].every((d) => from(up[d], d)) || ![0, 1].every((d) => from(down[d], d)) || up[1].some((id) => down[1].includes(id))) fail('review clubs');
+}
+
+/** 昇格プレーオフの4クラブが、自動昇格でも降格でもないそのカテゴリのクラブで、勝ち上がりが対戦と合っているか */
+function playable(c, d) {
+  const { seeds, sf } = c.po[d];
+  const ranks = table(c, d).map((r) => r.id);
+  const middle = ranks.slice(DIVISIONS[d].autoUp, ranks.length - DIVISIONS[d].down);
+  if (new Set(seeds).size !== 4 || !seeds.every((id) => middle.includes(id))) fail('playoff clubs');
+  if (c.po.stage > 1 || (c.po.stage === 1 && ![[0, 3], [1, 2]].every((pair, i) => pair.some((k) => seeds[k] === sf[i].win)))) fail('playoff stage');
 }
 
 function validateCareer(c) {
@@ -8314,6 +8330,9 @@ function validateCareer(c) {
   if (phase === 'playoff' && !out.po) fail('playoff data');
   if ((phase === 'review' || phase === 'transfer') && !out.review) fail('review data');
   if (phase === 'transfer' && !out.stay) fail('stay data');
+  if (phase === 'playoff') for (const d of [1, 2]) playable(out, d);
+  if (phase === 'review' || phase === 'transfer') movable(out);
+  if (out.stay?.released && !out.offers.length) out.stay.released = false; // 行き先なしで詰ませない（season.js の openTransferWindow と同じ決まり）
   if (out.loanFrom === out.clubId) out.loanFrom = null;
   return out;
 }
@@ -10867,7 +10886,9 @@ const split = (lo, hi, p) => {
 };
 
 class Encoder {
-  constructor() {
+  /** @param budget 書ける手数。読む側（Decoder）と同じ上限を渡すと、読み戻せない長さになった時点で止まる */
+  constructor(budget = 4_000_000) {
+    this.budget = budget;
     this.reading = false;
     this.model = new Model();
     this.lo = 0;
@@ -10876,6 +10897,7 @@ class Encoder {
   }
 
   put(bit, p) {
+    if (--this.budget < 0) throw new Error('range coder: data too long');
     const mid = split(this.lo, this.hi, p);
     if (bit) this.hi = mid;
     else this.lo = mid + 1;
@@ -11171,13 +11193,13 @@ class Fields {
     this.seen = [];
     this.seenAt = new Map();
     this.expectNext = 0;
-    this.made = 0; // ここまでに展開した文字の合計
+    this.made = 0; // ここまでに読み書きした文字の合計
   }
 
-  /** 展開した文字を数え、多すぎれば止める */
+  /** 文字の合計を数え、多すぎれば止める（書く側も、読む側と同じ所で止まる） */
   #count(text) {
     this.made += text.length + 1;
-    if (this.reading && this.made > LIMIT.text) throw new Error('string: too long');
+    if (this.made > LIMIT.text) throw new Error('string: too long');
     return text;
   }
 
@@ -11565,6 +11587,8 @@ function filled(before, after) {
 
 const pairAt = (results, [d, r, i]) => { const row = results?.[d]?.[r]; return row?.[i] == null || row[i + 1] == null ? null : [row[i], row[i + 1]]; };
 const pay = (total, extra) => { for (const [k, [g, a]] of Object.entries(extra)) { const e = total[k] ?? (total[k] = [0, 0]); e[0] += g; e[1] += a; } return total; };
+/** pay で足したものを引く。何も残らない項目は消す */
+const refund = (total, extra) => { for (const [k, [g, a]] of Object.entries(extra)) { const e = total[k]; e[0] -= g; e[1] -= a; if (!e[0] && !e[1]) delete total[k]; } return total; };
 
 // ---- 書く前の下調べ --------------------------------------------------------
 
@@ -11609,14 +11633,14 @@ function remain(scorers, credit) {
   return out;
 }
 
+/** その段を、架空の名簿の時代に行ったとしたときの得点者 */
+const earlyOf = (c, s) => (s.skip ? {} : tryStage(s.before, c, s.stage, s.mine, oldSquadOf).scorers);
+
 /** 段ごとの得点者の合計。はじめの old 段は、架空の名簿の時代に行ったものとして数える */
 function creditOf(c, list, old) {
   const early = {};
   const late = {};
-  list.forEach((s, i) => {
-    if (i < old) s.early ??= s.skip ? {} : tryStage(s.before, c, s.stage, s.mine, oldSquadOf).scorers;
-    pay(i < old ? early : late, i < old ? s.early : s.credit);
-  });
+  list.forEach((s, i) => { if (i < old) pay(early, earlyOf(c, s)); else pay(late, s.credit); });
   return old ? pay(moveScorers({ ...c, scorers: early }), late) : late;
 }
 
@@ -11627,9 +11651,13 @@ function makePlan(c, src) {
   const first = planStages(c, actual, new Set());
   const unsure = first.flatMap((s, i) => (s.unsure ? [i] : []));
   const lists = unsure.length ? [first, planStages(c, actual, new Set(unsure))] : [first];
+  const maps = new Map();
   for (const list of lists) {
+    // old を1つ進めるたびに、その段の分だけを入れ替える（creditOf(c, list, old) と同じ中身になる）
+    const credit = creditOf(c, list, 0);
     for (let old = 0; old <= list.length; old++) {
-      const rest = remain(scorers, creditOf(c, list, old));
+      if (old > 0) pay(refund(credit, list[old - 1].credit), moveScorers({ ...c, scorers: earlyOf(c, list[old - 1]) }, maps));
+      const rest = remain(scorers, credit);
       if (rest && fitsGoals(c, list, rest)) return { list, old, rest };
     }
   }
@@ -12450,7 +12478,7 @@ function read(text, format) {
 function write(src, saveVersion) {
   for (const byRule of [true, false]) {
     try {
-      const io = new Encoder();
+      const io = new Encoder(cap(LIMIT.steps, FORMAT)); // 読む側が受け付けない長さなら、書き終える前にやめる
       body(io, src, saveVersion, byRule, FORMAT);
       const { bytes, bits } = io.finish();
       const text = toBase64Url(bytes, bits);
