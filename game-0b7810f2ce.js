@@ -7246,7 +7246,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.5',
+  version: '2.5.1',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -13455,8 +13455,7 @@ const fullOf = (club) => (club.name === club.short ? club.town : club.name);
 function debutMoment(c) {
   const club = getClub(c.clubId);
   const p = c.player;
-  const div = c.world.div[c.clubId];
-  return { kind: 'join', over: '新加入', word: club.short, full: fullOf(club), sub: `背番号${p.number}　${p.name}`, lines: [['いきなり、日本のいちばん上の舞台。', '上にも下にも、道が続いている場所。', 'いちばん下から、頂点を目指す。'][div] ?? '', 'ここから、すべてが始まる。'].filter(Boolean) };
+  return { kind: 'join', over: '新加入', word: club.short, full: fullOf(club), sub: `背番号${p.number}　${p.name}`, lines: [] };
 }
 
 /** 移籍したとき、新しいクラブのスタジアムに立つ場面。fromDiv は移る前のカテゴリ */
@@ -13465,7 +13464,7 @@ function joinMoment(c, fromDiv, loan) {
   const to = c.world.div[c.clubId];
   const p = c.player;
   const step = to === 3 ? 'ここからは、世界が相手だ。' : fromDiv === 3 ? '海を渡った経験を、このクラブで生かす。' : to < fromDiv ? `${DIVISIONS[fromDiv].short}から${DIVISIONS[to].short}へ。自分の足で、階段を上がった。` : to > fromDiv ? '必要とされる場所で、もう一度やり直す。' : '新しい仲間と、新しい景色。';
-  return { kind: 'join', over: `${DIVISIONS[to].name}　${loan ? '期限付き移籍' : '完全移籍'}`, word: club.short, full: fullOf(club), sub: `背番号${p.number}　${p.name}`, lines: [step] };
+  return { kind: 'join', over: loan ? '期限付き移籍' : '完全移籍', word: club.short, full: fullOf(club), sub: `背番号${p.number}　${p.name}`, lines: [step] };
 }
 
 /** 引退の日 */
@@ -23444,11 +23443,11 @@ function ceremonyScreen(app, params) {
   const close = () => { cancelAnimationFrame(raf); raf = 0; stage?.dispose(); stage = null; };
 
   const loop = () => {
-    let before = performance.now();
+    let last = 0; // 前のコマの時刻。はじめのコマを performance.now() と比べると、端末が重いときはコマの時刻のほうが前になり、時間が逆に進んで選手の姿勢が壊れる
     const step = (now) => {
       raf = requestAnimationFrame(step);
-      const dt = Math.min(0.05, (now - before) / 1000);
-      before = now;
+      const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+      last = now;
       if (document.visibilityState === 'hidden') return;
       stage.render(dt);
     };
@@ -24064,7 +24063,7 @@ function $use(path) {
 }
 /** 3Dの部品を借りる。はじめてのときに、3Dの分をまとめて読む */
 async function $far(path) {
-  const stage = await import('./stage-65915a1a8e.js');
+  const stage = await import('./stage-e7ff95601b.js');
   if (!$made.has(path) && !$parts[path]) {
     for (const [name, it] of Object.entries(stage.outside)) $made.set(name, it);
     Object.assign($parts, stage.parts($use));

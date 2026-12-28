@@ -5825,7 +5825,7 @@ function makePitch(look, { worn = 0, wet = false, seed = 1, anisotropy = 8, cros
 },
 
 'js/view3d/render-kit.js': ($out) => {
-Object.assign($out, { openRenderer, cutTies, keepColors, environment, lightScene, watchLoss });
+Object.assign($out, { openRenderer, cutTies, closeRenderer, letGo, keepColors, environment, lightScene, watchLoss });
 // 描画の土台。試合・特訓・見せ場・写真が、同じ調子（ACESの階調・sRGB・影・周りの映り込み）で描けるようにまとめる。
 const { ACESFilmicToneMapping, BackSide, Color, Mesh, PCFSoftShadowMap, PMREMGenerator, SRGBColorSpace, Scene, ShaderMaterial, SphereGeometry, Vector3, WebGLRenderer } = $use('vendor/three/three.module.min.js');
 const { rimColor } = $use('js/player/skin-light.js');
@@ -5858,6 +5858,34 @@ function cutTies(gl, scene) {
   let table = null;
   scene.traverse((o) => { for (const m of [o.material].flat()) if (m) table ??= gl.properties.get(m).uniforms?.dfgLUT?.value ?? null; });
   table?.dispose(); // GPU の分と縁だけ。ほかの画面が使うときは、自動で送り直される
+}
+
+/** 描画の道具を手放す。画面を行き来しても、描画の枠が端末の上限までたまらないように、すぐ返す。端末が描画を止めているあいだは、枠はもう取り上げられているので、返すものが無い */
+function closeRenderer(gl) {
+  gl.dispose();
+  if (!gl.getContext().isContextLost()) gl.forceContextLoss();
+}
+
+/**
+ * 端末が描画を止めた瞬間に、three.js の側に残っている控えを捨てる。
+ * GPU に置いたものは、このとき全部消えている。控えを残したまま描画が戻ると、あとで画面の大きさを変えたときや閉じたときに、もう無いものを消そうとして警告が出る。
+ * 形・材質・絵そのものは残るので、戻ったら自動で送り直される
+ * @param scenes 描いていた場面  @param more そのほかに dispose できるもの（映り込みの絵、レンズ）。無いもの（null）は飛ばす
+ */
+function letGo(gl, scenes, more = []) {
+  const gone = new Set(more.filter(Boolean));
+  for (const scene of scenes) scene.traverse((o) => {
+    if (o.isLight || o.isInstancedMesh) gone.add(o); // 影の絵と、1つずつの置き場所
+    if (o.geometry) gone.add(o.geometry);
+    if (o.skeleton?.boneTexture) gone.add(o.skeleton.boneTexture);
+    for (const m of [o.material].flat()) {
+      if (!m) continue;
+      gone.add(m);
+      for (const t of Object.values(m)) if (t?.isTexture) gone.add(t); // まだ画面に入っていない選手の絵も、影を描くときに送られている
+      for (const u of Object.values(gl.properties.get(m).uniforms ?? {})) if (u?.value?.isTexture) gone.add(u.value); // 自作の描き方で使う絵と、three.js が材質へ足した表
+    }
+  });
+  for (const x of gone) x.dispose();
 }
 
 /** 看板・矢印・照明のにじみなど、画面に出る色をそのまま決めてある材料は、階調を変えない */
@@ -5922,7 +5950,7 @@ function lightScene(gl, scene, look, o) {
   let made = environment(gl, look, o);
   const env = {
     get texture() { return made.texture; },
-    /** 映り込みの絵は GPU の中にしか無く、描画が止まると消えて場面が暗くなるので、作り直す（前の絵は GPU ごと消えているので、捨てる手間は要らない） */
+    /** 映り込みの絵は GPU の中にしか無く、描画が止まると消えて場面が暗くなるので、作り直す（前の絵は、止まったときに letGo で捨ててある） */
     renew() { made = environment(gl, look, o); scene.environment = made.texture; },
     dispose() { made.dispose(); },
   };
@@ -5934,12 +5962,13 @@ function lightScene(gl, scene, look, o) {
 
 /**
  * 端末が3Dの描画を止めたこと（ほかのアプリの負荷や、長い画面ロックのあとなど）と、戻ったことを見張る。
- * 止まっているあいだの canvas は白く抜けるので隠す。戻ったら back を呼ぶ
+ * 止まっているあいだの canvas は白く抜けるので隠す。
+ * @param o {gone: 止まったときに呼ぶ（letGo で控えを捨てる）, back: 戻ったときに呼ぶ}
  * @returns {lost: 止まっているか, stop()}
  */
-function watchLoss(canvas, back) {
+function watchLoss(canvas, { gone, back }) {
   const show = (on) => { canvas.style.visibility = on ? '' : 'hidden'; };
-  const onLost = (e) => { e.preventDefault(); watch.lost = true; show(false); };
+  const onLost = (e) => { e.preventDefault(); watch.lost = true; show(false); gone(); };
   const onBack = () => { watch.lost = false; show(true); back(); };
   const watch = {
     lost: false,
@@ -7263,7 +7292,7 @@ const { Lens, heroAt } = $use('js/view3d/lens.js');
 const { kitTextures } = $use('js/view3d/kits.js');
 const { keeperKits } = $use('js/clubpack/kit/keeper.js');
 const { makePitch } = $use('js/view3d/pitch.js');
-const { Pace, QUALITY, cutTies, keepColors, lightScene, openRenderer, watchLoss } = $use('js/view3d/render-kit.js');
+const { Pace, QUALITY, closeRenderer, cutTies, keepColors, letGo, lightScene, openRenderer, watchLoss } = $use('js/view3d/render-kit.js');
 const { SeeThrough, hiddenBehind } = $use('js/view3d/see-through.js');
 const { easeAngle, easeK, headingOf } = $use('js/view3d/space.js');
 const { FootShadows, SunRig } = $use('js/view3d/stage-kit.js');
@@ -7283,7 +7312,7 @@ class MatchView {
     this.lens = new Lens(this.gl);
     this.veil = new SeeThrough();
     this.coming = false; // 自分（GK）へシュートが飛んできているか
-    this.gpu = watchLoss(canvas, () => this.env.renew());
+    this.gpu = watchLoss(canvas, { gone: () => letGo(this.gl, [this.scene], [this.env, this.lens]), back: () => this.env.renew() });
 
     this.scene = new Scene();
     this.stadium = new Stadium3D(o.stadium);
@@ -7831,8 +7860,7 @@ class MatchView {
     this.ball.dispose(); this.guides.dispose(); this.pitch.dispose(); this.stadium.dispose();
     for (const g of this.goals) g.dispose();
     this.feet.dispose(); this.sun.dispose(); this.bits.dispose(); this.env.dispose(); this.lens.dispose();
-    this.gl.dispose();
-    this.gl.forceContextLoss();
+    closeRenderer(this.gl);
   }
 }
 Object.assign($out, { MatchView });
@@ -7858,7 +7886,7 @@ const { makePitch } = $use('js/view3d/pitch.js');
 const { headingOf } = $use('js/view3d/space.js');
 const { Stadium3D } = $use('js/view3d/stadium3d.js');
 const { FootShadows, SunRig } = $use('js/view3d/stage-kit.js');
-const { Pace, QUALITY, cutTies, keepColors, lightScene, openRenderer, watchLoss } = $use('js/view3d/render-kit.js');
+const { Pace, QUALITY, closeRenderer, cutTies, keepColors, letGo, lightScene, openRenderer, watchLoss } = $use('js/view3d/render-kit.js');
 const { TurfBits } = $use('js/view3d/turf-bits.js');
 
 const TURF = Object.freeze([0.1, 0.35, 0.7, 0.05]); // 練習で荒れた芝（J1・J2・J3・欧州）
@@ -7875,7 +7903,7 @@ class DrillStage {
     this.lens = this.q.rich ? new Lens(this.gl) : null;
     this.film = null; // 構図に合わせたレンズの設定（特訓ごとに決める）
     this.rush = 0;
-    this.gpu = watchLoss(this.canvas, () => this.env.renew());
+    this.gpu = watchLoss(this.canvas, { gone: () => letGo(this.gl, [this.scene], [this.env, this.lens]), back: () => this.env.renew() });
 
     this.scene = new Scene();
     const seed = hash32(`training${club.id}`);
@@ -7971,8 +7999,7 @@ class DrillStage {
     for (const p of this.people) p.body.dispose();
     for (const x of this.extra) x.dispose();
     this.ball.dispose(); this.guides.dispose(); this.pitch.dispose(); this.stadium.dispose(); this.goal.dispose(); this.feet.dispose(); this.sun.dispose(); this.bits.dispose(); this.env.dispose(); this.lens?.dispose();
-    this.gl.dispose();
-    this.gl.forceContextLoss();
+    closeRenderer(this.gl);
     this.canvas.remove();
   }
 }
@@ -8764,7 +8791,7 @@ const { makePitch } = $use('js/view3d/pitch.js');
 const { headingOf } = $use('js/view3d/space.js');
 const { Stadium3D } = $use('js/view3d/stadium3d.js');
 const { FootShadows, SunRig } = $use('js/view3d/stage-kit.js');
-const { QUALITY, cutTies, keepColors, lightScene, openRenderer, watchLoss } = $use('js/view3d/render-kit.js');
+const { QUALITY, closeRenderer, cutTies, keepColors, letGo, lightScene, openRenderer, watchLoss } = $use('js/view3d/render-kit.js');
 const { ShowLights } = $use('js/view3d/show-lights.js');
 const { makeTrophy } = $use('js/view3d/trophy.js');
 
@@ -8827,7 +8854,7 @@ class CeremonyStage {
     this.gl = openRenderer({ canvas: this.canvas });
     this.lens = this.q.rich ? new Lens(this.gl, { fine: true }) : null; // 奥を大きくぼかして、主役を浮かび上がらせる
     host.prepend(this.canvas);
-    this.gpu = watchLoss(this.canvas, () => this.env.renew());
+    this.gpu = watchLoss(this.canvas, { gone: () => letGo(this.gl, [this.scene], [this.env, this.lens]), back: () => this.env.renew() });
 
     this.scene = new Scene();
     const seed = hash32(`stage${club.id}${kind}`);
@@ -8956,7 +8983,8 @@ class CeremonyStage {
     }
     // 言葉と言葉の間の、選手を見せられる所。出てくる動き（transform）の途中でも、落ち着く場所で測る
     this.room = { top: (this.above.offsetTop + this.above.offsetHeight) / h, bottom: this.below.offsetTop / h };
-    this.host.style.setProperty('--clear', `${(this.room.top * 100).toFixed(2)}%`); // 上の暗がりを晴らす高さ（css/ceremony.css）
+    this.host.style.setProperty('--clear', `${(this.room.top * 100).toFixed(2)}%`); // 上の暗がりを晴らす高さと、下の暗がりが始まる高さ（css/ceremony.css）
+    this.host.style.setProperty('--dim', `${(this.room.bottom * 100).toFixed(2)}%`);
   }
 
   /** 場面ごとのカメラ {x, y（奥行き）, z（高さ）, at:[x, y, z] 見る点, fov, shift: 絵を上へずらす量（画面の高さに対する割合。なければ、場面ごとの決まった量）} */
@@ -9033,8 +9061,7 @@ class CeremonyStage {
     this.cup?.dispose(); this.ball?.dispose(); this.lights?.dispose();
     if (this.bits) { this.bits.geometry.dispose(); this.bits.material.dispose(); this.bits.dispose(); }
     this.pitch.dispose(); this.stadium.dispose(); this.feet.dispose(); this.sun.dispose(); this.env.dispose(); this.lens?.dispose();
-    this.gl.dispose();
-    this.gl.forceContextLoss();
+    closeRenderer(this.gl);
     this.canvas.remove();
   }
 }
@@ -9049,7 +9076,7 @@ const { REST } = $use('js/player/motion.js');
 const { Footballer } = $use('js/view3d/footballer.js');
 const { kitTextures } = $use('js/view3d/kits.js');
 const { lookOf } = $use('js/view3d/look.js');
-const { cutTies, lightScene, openRenderer } = $use('js/view3d/render-kit.js');
+const { closeRenderer, cutTies, lightScene, openRenderer } = $use('js/view3d/render-kit.js');
 const { rimColor } = $use('js/player/skin-light.js');
 
 const W = 600;
@@ -9106,7 +9133,7 @@ function shootPortrait({ pose, key, me }) {
     cutTies(gl, scene);
     body.dispose();
   } catch (e) { console.warn('[portrait]', e); }
-  finally { env?.dispose(); rimColor.value?.copy(edge); if (gl) { gl.dispose(); gl.forceContextLoss(); } }
+  finally { env?.dispose(); rimColor.value?.copy(edge); if (gl) closeRenderer(gl); }
   if (cache.size > 12) cache.clear();
   cache.set(id, url);
   return url;
@@ -9310,7 +9337,7 @@ const { clamp, mix } = $use('js/player/mesh-kit.js');
 const { frameOf } = $use('js/player/framing.js');
 const { Motion, REST } = $use('js/player/motion.js');
 const { lookOf } = $use('js/view3d/look.js');
-const { cutTies, lightScene, openRenderer, watchLoss } = $use('js/view3d/render-kit.js');
+const { closeRenderer, cutTies, letGo, lightScene, openRenderer, watchLoss } = $use('js/view3d/render-kit.js');
 
 /** カメラの構図。y=注視点（身長に対する高さ）、span=縦に写す長さ(m)、x=選手を右へずらす量（画面幅に対する割合）。wide=舞台が横長になったときに足すずらし量 */
 const VIEWS = Object.freeze({
@@ -9603,7 +9630,10 @@ function createStage(THREE, { host, appearance, body, kit, keeper = false, onSpi
     canvas.classList.add('ready');
   }
 
-  const gpu = watchLoss(el, () => { env.renew(); if (mini) mini.scene.environment = env.texture; });
+  const gpu = watchLoss(el, {
+    gone: () => letGo(renderer, mini ? [scene, mini.scene] : [scene], [env]),
+    back: () => { env.renew(); if (mini) mini.scene.environment = env.texture; },
+  });
   frame = requestAnimationFrame(loop);
 
   return {
@@ -9629,8 +9659,7 @@ function createStage(THREE, { host, appearance, body, kit, keeper = false, onSpi
       pool.dispose();
       floor.geometry.dispose();
       floor.material.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss(); // 画面を行き来しても、描画の枠が端末の上限までたまらないように、すぐ手放す
+      closeRenderer(renderer);
       el.remove();
     },
   };
