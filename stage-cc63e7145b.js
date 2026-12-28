@@ -5456,6 +5456,22 @@ class Lens {
     this.eighth = [small(8), small(8)];
   }
 
+  /**
+   * はじめに描く前に、要るシェーダーを用意するための一覧（render-kit.js の warmUp に渡す）。
+   * @param objects 場面の中の、描くもの
+   */
+  jobs(objects, scene, cam) {
+    if (this.on) {
+      this.#fit();
+      this.gl.setRenderTarget(this.full);
+      this.#check();
+      this.gl.setRenderTarget(null);
+    }
+    if (!this.on) return [{ objects, scene, cam, target: null }];
+    const pass = (material, target) => ({ objects: [new Mesh(this.quad.geometry, material)], scene: this.flat, cam: this.eye, target });
+    return [{ objects, scene, cam, target: this.full }, pass(this.prep, this.half[0]), pass(this.bokeh, this.half[1]), pass(this.spread, this.eighth[0]), pass(this.finish, null)];
+  }
+
   #pass(material, source, target) {
     this.quad.material = material;
     if (source) { material.uniforms.tMap.value = source.texture; material.uniforms.uPx.value.set(1 / source.width, 1 / source.height); }
@@ -5475,11 +5491,7 @@ class Lens {
     this.#fit();
     gl.setRenderTarget(this.full);
     gl.render(scene, cam);
-    if (!this.checked) { // はじめの1回だけ、この端末で使えるかを確かめる
-      this.checked = true;
-      const c = gl.getContext();
-      if (c.checkFramebufferStatus(c.FRAMEBUFFER) !== c.FRAMEBUFFER_COMPLETE) { this.on = false; gl.setRenderTarget(null); this.#drop(); gl.render(scene, cam); return; }
-    }
+    if (!this.#check()) { gl.setRenderTarget(null); gl.render(scene, cam); return; }
     const shadows = gl.shadowMap.autoUpdate;
     gl.shadowMap.autoUpdate = false;
     for (const m of [this.prep, this.finish]) { m.uniforms.tDepth.value = this.full.depthTexture; m.uniforms.uClip.value.set(cam.near, cam.far); m.uniforms.uFocus.value.set(p.from, p.to, p.blur); }
@@ -5500,6 +5512,15 @@ class Lens {
     f.uGlow.value = p.glow; f.uEdge.value = p.edge; f.uPunch.value = p.punch; f.uTick.value = (this.tick = (this.tick + 1) % 64); f.uCenter.value.set(...p.center); f.uRush.value = p.rush; f.uHero.value.set(...p.hero);
     this.#pass(this.finish, this.full, null);
     gl.shadowMap.autoUpdate = shadows;
+  }
+
+  /** はじめの1回だけ、いま選んである描く先が、この端末で使えるかを確かめる。使えなければ、レンズなしで描く */
+  #check() {
+    const c = this.gl.getContext();
+    if (this.checked || c.isContextLost()) return this.on; // 端末が描画を止めているあいだは、使えるかどうかが分からない
+    this.checked = true;
+    if (c.checkFramebufferStatus(c.FRAMEBUFFER) !== c.FRAMEBUFFER_COMPLETE) { this.on = false; this.#drop(); }
+    return this.on;
   }
 
   #drop() {
@@ -5847,7 +5868,7 @@ function makePitch(look, { worn = 0, wet = false, seed = 1, anisotropy = 8, cros
 },
 
 'js/view3d/render-kit.js': ($out) => {
-Object.assign($out, { openRenderer, cutTies, closeRenderer, letGo, keepColors, environment, lightScene, watchLoss });
+Object.assign($out, { openRenderer, cutTies, closeRenderer, letGo, breather, warmUp, drawn, keepColors, environment, lightScene, watchLoss });
 // 描画の土台。試合・特訓・見せ場・写真が、同じ調子（ACESの階調・sRGB・影・周りの映り込み）で描けるようにまとめる。
 const { ACESFilmicToneMapping, BackSide, Color, Mesh, PCFSoftShadowMap, PMREMGenerator, SRGBColorSpace, Scene, ShaderMaterial, SphereGeometry, Vector3, WebGLRenderer } = $use('vendor/three/three.module.min.js');
 const { rimColor } = $use('js/player/skin-light.js');
@@ -5908,6 +5929,72 @@ function letGo(gl, scenes, more = []) {
     }
   });
   for (const x of gone) x.dispose();
+}
+
+const SLICE = 14; // ひと息つくまでに続ける時間（ms）。画面の1コマぶん
+const LONGEST = 8000; // GPUの返事を待つ、いちばん長い時間（ms）。返事をしない端末でも、先へ進めるように
+const pause = (ms = 0) => new Promise((r) => { setTimeout(r, ms); });
+
+/**
+ * 長い仕事の合間に呼ぶ「ひと息」を作る。前のひと息から SLICE ミリ秒たっていなければ、休まずに続ける（休むたびに数ミリ秒かかるので、細かい仕事ごとには休まない）。
+ * 休んでいるあいだに、画面の描き直しと、たまっている指の操作が通る
+ */
+function breather() {
+  let last = performance.now();
+  return async () => {
+    if (performance.now() - last < SLICE) return;
+    await pause();
+    last = performance.now();
+  };
+}
+
+/**
+ * はじめて描くときにかかる時間を、先に少しずつ済ませる。シェーダーを1つずつ組み立て、絵を1枚ずつGPUへ送り、そのたびにひと息ついて、画面と指の操作を通す。
+ * シェーダーをまとめて頼むと、できあがりを1つ聞いただけで全部の完成まで待たされる端末がある（Safari に報告がある。WebKit の不具合 251514）ので、1つ頼んでは待つ
+ * @param jobs [{objects: 描くもの, scene: 光の当たり方を決める場面, cam, target: 描く先（null は画面）}]。描く先で、要るシェーダーが変わる
+ * @param rest breather() の返り値  @param wanted まだ続ける意味があるかを返す関数。画面を閉じたときや、端末が描画を止めたときに false を返す
+ */
+async function warmUp(gl, jobs, rest, wanted) {
+  const until = performance.now() + LONGEST;
+  const going = () => wanted() && performance.now() < until;
+  const known = new Set(gl.info.programs);
+  const sent = new Set();
+  for (const { objects, scene, cam, target } of jobs) {
+    for (const o of objects) {
+      if (!going()) return;
+      gl.setRenderTarget(target);
+      gl.compile(o, cam, scene);
+      gl.setRenderTarget(null);
+      for (const p of gl.info.programs.filter((x) => !known.has(x))) {
+        known.add(p);
+        while (going() && !p.isReady()) await pause(8);
+        if (!going()) return;
+        p.getUniforms(); // できあがりを知らせない端末では、ここで1つ分だけ待つ
+        await rest();
+      }
+      for (const t of [o.material].flat().flatMap((m) => Object.values(m))) {
+        if (!t?.isTexture || !t.image || t.isRenderTargetTexture || sent.has(t)) continue;
+        if (!going()) return;
+        sent.add(t);
+        gl.initTexture(t);
+        await rest();
+      }
+    }
+  }
+}
+
+/**
+ * いま頼んだ絵を、GPUが描き終えるまで待つ。はじめの1コマは、描き方の用意が GPU の側でも要るので、命令を出し終えても、すぐには映らない
+ * @param wanted warmUp と同じ
+ */
+async function drawn(gl, wanted) {
+  const g = gl.getContext();
+  const mark = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!mark) { await pause(); return; }
+  g.flush();
+  const until = performance.now() + LONGEST;
+  do await pause(4); while (wanted() && performance.now() < until && g.clientWaitSync(mark, 0, 0) === g.TIMEOUT_EXPIRED);
+  g.deleteSync(mark);
 }
 
 /** 看板・矢印・照明のにじみなど、画面に出る色をそのまま決めてある材料は、階調を変えない */
@@ -6029,7 +6116,7 @@ class Pace {
 
   get heavy() { return this.ratio < 0.7; }
 }
-Object.assign($out, { QUALITY, Pace });
+Object.assign($out, { QUALITY, pause, Pace });
 },
 
 'js/view3d/see-through.js': ($out) => {
@@ -8813,7 +8900,7 @@ const { makePitch } = $use('js/view3d/pitch.js');
 const { headingOf } = $use('js/view3d/space.js');
 const { Stadium3D } = $use('js/view3d/stadium3d.js');
 const { FootShadows, SunRig } = $use('js/view3d/stage-kit.js');
-const { QUALITY, closeRenderer, cutTies, keepColors, letGo, lightScene, openRenderer, watchLoss } = $use('js/view3d/render-kit.js');
+const { QUALITY, breather, closeRenderer, cutTies, drawn, keepColors, letGo, lightScene, openRenderer, pause, warmUp, watchLoss } = $use('js/view3d/render-kit.js');
 const { ShowLights } = $use('js/view3d/show-lights.js');
 const { makeTrophy } = $use('js/view3d/trophy.js');
 
@@ -8861,45 +8948,92 @@ const SCENES = Object.freeze({
 
 class CeremonyStage {
   /**
+   * 描く道具だけを用意する。場面は prepare が組み立てる
    * @param o {host: 描く先の要素, kind: SCENES の名前, club: getClub() の返り値, div, trophy: トロフィーの形（trophy.js）,
    *   cast: {me, mates} の選手の並び（ui/life/cast.js の teamCast）, quality, above / below: 舞台に重なる、上と下の言葉の要素}
    */
   constructor({ host, kind, club, div, trophy = 'cup', cast, quality, above, below }) {
+    this.o = { club, div, trophy, cast, light: quality === 'light' };
     this.host = host;
     this.above = above;
     this.below = below;
     this.kind = kind;
-    const plan = this.plan = SCENES[kind];
-    const light = quality === 'light';
-    this.q = QUALITY[light ? 'light' : 'high'];
+    this.plan = SCENES[kind];
+    this.closed = false;
+    this.people = [];
+    this.t = 0;
+    this.q = QUALITY[this.o.light ? 'light' : 'high'];
     this.canvas = document.createElement('canvas');
     this.gl = openRenderer({ canvas: this.canvas });
     this.lens = this.q.rich ? new Lens(this.gl, { fine: true }) : null; // 奥を大きくぼかして、主役を浮かび上がらせる
     host.prepend(this.canvas);
-    this.gpu = watchLoss(this.canvas, { gone: () => letGo(this.gl, [this.scene], [this.env, this.lens]), back: () => this.env.renew() });
-
+    this.gpu = watchLoss(this.canvas, { gone: () => letGo(this.gl, [this.scene], [this.env, this.lens]), back: () => this.env?.renew() });
     this.scene = new Scene();
+  }
+
+  /**
+   * 場面を組み立て、はじめの1コマをGPUが描き終えるところまで進める。そのあとなら、見せた瞬間から動く。
+   * 組み立てとシェーダーの用意は、はじめての端末では何秒もかかることがあるので、区切りながら進めて、画面と指の操作を止めない
+   * @returns 見せられるようになったか。途中で閉じられたら false
+   */
+  async prepare() {
+    const { gl, scene } = this;
+    const wanted = () => !this.closed && !this.#halted();
+    const rest = breather();
+    await this.#awake();
+    for (const _ of this.#build()) {
+      await rest();
+      await this.#awake();
+      if (this.closed) return false;
+    }
+    const { cam } = this.rig;
+    const objects = [];
+    scene.traverse((o) => { if (o.material) objects.push(o); });
+    for (;;) {
+      await this.#awake();
+      if (this.closed) return false;
+      await warmUp(gl, this.lens?.jobs(objects, scene, cam) ?? [{ objects, scene, cam, target: null }], rest, wanted);
+      if (wanted()) await drawn(gl, wanted); // 送った分をGPUが片づけてから描く。残っていると、描く命令の途中で待たされる
+      if (wanted()) { this.render(0.001); await drawn(gl, wanted); }
+      if (this.closed) return false;
+      if (!this.#halted()) return true; // 途中で描画が止まったら、GPUに送った分は消えているので、戻ってから送り直す
+    }
+  }
+
+  /** 端末が3Dの描画を止めているか。知らせ（watchLoss）は少し遅れて届くので、描く道具にも聞く */
+  #halted() { return this.gpu.lost || this.gl.getContext().isContextLost(); }
+
+  /** 描画が止まっているあいだは、戻るまで待つ。止まったまま組み立てると、使えない部品ができて、あとの片づけで警告が出る */
+  async #awake() { while (!this.closed && this.#halted()) await pause(60); }
+
+  /** 場面を組み立てる。yield は、ひと息ついてよい所 */
+  * #build() {
+    const { kind, plan } = this;
+    const { club, div, trophy, cast, light } = this.o;
     const seed = hash32(`stage${club.id}${kind}`);
     const ground = homeOf(club);
     this.stadium = new Stadium3D({ div, cap: ground.cap, track: ground.track, c1: club.c1, c2: club.c2, away: club.c1, seed, big: false, league: DIVISIONS[div].short, name: club.short, isHome: false, time: plan.time, rain: Boolean(plan.rain), fill: plan.fill });
     if (plan.screen) this.stadium.setScore('', plan.screen);
     const { look } = this.stadium;
+    yield;
     this.scene.fog = new Fog(new Color(look.fog), look.near, look.far);
     this.gl.toneMappingExposure = look.exposure;
     this.env = lightScene(this.gl, this.scene, look, { club: club.c1, size: this.q.env });
+    yield;
     this.pitch = makePitch(look, { worn: [0.1, 0.25, 0.45, 0.05][div] ?? 0.2, wet: Boolean(plan.rain), seed, anisotropy: Math.min(8, this.gl.capabilities.getMaxAnisotropy()), cross: div === 0 || div === 3, rich: this.q.rich });
     this.scene.add(this.stadium.group, this.pitch.mesh);
+    yield;
     // 1人を大きく映す場面は、主な光を斜め前の低めから当てる。真上の投光器だけだと、目もとと口の下が沈んで見える
     const portrait = kind === 'join' || kind === 'award';
     this.sun = new SunRig(this.scene, portrait ? { ...look, sunAt: [-36, 42, 56], sun: ['#fff1de', look.sun[1] * 0.86] } : look, this.q.shadow);
     this.sun.reach({ farewell: 12, join: 1.7 }[kind] ?? 7); // 1人を大きく映すお披露目は、顔の影がにじまないように範囲をしぼる
     this.feet = new FootShadows(this.scene, 14, look.lamps);
     this.rig = new CameraRig({ camera: 'pro', follow: 'me', zoom: 100 });
-    this.people = [];
     this.rng = new Rng(seed);
-    this.t = 0;
     this.me = this.#person(cast.me);
-    this.mates = cast.mates.slice(0, light ? Math.min(6, plan.mates) : plan.mates).map((m) => this.#person(m));
+    yield;
+    this.mates = [];
+    for (const m of cast.mates.slice(0, light ? Math.min(6, plan.mates) : plan.mates)) { this.mates.push(this.#person(m)); yield; }
     this.#place();
     if (kind === 'trophy' || kind === 'award') {
       this.cup = makeTrophy(kind === 'award' ? 'ball' : trophy);
@@ -8908,6 +9042,7 @@ class CeremonyStage {
     }
     if (kind === 'join') {
       this.ball = new Ball3D(this.scene);
+      yield;
       this.lights = new ShowLights(this.scene, { c1: club.c1, c2: club.c2, beams: light ? 3 : [8, 6, 4, 8][div] ?? 6, rng: this.rng, still: Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) });
     }
     if (plan.paper) this.#paper(plan.paper === 'gold' ? ['#ffe600', '#f3c53a', '#ffffff', club.c1, club.c2] : [club.c1, club.c2, '#ffffff'], light ? 150 : 340);
@@ -8915,7 +9050,7 @@ class CeremonyStage {
     keepColors(this.scene);
     this.resize();
     this.ro = new ResizeObserver(() => this.resize());
-    for (const e of [host, above, below]) this.ro.observe(e, { box: 'border-box' }); // 言葉の大きさは、書体が届いたあとや、ノッチの余白が変わったときにも変わる
+    for (const e of [this.host, this.above, this.below]) this.ro.observe(e, { box: 'border-box' }); // 言葉の大きさは、書体が届いたあとや、ノッチの余白が変わったときにも変わる
   }
 
   #person(o) {
@@ -9029,7 +9164,7 @@ class CeremonyStage {
   }
 
   render(dt) {
-    if (this.gpu.lost) return;
+    if (this.closed || this.gpu.lost) return;
     this.t += dt;
     const { me, plan, kind, t } = this;
     if (kind === 'farewell') {
@@ -9075,14 +9210,17 @@ class CeremonyStage {
     return { ...base, from: d + 5, to: d + 30, blur: 1, radius: 9, edge: 0.44 };
   }
 
+  /** 片づける。組み立ての途中でも呼べる */
   dispose() {
-    this.ro.disconnect();
+    if (this.closed) return;
+    this.closed = true;
+    this.ro?.disconnect();
     this.gpu.stop();
     cutTies(this.gl, this.scene);
     for (const p of this.people) p.body.dispose();
     this.cup?.dispose(); this.ball?.dispose(); this.lights?.dispose();
     if (this.bits) { this.bits.geometry.dispose(); this.bits.material.dispose(); this.bits.dispose(); }
-    this.pitch.dispose(); this.stadium.dispose(); this.feet.dispose(); this.sun.dispose(); this.env.dispose(); this.lens?.dispose();
+    for (const part of [this.pitch, this.stadium, this.feet, this.sun, this.env, this.lens]) part?.dispose();
     closeRenderer(this.gl);
     this.canvas.remove();
   }

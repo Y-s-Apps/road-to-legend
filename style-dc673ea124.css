@@ -2272,8 +2272,16 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 /* 節目の見せ場（優勝・昇格・残留・降格・個人タイトル・移籍・引退） */
 .ceremony { background: var(--deep); color: #fff; justify-content: space-between; }
 .cer-art { position: absolute; inset: 0; background: linear-gradient(180deg, var(--deep) 0%, var(--c1) 46%, var(--deep) 100%); }
-.cer-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .5s; }
-.ceremony.ready .cer-art canvas { opacity: 1; }
+.cer-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; }
+.ceremony.ready .cer-art canvas { opacity: 1; animation: fade .5s; }
+/* 用意ができるまでは言葉とボタンを伏せる。すぐにできたときは、記章も出さない（.2sの遅れ） */
+.ceremony.wait :is(.cer-top, .cer-low) { visibility: hidden; }
+.ceremony.wait :is(.cer-top, .cer-low) * { animation: none; }
+.cer-wait { position: absolute; inset: 0; display: grid; place-items: center; animation: fade .4s .2s backwards; }
+.cer-wait > * { animation: breathe 1.6s ease-in-out infinite alternate; }
+.ceremony:not(.wait) .cer-wait { display: none; }
+/* 前の画面の裏で、同じ大きさのまま用意している間（ui/screens/create.js） */
+.ceremony.ahead { visibility: hidden; pointer-events: none; }
 .cer-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(6, 9, 15, .86) 0%, rgba(6, 9, 15, .5) 24%, rgba(6, 9, 15, 0) 42%, rgba(6, 9, 15, 0) 62%, rgba(6, 9, 15, .8) 84%, rgba(6, 9, 15, .94) 100%); }
 .ceremony[data-kind="join"] .cer-art::after { background: linear-gradient(180deg, rgba(6, 9, 15, .84) 0%, rgba(6, 9, 15, .5) calc(var(--clear, 26%) * .6), rgba(6, 9, 15, .1) var(--clear, 26%), rgba(6, 9, 15, 0) calc(var(--clear, 26%) * 1.12), rgba(6, 9, 15, 0) calc(var(--dim, 79%) - 13%), rgba(6, 9, 15, .8) calc(var(--dim, 79%) + 5%), rgba(6, 9, 15, .94) 100%); } /* 選手に暗幕がかからないように、上の言葉が終わる所（--clear）で晴らし、下の言葉（無いときはボタン）が始まる所（--dim）から暗くする。どちらも view3d/ceremony-stage.js が測る */
 .ceremony[data-kind="fall"] .cer-art::after { background: linear-gradient(180deg, rgba(10, 15, 26, .92) 0%, rgba(16, 24, 40, .56) 38%, rgba(16, 24, 40, .42) 62%, rgba(8, 11, 18, .95) 100%); }
@@ -2304,6 +2312,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .cer-lines p { animation: line-in .6s calc(1.1s + var(--i) * .7s) backwards; text-wrap: balance; }
 .ceremony .cta { background: none; border: 0; box-shadow: none; }
 
+@keyframes breathe { from { opacity: .45; } }
 @keyframes line-in { from { opacity: 0; transform: translateY(10px); } }
 
 @media (max-height: 600px) {

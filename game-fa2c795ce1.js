@@ -7246,7 +7246,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.6.1',
+  version: '2.6.2',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -13361,306 +13361,6 @@ function stylePanel(style, pos, view) {
 }
 },
 
-'js/career/style-view.js': ($out) => {
-Object.assign($out, { stylePreview });
-// スタイル選択の画面に出す、能力の見通し。数字は、実際に選手を作る計算（career.js）と伸びる計算（growth.js）から出す。
-const { POSITIONS, statsOf } = $use('js/data/positions.js');
-const { styleById, stylesFor } = $use('js/data/styles.js');
-const { rookieProfile } = $use('js/player/backstory.js');
-const { growthWeights, softCap } = $use('js/career/growth.js');
-const { rookieAttrs } = $use('js/career/squad.js');
-
-const LEVEL = 58; // クラブはまだ決まっていないので、J2の新人なみの総合値で比べる
-const EVEN = Object.freeze({ gauss: () => 0 }); // ばらつきのない「標準の選手」を作るための、つねに0の乱数
-
-/**
- * @param o {origin, age, body} エディットで決めた経歴と体格
- * @returns {{stats:{k:string, base:number, value:number, plus:number, grow:number}[]}}
- *   base=同じポジションの標準 value=このスタイルの初期値 plus=スタイルによる増減 grow=伸びやすさ 0〜1（このポジションの全スタイルの中で比べる）
- */
-function stylePreview(pos, styleId, o) {
-  const { bonus } = rookieProfile({ ...o, pos });
-  const keys = statsOf(pos);
-  const flat = rookieAttrs(LEVEL, pos, EVEN);
-  const speed = (id) => {
-    const w = growthWeights(pos, id);
-    return Object.fromEntries(keys.map((k) => [k, w[k] * softCap(flat[k] + bonus[k] + (styleById(id).bonus[k] ?? 0))]));
-  };
-  const own = speed(styleId);
-  const most = Math.max(...stylesFor(POSITIONS[pos].group).flatMap((s) => Object.values(speed(s.id))));
-  return {
-    stats: keys.map((k) => {
-      const base = flat[k] + bonus[k];
-      const plus = styleById(styleId).bonus[k] ?? 0;
-      return { k, base, value: base + plus, plus, grow: own[k] / most };
-    }),
-  };
-}
-},
-
-'js/career/moments.js': ($out) => {
-Object.assign($out, { seasonMoments, debutMoment, joinMoment, farewellMoment });
-// シーズンの節目で見せる場面を決める。キャリアの状態を読むだけで、書き換えない。
-//   kind … 舞台の名前（view3d/ceremony-stage.js の SCENES）　over … 上の小さな見出し　word … 大きな言葉（改行を入れると2行に分ける）　full … 大きな言葉がクラブの略称のとき、その下に添える正式名称　sub … クラブ名など　lines … 語り
-const { getClub } = $use('js/data/index.js');
-const { DIVISIONS, CLUBS_PER_DIVISION, seasonLabel } = $use('js/data/leagues.js');
-const { isKeeper } = $use('js/data/positions.js');
-
-const TROPHY = Object.freeze(['plate', 'cup', 'cup', 'grand']);
-/** 残留争いとみなす幅。降格圏のすぐ上から何番目までか */
-const EDGE = 3;
-
-/** 今季の自分の働きを、ひと言で */
-function myPart(c) {
-  const s = c.season;
-  if (s.apps === 0) return 'ピッチには立てなかった。次は、自分の足でこの場所へ来る。';
-  if (isKeeper(c.player.pos) && s.cleans >= 6) return `${s.apps}試合で${s.cleans}度の無失点。いちばん後ろで、チームを支え続けた。`;
-  if (isKeeper(c.player.pos) && s.saves >= 40) return `${s.saves}本のセーブ。その1本1本が、ここへつながった。`;
-  if (s.goals >= 10) return `${s.apps}試合で${s.goals}ゴール。この結果の真ん中に、あなたがいた。`;
-  if (s.goals + s.assists >= 8) return `${s.goals}ゴール${s.assists}アシスト。大事な場面には、いつもあなたがいた。`;
-  if (s.apps >= 24) return `${s.apps}試合を戦い抜いた。胸を張っていい。`;
-  return `${s.apps}試合に出場。その1分1分が、ここへつながった。`;
-}
-
-/** シーズン総括の前に見せる場面。何もなければ空の配列 */
-function seasonMoments(c) {
-  const r = c.review;
-  if (!r) return [];
-  const div = DIVISIONS[r.div];
-  const club = getClub(c.clubId);
-  const over = `${seasonLabel(c.year)} ${div.name}`;
-  const out = [];
-  if (r.rank === 1) {
-    out.push({ kind: 'trophy', trophy: TROPHY[r.div], over, word: '優勝', sub: club.name, lines: [r.promoted ? `頂点に立ち、${DIVISIONS[r.div - 1].short}への扉も開けた。` : r.div === 0 ? '日本の頂点に立った。' : r.div === 3 ? '欧州の頂点に、日本人の名前を刻んだ。' : '頂点に立った。', myPart(c)] });
-  } else if (r.promoted) {
-    out.push({ kind: 'promote', over: `${over}　年間${r.rank}位`, word: `${DIVISIONS[r.div - 1].short}昇格`, sub: club.name, lines: [r.rank === 2 ? '自動昇格の切符をつかんだ。' : '昇格プレーオフを勝ち抜いた。', myPart(c)] });
-  } else if (r.relegated) {
-    out.push({ kind: 'fall', over: `${over}　年間${r.rank}位`, word: `${DIVISIONS[r.div + 1].short}降格`, sub: club.name, lines: ['スタンドは静まり返っていた。', 'この悔しさを、忘れない。'] });
-  } else if (div.down > 0 && r.rank > CLUBS_PER_DIVISION - div.down - EDGE) {
-    out.push({ kind: 'stay', over: `${over}　年間${r.rank}位`, word: `${div.short}残留`, sub: club.name, lines: ['最後まで、しがみついた。', myPart(c)] });
-  }
-  const mine = r.awards.filter((a) => a.key !== 'champion');
-  if (mine.length) {
-    const [top, ...rest] = mine;
-    const [, name, note] = /^\S+\s(.+?)(?:（(.+)）)?$/.exec(top.label) ?? [null, top.label, null];
-    out.push({ kind: 'award', over, word: name.replace('ベストヤング', 'ベストヤング\n'), sub: c.player.name, lines: [note, ...rest.map((a) => a.label.replace(/^\S+\s/, ''))].filter(Boolean) });
-  }
-  return out;
-}
-
-/** 略称と正式名称が同じクラブ（FC東京・横浜FC など）では、ホームタウンを添える */
-const fullOf = (club) => (club.name === club.short ? club.town : club.name);
-
-/** プロになった日 */
-function debutMoment(c) {
-  const club = getClub(c.clubId);
-  const p = c.player;
-  return { kind: 'join', over: '新加入', word: club.short, full: fullOf(club), sub: `背番号${p.number}　${p.name}`, lines: [] };
-}
-
-/** 移籍したとき、新しいクラブのスタジアムに立つ場面。fromDiv は移る前のカテゴリ */
-function joinMoment(c, fromDiv, loan) {
-  const club = getClub(c.clubId);
-  const to = c.world.div[c.clubId];
-  const p = c.player;
-  const step = to === 3 ? 'ここからは、世界が相手だ。' : fromDiv === 3 ? '海を渡った経験を、このクラブで生かす。' : to < fromDiv ? `${DIVISIONS[fromDiv].short}から${DIVISIONS[to].short}へ。自分の足で、階段を上がった。` : to > fromDiv ? '必要とされる場所で、もう一度やり直す。' : '新しい仲間と、新しい景色。';
-  return { kind: 'join', over: loan ? '期限付き移籍' : '完全移籍', word: club.short, full: fullOf(club), sub: `背番号${p.number}　${p.name}`, lines: [step] };
-}
-
-/** 引退の日 */
-function farewellMoment(c, quote) {
-  const t = c.player.totals;
-  return { kind: 'farewell', over: c.moves[0].year === c.year ? seasonLabel(c.year) : `${seasonLabel(c.moves[0].year)} − ${seasonLabel(c.year)}`, word: c.player.name, sub: isKeeper(c.player.pos) ? `通算${t.apps}試合　${t.saves}セーブ　無失点${t.cleans}` : `通算${t.apps}試合　${t.goals}得点　${t.assists}アシスト`, lines: [quote ? `「${quote}」` : null].filter(Boolean), name: true };
-}
-},
-
-'js/ui/screens/create.js': ($out) => {
-Object.assign($out, { createScreen });
-// 新しい選手の作成：外見と経歴（3Dエディット）→ ポジション → スタイル → クラブ → 背番号と契約
-const { h, replace, setText } = $use('js/ui/dom.js');
-const { badge, divTag, pitchBoard, tabs } = $use('js/ui/parts.js');
-const { stylePanel } = $use('js/ui/style-panel.js');
-const { part } = $use('js/ui/lazy.js');
-const { Rng } = $use('js/core/rng.js');
-const { FORMATIONS, POSITIONS } = $use('js/data/positions.js');
-const { stylesFor } = $use('js/data/styles.js');
-const { linesOf } = $use('js/data/style-maps.js');
-const { J_CLUBS, getClub } = $use('js/data/index.js');
-const { DIVISIONS } = $use('js/data/leagues.js');
-const { createCareer, entryDifficulty, rookieOverall } = $use('js/career/career.js');
-const { stylePreview } = $use('js/career/style-view.js');
-const { debutMoment } = $use('js/career/moments.js');
-const { storyById } = $use('js/player/backstory.js');
-const { numberStatus, positionBattle, suggestNumbers } = $use('js/clubpack/squad/helpers.js');
-const { sfx } = $use('js/audio/sound.js');
-
-const DIV_NOTE = Object.freeze([
-  '国内最高峰。はじめはベンチから。短い出番で結果を出して序列を上げる。',
-  '混戦のリーグ。先発争いをしながら、J1昇格か個人昇格をねらう。',
-  '出場機会が多い。主力として試合を決め、ここから這い上がる。',
-]);
-const HARD = ['', '出番が多い', '挑戦しやすい', '競争あり', '厳しい', '狭き門'];
-
-const SPOTS = [...FORMATIONS['4-2-3-1']].map((s, i) => ({ ...s, i })).filter((s) => s.i !== 2);
-const TITLES = Object.freeze(['選手エディット', 'ポジション', 'スタイル', 'クラブ', '入団']);
-const LAST = TITLES.length - 1;
-
-function createScreen(app) {
-  app.theme(null);
-  const rng = new Rng((Date.now() ^ (performance.now() * 1000)) >>> 0);
-  // look は、エディットで決めた内容（名前・背番号・利き足・外見・体格・経歴）
-  const d = { look: null, number: 27, pos: null, style: null, div: null, clubId: null };
-  let step = 0;
-  let creator = null;
-  let alive = true;
-  const body = h('div.scroll');
-  const head = h('header.bar');
-  const foot = h('footer.foot');
-  const steps = h('main.screen.create', head, body, foot);
-  const el = h('div.create-root');
-
-  const okay = () => [true, d.pos, d.style, d.clubId, true][step];
-
-  /** 3Dのエディット画面。Three.js はここで初めて読み込む */
-  async function edit() {
-    replace(el, h('main.screen.create.loading', h('p.lead', '3Dの準備をしています…')));
-    const [THREE, { mountCreator }] = await Promise.all([part('three'), part('creator')]);
-    if (!alive) return;
-    creator = mountCreator(el, {
-      THREE, initial: d.look,
-      onDone: (look) => { sfx.tap(); d.look = look; d.number = look.number; closeEdit(); role(look.keeper ? 'GK' : d.pos === 'GK' ? null : d.pos); step = 1; draw(); },
-      onBack: () => { sfx.tap(); app.go('title'); },
-    });
-  }
-
-  /** ポジションを決める。エディットで選んだ役割（フィールドかGKか）ともそろえる */
-  function role(pos) {
-    if (d.pos !== pos) d.style = null;
-    d.pos = pos;
-    d.look.keeper = pos === 'GK';
-  }
-
-  function closeEdit() { creator?.dispose(); creator = null; }
-
-  const next = () => {
-    if (!okay()) return;
-    sfx.tap();
-    if (step < LAST) { step++; draw(); return; }
-    app.career = createCareer({ ...d.look, number: d.number, pos: d.pos, style: d.style, clubId: d.clubId, seed: (rng.next() * 4294967296) >>> 0 });
-    app.save({ take: true });
-    sfx.up();
-    app.go('ceremony', { acts: [debutMoment(app.career)], last: 'プロ生活を始める', next: () => app.go('hub', { welcome: true }) });
-  };
-  const back = () => {
-    sfx.tap();
-    step--;
-    if (step === 0) { app.theme(null); edit().catch(app.crash); } else draw();
-  };
-
-  const nextBtn = h('button.btn.big.primary', { onclick: next });
-  const refresh = () => { nextBtn.disabled = !okay(); setText(nextBtn, step === LAST ? '契約書にサインする' : '次へ'); };
-
-  function draw() {
-    if (el.firstChild !== steps) replace(el, steps);
-    replace(head, h('button.back', { onclick: back, 'aria-label': '戻る' }), h('h1', TITLES[step]), h('span.steps', TITLES.map((_, i) => h('i', { class: i <= step ? 'on' : '' }))));
-    replace(body, [null, position, style, club, confirm][step]());
-    replace(foot, nextBtn);
-    body.scrollTop = 0;
-    refresh();
-  }
-
-  function position() {
-    const p = d.pos ? POSITIONS[d.pos] : null;
-    return [
-      pitchBoard(SPOTS.map((s) => ({ x: s.pos === 'CB' ? 0 : s.x, y: s.y, label: s.pos.replace(/^[LR]/, ''), pos: s.pos, me: s.pos === d.pos })), (s) => { sfx.tap(); role(s.pos); draw(); }),
-      h('div.pos-note', p ? [h('b', p.name), h('span', p.desc)] : h('span', 'ピッチの上で、立ちたい場所をタップしてください。')),
-    ];
-  }
-
-  function style() {
-    const list = stylesFor(POSITIONS[d.pos].group);
-    d.style ??= list[0].id; // はじめから1つ選んでおき、中身を見比べてもらう
-    const panel = h('div.sp-box');
-    const cards = list.map((x) => h('button.style-card', { role: 'radio', 'data-id': x.id, onclick: () => { if (d.style === x.id) return; sfx.tap(); d.style = x.id; show(); } }, h('span', linesOf(x).map((t) => h('span.nb', t)))));
-    const show = () => {
-      for (const b of cards) { const on = b.dataset.id === d.style; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
-      replace(panel, stylePanel(list.find((x) => x.id === d.style), d.pos, stylePreview(d.pos, d.style, d.look)));
-    };
-    show();
-    return [h('div.style-tabs', { role: 'radiogroup', 'aria-label': 'スタイル', class: cards.length > 4 ? 'five' : '' }, cards), panel];
-  }
-
-  function club() {
-    if (d.div == null) d.div = 0;
-    const list = J_CLUBS.filter((c) => c.div === d.div);
-    return [
-      tabs(DIVISIONS.slice(0, 3).map((x) => [x.id, x.short]), d.div, (k) => { d.div = k; if (d.clubId && getClub(d.clubId).div !== k) d.clubId = null; draw(); }),
-      h('p.lead', DIV_NOTE[d.div]),
-      h('div.club-list', list.map((c) => {
-        const hard = entryDifficulty(c);
-        return h('button.club-row', { class: d.clubId === c.id ? 'on' : '', 'aria-pressed': d.clubId === c.id ? 'true' : 'false', onclick: () => { sfx.tap(); d.clubId = c.id; for (const b of el.querySelectorAll('.club-row')) { const on = b.dataset.id === c.id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } app.theme(c.id); refresh(); }, 'data-id': c.id },
-          badge(c.id, 38), h('span.club-main', h('b', c.name), h('small', c.town)), h('span.club-side', h('b', c.str), h('small', HARD[hard])));
-      })),
-    ];
-  }
-
-  function confirm() {
-    const c = getClub(d.clubId);
-    app.theme(c.id);
-    const { look } = d;
-    const st = stylesFor(POSITIONS[d.pos].group).find((x) => x.id === d.style);
-    const ovr = rookieOverall(c);
-    // 希望の番号が埋まっていたら、いちばん近い空き番号から選び直してもらう
-    const wish = numberStatus(c.id, look.number, { pos: d.pos });
-    const free = suggestNumbers(c.id, d.pos, { favorite: look.number, count: 5 });
-    if (!free.some((x) => x.num === d.number)) d.number = free[0].num;
-    const plate = h('strong.sign-num', d.number);
-    const picks = h('div.numbers', { role: 'radiogroup', 'aria-label': '背番号' });
-    const drawNumbers = () => replace(picks, free.map((x) => h('button.pick', {
-      role: 'radio', class: x.num === d.number ? 'on' : '', 'aria-checked': x.num === d.number ? 'true' : 'false', 'aria-label': `${x.num}番 ${x.label}`,
-      onclick: () => { sfx.tap(); d.number = x.num; plate.textContent = x.num; drawNumbers(); },
-    }, x.num)));
-    drawNumbers();
-    return [
-      h('section.sign', h('div.sign-top', badge(c.id, 84), h('p', divTag(c.div), c.name), h('h2', look.name), h('p.sign-back', document.createTextNode(look.back)), plate)),
-      h('section.block', h('h2', '背番号'), wish.free ? null : h('p.muted.number-note', `${look.number}番は${wish.reason}。空いている番号から選ぼう。`), picks),
-      h('section.block', h('h2', '入団したときの序列'), h('p.battle', positionBattle(c.id, d.pos, { ovr }).summary)),
-      h('section.block', h('dl.lines',
-        h('div', h('dt', 'ポジション'), h('dd', POSITIONS[d.pos].name)), h('div', h('dt', 'スタイル'), h('dd', st.name)),
-        h('div', h('dt', '経歴'), h('dd', `${storyById(look.origin).name}　${look.age}歳`)),
-        h('div', h('dt', '体格'), h('dd', `${look.body.height}cm　${look.body.weight}kg　${look.foot === 'R' ? '右' : '左'}利き`)),
-        h('div', h('dt', '監督'), h('dd', c.manager)),
-        h('div', h('dt', 'ホーム'), h('dd', `${c.stadium}　${c.cap.toLocaleString('ja-JP')}人`)))),
-      h('p.lead', `契約は3年。${['ポジションはまだない。練習と数分の出番が、最初の勝負になる。', '先発は約束されていない。奪い取れば、上のカテゴリが見えてくる。', '無名の新人を、このクラブは戦力として迎える。まずは試合に出て名前を覚えてもらう。'][c.div]}`),
-    ];
-  }
-
-  return {
-    el,
-    enter() { edit().catch(app.crash); },
-    leave() { alive = false; closeEdit(); },
-  };
-}
-},
-
-'js/ui/life/el.js': ($out) => {
-// 週間練習・取材・新聞などの部品を作る。クラス名の頭に lf- を付けるので、ほかの画面のCSSと名前が重ならない（css/life.css）。
-const { h, s } = $use('js/ui/dom.js');
-
-const names = (v) => String(v ?? '').split(' ').filter(Boolean).map((x) => `lf-${x}`).join(' ');
-const own = (make) => (spec, props, ...kids) => {
-  const tag = spec.replace(/\.([\w-]+)/g, '.lf-$1');
-  const plain = props !== null && typeof props === 'object' && !(props instanceof Node) && !Array.isArray(props);
-  return make(tag, plain && props.class ? { ...props, class: names(props.class) } : props, ...kids);
-};
-
-/** dom.js の h と同じ使い方。l('div.cond') は class="lf-cond" になる */
-const l = own(h);
-const ls = own(s);
-const lf = (name) => `lf-${name}`;
-Object.assign($out, { l, ls, lf });
-},
-
 'js/clubpack/kit/spec.js': ($out) => {
 Object.assign($out, { resolveKit, kitColors, kitDistance, chooseKits, keeperSides });
 // ユニフォームの色の決まり。どの服を着るか、画面で使う代表色は何か。描画はしないので、キャリアや試合の計算からも使える。
@@ -13960,6 +13660,554 @@ function drillCast(c) {
   const kicker = strong(squad.filter((p) => ['CF', 'LWG', 'RWG', 'OMF'].includes(p.pos)))[0] ?? backs[0];
   return { me: castMe(c), keeper: person(gk, keeperKits([mine, other])[0]), kicker: person(kicker, mine), foes: backs.map((p) => person(p, other)), tricks: collectFx(c.life.tree).feints };
 }
+},
+
+'js/ui/wordmark.js': ($out) => {
+Object.assign($out, { runsOf, wordWidth, wordmark, fitWords });
+// 大きな見出しの文字組み。漢字と英字が混ざる言葉（横浜FM・FC東京・J2昇格）を、ひとつのロゴのように見えるように組む。
+//
+// 見出しの英字（Barlow Condensed）は細長く、大文字の高さが字の枠の7割しかない。漢字は枠いっぱいの9割4分ある。
+// 同じ大きさで並べると、漢字だけが巨大に見える。そこで英字と数字を LATIN 倍に大きくし、上下の中心を漢字にそろえて、
+// 斜めに倒した漢字の右上が次の英字に食いこまないだけの間を空ける。字の幅は実際に測って --n（全角1文字＝1）に入れるので、
+// CSS は「画面の幅の何割に収めるか」を決めるだけでよい（ceremony.css）。
+const { h } = $use('js/ui/dom.js');
+
+/** 英字と数字を、漢字の何倍にするか */
+const LATIN = 1.2;
+/** 漢字→英字、英字→漢字のすき間（漢字の大きさに対する割合）。2文字の漢字だけは、文字の間を少し広げて堂々と見せる */
+const GAP = Object.freeze({ toLatin: 0.12, toHan: 0.055, pair: 0.14 });
+const FONT = '"Barlow Condensed", "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif';
+
+const isLatin = (ch) => /[\u0021-\u024f]/.test(ch);
+
+/** 言葉を、漢字かなのまとまりと、英字数字のまとまりに分ける */
+function runsOf(text) {
+  const out = [];
+  for (const ch of text) {
+    const latin = isLatin(ch);
+    const last = out[out.length - 1];
+    if (last && (last.latin === latin || ch === ' ')) last.text += ch;
+    else out.push({ latin, text: ch });
+  }
+  return out;
+}
+
+const spread = (text) => /^[\p{Script=Han}々ヶ]{2}$/u.test(text);
+
+let ruler = null;
+/** 組んだときの幅（漢字1文字＝1）。画面の文字を測れないときは、おおよその字幅で数える */
+function wordWidth(text) {
+  const runs = runsOf(text);
+  const pair = spread(text) ? GAP.pair : 0;
+  ruler ??= globalThis.document?.createElement('canvas').getContext('2d') ?? null;
+  const one = (r) => {
+    if (!ruler) return [...r.text].length * (r.latin ? 0.48 : 1);
+    ruler.font = `italic 800 100px ${FONT}`;
+    return ruler.measureText(r.text).width / 100;
+  };
+  return runs.reduce((sum, r, i) => sum + one(r) * (r.latin ? LATIN : 1) + (i ? (r.latin ? GAP.toLatin : GAP.toHan) : 0), 0) + pair;
+}
+
+/** 組んだ文字の要素。読み上げと検索では、もとの言葉のまま扱われる */
+function wordmark(text) {
+  const runs = runsOf(text);
+  if (spread(text)) return h('span.wm', [...text].map((ch, i) => h('span.wm-ja', { class: i ? 'apart' : '' }, document.createTextNode(ch))));
+  return h('span.wm', runs.map((r, i) => h(r.latin ? 'span.wm-en' : 'span.wm-ja', { class: i ? 'next' : '' }, document.createTextNode(r.text))));
+}
+
+/** 見出し el の --n に、いちばん長い行の幅を入れる。書体の読みこみが終わったら、もう一度測り直す */
+function fitWords(el, words) {
+  const set = () => el.style.setProperty('--n', Math.max(1, ...words.map(wordWidth)).toFixed(3));
+  set();
+  document.fonts?.load(`italic 800 40px ${FONT}`, words.join('')).then(set, () => {});
+  return el;
+}
+Object.assign($out, { LATIN });
+},
+
+'js/ui/screens/ceremony.js': ($out) => {
+Object.assign($out, { ceremonyScreen, rehearse });
+// 節目の見せ場。3Dの舞台に言葉を重ね、終わったら次の画面へ送る。3Dが使えない端末では、言葉だけを見せる。
+// 場面は伏せたまま用意し、はじめの1コマが描けたところで、言葉・音・3Dを同時に見せる。先に音だけが鳴ったり、止まった画面を見せたりしない。
+const { h, replace } = $use('js/ui/dom.js');
+const { badge } = $use('js/ui/parts.js');
+const { teamCast } = $use('js/ui/life/cast.js');
+const { fitWords, wordmark } = $use('js/ui/wordmark.js');
+const { part } = $use('js/ui/lazy.js');
+const { getClub } = $use('js/data/index.js');
+const S = $use('js/career/season.js');
+const { sfx, buzz, startCrowd, crowdHeat, stopCrowd } = $use('js/audio/sound.js');
+
+/** 場面ごとの音と振動。crowd=場内のざわめき（0なら鳴らさない） */
+const MOOD = Object.freeze({
+  trophy: { crowd: 1, heat: 1, sound: () => { sfx.fanfare(); sfx.cheer(1); }, buzz: [60, 60, 60, 60, 160] },
+  promote: { crowd: 0.8, heat: 0.9, sound: () => { sfx.fanfare(); sfx.cheer(0.9); }, buzz: [50, 50, 50, 50, 120] },
+  stay: { crowd: 0.6, heat: 0.4, sound: () => { sfx.whistle(3); sfx.cheer(0.5); }, buzz: [40, 60, 80] },
+  fall: { crowd: 0.2, heat: 0, sound: () => { sfx.whistle(3); }, buzz: [120] },
+  award: { crowd: 0.5, heat: 0.2, sound: () => { sfx.up(); sfx.cheer(0.4); }, buzz: [40, 60, 90] },
+  join: { crowd: 0.55, heat: 0.25, sound: () => { sfx.up(); sfx.cheer(0.6); }, buzz: [30, 50, 60] },
+  farewell: { crowd: 1, heat: 0.5, sound: () => { sfx.cheer(0.7); }, buzz: [60, 80, 60, 80, 200] },
+});
+
+const PATIENCE = 5000; // 3Dの用意を待つ、いちばん長い時間（ms）。過ぎたら言葉と音を先に見せ、3Dは用意ができしだい浮かび上がらせる
+const LETTERS = 2500; // 書体が届くのを待つ、いちばん長い時間（ms）。遅れて届いた書体は、あとから入れ替わる
+const HOLD = 1000; // 見せた直後の、ボタンを受け付けない時間（ms）。言葉が出そろうまで。前の画面の連打で、見せ場を飛ばさない。端末が重いと、指の知らせは遅れて届くので、届いた時刻ではなく押した時刻で数える
+
+/** p が終わるか、ms たつまで待つ。先に終わったら、時計はすぐ片づける（残すと、閉じた画面がそのあいだメモリに残る） */
+const within = (p, ms) => new Promise((done) => {
+  const t = setTimeout(done, ms);
+  const end = () => { clearTimeout(t); done(); };
+  p.then(end, end);
+});
+
+/**
+ * @param params {acts: career/moments.js が返す場面の並び, next:()=>void 見終えたあとに行うこと, last: 最後のボタンの文字,
+ *   ahead: rehearse で先に用意しておいた画面（あれば、それをそのまま見せる）}
+ */
+function ceremonyScreen(app, params) {
+  const c = app.career;
+  if (!c || !params.acts?.length || typeof params.next !== 'function') return { el: h('main.screen'), enter() { queueMicrotask(() => app.go(c ? 'hub' : 'title')); } };
+  return params.ahead ?? ceremony(app, c, params);
+}
+
+/**
+ * 見せ場の画面を、見せる前に用意しておく。返り値の el を、見せるときと同じ大きさの場所へ入れておくと（.ahead で隠れる）、裏で組み立てが進む。
+ * 見せるときは ceremonyScreen の params.ahead に渡す。要らなくなったら leave を呼び、el を外す
+ * @param c まだ app.career に入れていないキャリアでもよい  @param params ceremonyScreen と同じ
+ */
+function rehearse(app, c, params) {
+  const view = ceremony(app, c, params);
+  view.el.classList.add('ahead');
+  view.el.inert = true;
+  view.build();
+  return view;
+}
+
+function ceremony(app, c, { acts, next, last = '次へ' }) {
+  const club = getClub(c.clubId);
+  const el = h('main.screen.ceremony');
+  let i = 0;
+  let set = null; // いまの場面 {stage: 3Dの舞台, off: もう要らないか, failed: 3Dを用意できなかったか, done: 用意が終わると決まる約束}
+  let raf = 0;
+  let alive = true;
+  let shown = 0; // いまの場面を見せた時刻
+
+  const close = () => {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    if (!set) return;
+    set.off = true;
+    set.stage?.dispose();
+    set = null;
+  };
+
+  const loop = ({ stage }) => {
+    let last = 0; // 前のコマの時刻。はじめのコマを performance.now() と比べると、端末が重いときはコマの時刻のほうが前になり、時間が逆に進んで選手の姿勢が壊れる
+    const step = (now) => {
+      raf = requestAnimationFrame(step);
+      const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+      last = now;
+      if (document.visibilityState === 'hidden') return;
+      stage.render(dt);
+    };
+    raf = requestAnimationFrame(step);
+  };
+
+  /** 3Dの舞台を、見せられるところまで組み立てる */
+  async function raise(mine, act, host, above, below) {
+    try {
+      const { CeremonyStage } = await part('ceremony');
+      if (document.fonts) await within(document.fonts.ready, LETTERS);
+      if (mine.off) return;
+      mine.stage = new CeremonyStage({ host, kind: act.kind, trophy: act.trophy, club, div: S.myDiv(c), cast: teamCast(c), quality: app.settings.quality, above, below });
+      await mine.stage.prepare();
+    } catch (err) {
+      if (mine.off) return;
+      console.warn('[ceremony] 3D is not available:', err);
+      mine.stage?.dispose();
+      mine.stage = null;
+      mine.failed = true;
+    }
+  }
+
+  /** 場面を、伏せたまま用意する */
+  function build() {
+    close();
+    const act = acts[i];
+    const words = act.word.split('\n');
+    const art = h('div.cer-art', { 'aria-hidden': 'true' });
+    const btn = h('button.btn.big.primary', { id: 'cer-next', onclick: (ev) => { if (ev.timeStamp < shown + HOLD) return; sfx.tap(); if (i + 1 < acts.length) { i++; build(); open(); } else finish(); } }, i + 1 < acts.length ? '次へ' : last);
+    const top = h('div.cer-top', h('p.cer-over', badge(c.clubId, 34), h('span', act.over)),
+      fitWords(h('h1', { class: act.name ? 'name' : '' }, words.map(wordmark)), words),
+      act.full ? h('p.cer-full', h('span', document.createTextNode(act.full))) : null, h('p.cer-sub', act.sub));
+    const low = h('div.cer-low',
+      act.lines.length ? h('div.cer-lines', act.lines.flatMap((x) => x.split(/(?<=。)(?!$|」)/)).map((x, n) => h('p', { style: { '--i': n } }, x))) : null,
+      h('div.cta.solo', btn));
+    replace(el, art, top, low, h('div.cer-wait', { 'aria-hidden': 'true' }, badge(c.clubId, 96)));
+    el.dataset.kind = act.kind;
+    el.classList.remove('ready', 'plain');
+    el.classList.add('wait');
+    const mine = set = { stage: null, off: false, failed: false, done: null };
+    mine.done = raise(mine, act, art, top, low);
+  }
+
+  /** 用意ができたら見せる。言葉と音と3Dは、ここで同時に始める */
+  async function open() {
+    const mine = set;
+    const mood = MOOD[acts[i].kind];
+    await within(mine.done, PATIENCE);
+    if (mine.off) return;
+    shown = performance.now();
+    el.classList.remove('wait');
+    mood.sound();
+    buzz(mood.buzz, app.settings.vibrate);
+    if (mood.crowd > 0) { startCrowd(mood.crowd, mood.heat > 0.3); crowdHeat(mood.heat); } else stopCrowd();
+    await mine.done;
+    if (mine.off) return;
+    el.classList.add(mine.stage ? 'ready' : 'plain');
+    if (mine.stage) loop(mine);
+  }
+
+  function finish() { if (!alive) return; alive = false; close(); next(); }
+
+  return {
+    el,
+    build,
+    enter() {
+      app.theme(c.clubId);
+      el.classList.remove('ahead');
+      el.inert = false;
+      if (!set || set.failed) build(); // 先の用意が通信切れなどで失敗していたら、もう一度だけ試す
+      open();
+    },
+    leave() { alive = false; close(); stopCrowd(); },
+  };
+}
+},
+
+'js/career/style-view.js': ($out) => {
+Object.assign($out, { stylePreview });
+// スタイル選択の画面に出す、能力の見通し。数字は、実際に選手を作る計算（career.js）と伸びる計算（growth.js）から出す。
+const { POSITIONS, statsOf } = $use('js/data/positions.js');
+const { styleById, stylesFor } = $use('js/data/styles.js');
+const { rookieProfile } = $use('js/player/backstory.js');
+const { growthWeights, softCap } = $use('js/career/growth.js');
+const { rookieAttrs } = $use('js/career/squad.js');
+
+const LEVEL = 58; // クラブはまだ決まっていないので、J2の新人なみの総合値で比べる
+const EVEN = Object.freeze({ gauss: () => 0 }); // ばらつきのない「標準の選手」を作るための、つねに0の乱数
+
+/**
+ * @param o {origin, age, body} エディットで決めた経歴と体格
+ * @returns {{stats:{k:string, base:number, value:number, plus:number, grow:number}[]}}
+ *   base=同じポジションの標準 value=このスタイルの初期値 plus=スタイルによる増減 grow=伸びやすさ 0〜1（このポジションの全スタイルの中で比べる）
+ */
+function stylePreview(pos, styleId, o) {
+  const { bonus } = rookieProfile({ ...o, pos });
+  const keys = statsOf(pos);
+  const flat = rookieAttrs(LEVEL, pos, EVEN);
+  const speed = (id) => {
+    const w = growthWeights(pos, id);
+    return Object.fromEntries(keys.map((k) => [k, w[k] * softCap(flat[k] + bonus[k] + (styleById(id).bonus[k] ?? 0))]));
+  };
+  const own = speed(styleId);
+  const most = Math.max(...stylesFor(POSITIONS[pos].group).flatMap((s) => Object.values(speed(s.id))));
+  return {
+    stats: keys.map((k) => {
+      const base = flat[k] + bonus[k];
+      const plus = styleById(styleId).bonus[k] ?? 0;
+      return { k, base, value: base + plus, plus, grow: own[k] / most };
+    }),
+  };
+}
+},
+
+'js/career/moments.js': ($out) => {
+Object.assign($out, { seasonMoments, debutMoment, joinMoment, farewellMoment });
+// シーズンの節目で見せる場面を決める。キャリアの状態を読むだけで、書き換えない。
+//   kind … 舞台の名前（view3d/ceremony-stage.js の SCENES）　over … 上の小さな見出し　word … 大きな言葉（改行を入れると2行に分ける）　full … 大きな言葉がクラブの略称のとき、その下に添える正式名称　sub … クラブ名など　lines … 語り
+const { getClub } = $use('js/data/index.js');
+const { DIVISIONS, CLUBS_PER_DIVISION, seasonLabel } = $use('js/data/leagues.js');
+const { isKeeper } = $use('js/data/positions.js');
+
+const TROPHY = Object.freeze(['plate', 'cup', 'cup', 'grand']);
+/** 残留争いとみなす幅。降格圏のすぐ上から何番目までか */
+const EDGE = 3;
+
+/** 今季の自分の働きを、ひと言で */
+function myPart(c) {
+  const s = c.season;
+  if (s.apps === 0) return 'ピッチには立てなかった。次は、自分の足でこの場所へ来る。';
+  if (isKeeper(c.player.pos) && s.cleans >= 6) return `${s.apps}試合で${s.cleans}度の無失点。いちばん後ろで、チームを支え続けた。`;
+  if (isKeeper(c.player.pos) && s.saves >= 40) return `${s.saves}本のセーブ。その1本1本が、ここへつながった。`;
+  if (s.goals >= 10) return `${s.apps}試合で${s.goals}ゴール。この結果の真ん中に、あなたがいた。`;
+  if (s.goals + s.assists >= 8) return `${s.goals}ゴール${s.assists}アシスト。大事な場面には、いつもあなたがいた。`;
+  if (s.apps >= 24) return `${s.apps}試合を戦い抜いた。胸を張っていい。`;
+  return `${s.apps}試合に出場。その1分1分が、ここへつながった。`;
+}
+
+/** シーズン総括の前に見せる場面。何もなければ空の配列 */
+function seasonMoments(c) {
+  const r = c.review;
+  if (!r) return [];
+  const div = DIVISIONS[r.div];
+  const club = getClub(c.clubId);
+  const over = `${seasonLabel(c.year)} ${div.name}`;
+  const out = [];
+  if (r.rank === 1) {
+    out.push({ kind: 'trophy', trophy: TROPHY[r.div], over, word: '優勝', sub: club.name, lines: [r.promoted ? `頂点に立ち、${DIVISIONS[r.div - 1].short}への扉も開けた。` : r.div === 0 ? '日本の頂点に立った。' : r.div === 3 ? '欧州の頂点に、日本人の名前を刻んだ。' : '頂点に立った。', myPart(c)] });
+  } else if (r.promoted) {
+    out.push({ kind: 'promote', over: `${over}　年間${r.rank}位`, word: `${DIVISIONS[r.div - 1].short}昇格`, sub: club.name, lines: [r.rank === 2 ? '自動昇格の切符をつかんだ。' : '昇格プレーオフを勝ち抜いた。', myPart(c)] });
+  } else if (r.relegated) {
+    out.push({ kind: 'fall', over: `${over}　年間${r.rank}位`, word: `${DIVISIONS[r.div + 1].short}降格`, sub: club.name, lines: ['スタンドは静まり返っていた。', 'この悔しさを、忘れない。'] });
+  } else if (div.down > 0 && r.rank > CLUBS_PER_DIVISION - div.down - EDGE) {
+    out.push({ kind: 'stay', over: `${over}　年間${r.rank}位`, word: `${div.short}残留`, sub: club.name, lines: ['最後まで、しがみついた。', myPart(c)] });
+  }
+  const mine = r.awards.filter((a) => a.key !== 'champion');
+  if (mine.length) {
+    const [top, ...rest] = mine;
+    const [, name, note] = /^\S+\s(.+?)(?:（(.+)）)?$/.exec(top.label) ?? [null, top.label, null];
+    out.push({ kind: 'award', over, word: name.replace('ベストヤング', 'ベストヤング\n'), sub: c.player.name, lines: [note, ...rest.map((a) => a.label.replace(/^\S+\s/, ''))].filter(Boolean) });
+  }
+  return out;
+}
+
+/** 略称と正式名称が同じクラブ（FC東京・横浜FC など）では、ホームタウンを添える */
+const fullOf = (club) => (club.name === club.short ? club.town : club.name);
+
+/** プロになった日 */
+function debutMoment(c) {
+  const club = getClub(c.clubId);
+  const p = c.player;
+  return { kind: 'join', over: '新加入', word: club.short, full: fullOf(club), sub: `背番号${p.number}　${p.name}`, lines: [] };
+}
+
+/** 移籍したとき、新しいクラブのスタジアムに立つ場面。fromDiv は移る前のカテゴリ */
+function joinMoment(c, fromDiv, loan) {
+  const club = getClub(c.clubId);
+  const to = c.world.div[c.clubId];
+  const p = c.player;
+  const step = to === 3 ? 'ここからは、世界が相手だ。' : fromDiv === 3 ? '海を渡った経験を、このクラブで生かす。' : to < fromDiv ? `${DIVISIONS[fromDiv].short}から${DIVISIONS[to].short}へ。自分の足で、階段を上がった。` : to > fromDiv ? '必要とされる場所で、もう一度やり直す。' : '新しい仲間と、新しい景色。';
+  return { kind: 'join', over: loan ? '期限付き移籍' : '完全移籍', word: club.short, full: fullOf(club), sub: `背番号${p.number}　${p.name}`, lines: [step] };
+}
+
+/** 引退の日 */
+function farewellMoment(c, quote) {
+  const t = c.player.totals;
+  return { kind: 'farewell', over: c.moves[0].year === c.year ? seasonLabel(c.year) : `${seasonLabel(c.moves[0].year)} − ${seasonLabel(c.year)}`, word: c.player.name, sub: isKeeper(c.player.pos) ? `通算${t.apps}試合　${t.saves}セーブ　無失点${t.cleans}` : `通算${t.apps}試合　${t.goals}得点　${t.assists}アシスト`, lines: [quote ? `「${quote}」` : null].filter(Boolean), name: true };
+}
+},
+
+'js/ui/screens/create.js': ($out) => {
+Object.assign($out, { createScreen });
+// 新しい選手の作成：外見と経歴（3Dエディット）→ ポジション → スタイル → クラブ → 背番号と契約
+const { h, replace, setText } = $use('js/ui/dom.js');
+const { badge, divTag, pitchBoard, tabs } = $use('js/ui/parts.js');
+const { stylePanel } = $use('js/ui/style-panel.js');
+const { rehearse } = $use('js/ui/screens/ceremony.js');
+const { part } = $use('js/ui/lazy.js');
+const { Rng } = $use('js/core/rng.js');
+const { FORMATIONS, POSITIONS } = $use('js/data/positions.js');
+const { stylesFor } = $use('js/data/styles.js');
+const { linesOf } = $use('js/data/style-maps.js');
+const { J_CLUBS, getClub } = $use('js/data/index.js');
+const { DIVISIONS } = $use('js/data/leagues.js');
+const { createCareer, entryDifficulty, rookieOverall } = $use('js/career/career.js');
+const { stylePreview } = $use('js/career/style-view.js');
+const { debutMoment } = $use('js/career/moments.js');
+const { storyById } = $use('js/player/backstory.js');
+const { numberStatus, positionBattle, suggestNumbers } = $use('js/clubpack/squad/helpers.js');
+const { sfx } = $use('js/audio/sound.js');
+
+const DIV_NOTE = Object.freeze([
+  '国内最高峰。はじめはベンチから。短い出番で結果を出して序列を上げる。',
+  '混戦のリーグ。先発争いをしながら、J1昇格か個人昇格をねらう。',
+  '出場機会が多い。主力として試合を決め、ここから這い上がる。',
+]);
+const HARD = ['', '出番が多い', '挑戦しやすい', '競争あり', '厳しい', '狭き門'];
+
+const SPOTS = [...FORMATIONS['4-2-3-1']].map((s, i) => ({ ...s, i })).filter((s) => s.i !== 2);
+const TITLES = Object.freeze(['選手エディット', 'ポジション', 'スタイル', 'クラブ', '入団']);
+const LAST = TITLES.length - 1;
+const SETTLE = 350; // 契約のページを出してから、入団の見せ場の用意を始めるまで（ms）。画面の切り替えと、背番号の選び直しを邪魔しない
+
+function createScreen(app) {
+  app.theme(null);
+  const rng = new Rng((Date.now() ^ (performance.now() * 1000)) >>> 0);
+  // look は、エディットで決めた内容（名前・背番号・利き足・外見・体格・経歴）
+  const d = { look: null, number: 27, pos: null, style: null, div: null, clubId: null };
+  let step = 0;
+  let creator = null;
+  let alive = true;
+  let deal = null; // 契約のページを開いているあいだの {career: サインしたら始まるキャリア, show: 見せ場の params, timer}
+  const body = h('div.scroll');
+  const head = h('header.bar');
+  const foot = h('footer.foot');
+  const steps = h('main.screen.create', head, body, foot);
+  const el = h('div.create-root');
+
+  const okay = () => [true, d.pos, d.style, d.clubId, true][step];
+
+  /** 3Dのエディット画面。Three.js はここで初めて読み込む */
+  async function edit() {
+    replace(el, h('main.screen.create.loading', h('p.lead', '3Dの準備をしています…')));
+    const [THREE, { mountCreator }] = await Promise.all([part('three'), part('creator')]);
+    if (!alive) return;
+    creator = mountCreator(el, {
+      THREE, initial: d.look,
+      onDone: (look) => { sfx.tap(); d.look = look; d.number = look.number; closeEdit(); role(look.keeper ? 'GK' : d.pos === 'GK' ? null : d.pos); step = 1; draw(); },
+      onBack: () => { sfx.tap(); app.go('title'); },
+    });
+  }
+
+  /** ポジションを決める。エディットで選んだ役割（フィールドかGKか）ともそろえる */
+  function role(pos) {
+    if (d.pos !== pos) d.style = null;
+    d.pos = pos;
+    d.look.keeper = pos === 'GK';
+  }
+
+  function closeEdit() { creator?.dispose(); creator = null; }
+
+  /** サインしたあとのキャリアを決め、契約書を読んでいるあいだに、入団の見せ場を裏で用意しておく。サインの前には、何も保存しない */
+  function draftDeal() {
+    dropDeal();
+    const career = createCareer({ ...d.look, number: d.number, pos: d.pos, style: d.style, clubId: d.clubId, seed: (rng.next() * 4294967296) >>> 0 });
+    const show = { acts: [debutMoment(career)], last: 'プロ生活を始める', next: () => app.go('hub', { welcome: true }), ahead: null };
+    const timer = setTimeout(() => { show.ahead = rehearse(app, career, show); el.append(show.ahead.el); }, SETTLE);
+    deal = { career, show, timer };
+  }
+
+  /** 用意した見せ場を片づける。ページを戻ったときと、背番号を選び直したとき */
+  function dropDeal() {
+    if (!deal) return;
+    clearTimeout(deal.timer);
+    deal.show.ahead?.leave();
+    deal.show.ahead?.el.remove();
+    deal = null;
+  }
+
+  const next = () => {
+    if (!okay()) return;
+    sfx.tap();
+    if (step < LAST) { step++; draw(); return; }
+    const { career, show, timer } = deal;
+    clearTimeout(timer);
+    deal = null; // ここから先は、見せ場の画面が片づける
+    app.career = career;
+    app.save({ take: true });
+    app.go('ceremony', show);
+  };
+  const back = () => {
+    sfx.tap();
+    step--;
+    if (step === 0) { app.theme(null); edit().catch(app.crash); } else draw();
+  };
+
+  const nextBtn = h('button.btn.big.primary', { onclick: next });
+  const refresh = () => { nextBtn.disabled = !okay(); setText(nextBtn, step === LAST ? '契約書にサインする' : '次へ'); };
+
+  function draw() {
+    dropDeal();
+    if (el.firstChild !== steps) replace(el, steps);
+    replace(head, h('button.back', { onclick: back, 'aria-label': '戻る' }), h('h1', TITLES[step]), h('span.steps', TITLES.map((_, i) => h('i', { class: i <= step ? 'on' : '' }))));
+    replace(body, [null, position, style, club, confirm][step]());
+    replace(foot, nextBtn);
+    body.scrollTop = 0;
+    refresh();
+    if (step === LAST) draftDeal();
+  }
+
+  function position() {
+    const p = d.pos ? POSITIONS[d.pos] : null;
+    return [
+      pitchBoard(SPOTS.map((s) => ({ x: s.pos === 'CB' ? 0 : s.x, y: s.y, label: s.pos.replace(/^[LR]/, ''), pos: s.pos, me: s.pos === d.pos })), (s) => { sfx.tap(); role(s.pos); draw(); }),
+      h('div.pos-note', p ? [h('b', p.name), h('span', p.desc)] : h('span', 'ピッチの上で、立ちたい場所をタップしてください。')),
+    ];
+  }
+
+  function style() {
+    const list = stylesFor(POSITIONS[d.pos].group);
+    d.style ??= list[0].id; // はじめから1つ選んでおき、中身を見比べてもらう
+    const panel = h('div.sp-box');
+    const cards = list.map((x) => h('button.style-card', { role: 'radio', 'data-id': x.id, onclick: () => { if (d.style === x.id) return; sfx.tap(); d.style = x.id; show(); } }, h('span', linesOf(x).map((t) => h('span.nb', t)))));
+    const show = () => {
+      for (const b of cards) { const on = b.dataset.id === d.style; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
+      replace(panel, stylePanel(list.find((x) => x.id === d.style), d.pos, stylePreview(d.pos, d.style, d.look)));
+    };
+    show();
+    return [h('div.style-tabs', { role: 'radiogroup', 'aria-label': 'スタイル', class: cards.length > 4 ? 'five' : '' }, cards), panel];
+  }
+
+  function club() {
+    if (d.div == null) d.div = 0;
+    const list = J_CLUBS.filter((c) => c.div === d.div);
+    return [
+      tabs(DIVISIONS.slice(0, 3).map((x) => [x.id, x.short]), d.div, (k) => { d.div = k; if (d.clubId && getClub(d.clubId).div !== k) d.clubId = null; draw(); }),
+      h('p.lead', DIV_NOTE[d.div]),
+      h('div.club-list', list.map((c) => {
+        const hard = entryDifficulty(c);
+        return h('button.club-row', { class: d.clubId === c.id ? 'on' : '', 'aria-pressed': d.clubId === c.id ? 'true' : 'false', onclick: () => { sfx.tap(); d.clubId = c.id; for (const b of el.querySelectorAll('.club-row')) { const on = b.dataset.id === c.id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } app.theme(c.id); refresh(); }, 'data-id': c.id },
+          badge(c.id, 38), h('span.club-main', h('b', c.name), h('small', c.town)), h('span.club-side', h('b', c.str), h('small', HARD[hard])));
+      })),
+    ];
+  }
+
+  function confirm() {
+    const c = getClub(d.clubId);
+    app.theme(c.id);
+    const { look } = d;
+    const st = stylesFor(POSITIONS[d.pos].group).find((x) => x.id === d.style);
+    const ovr = rookieOverall(c);
+    // 希望の番号が埋まっていたら、いちばん近い空き番号から選び直してもらう
+    const wish = numberStatus(c.id, look.number, { pos: d.pos });
+    const free = suggestNumbers(c.id, d.pos, { favorite: look.number, count: 5 });
+    if (!free.some((x) => x.num === d.number)) d.number = free[0].num;
+    const plate = h('strong.sign-num', d.number);
+    const picks = h('div.numbers', { role: 'radiogroup', 'aria-label': '背番号' });
+    const drawNumbers = () => replace(picks, free.map((x) => h('button.pick', {
+      role: 'radio', class: x.num === d.number ? 'on' : '', 'aria-checked': x.num === d.number ? 'true' : 'false', 'aria-label': `${x.num}番 ${x.label}`,
+      onclick: () => { sfx.tap(); if (d.number === x.num) return; d.number = x.num; plate.textContent = x.num; drawNumbers(); draftDeal(); },
+    }, x.num)));
+    drawNumbers();
+    return [
+      h('section.sign', h('div.sign-top', badge(c.id, 84), h('p', divTag(c.div), c.name), h('h2', look.name), h('p.sign-back', document.createTextNode(look.back)), plate)),
+      h('section.block', h('h2', '背番号'), wish.free ? null : h('p.muted.number-note', `${look.number}番は${wish.reason}。空いている番号から選ぼう。`), picks),
+      h('section.block', h('h2', '入団したときの序列'), h('p.battle', positionBattle(c.id, d.pos, { ovr }).summary)),
+      h('section.block', h('dl.lines',
+        h('div', h('dt', 'ポジション'), h('dd', POSITIONS[d.pos].name)), h('div', h('dt', 'スタイル'), h('dd', st.name)),
+        h('div', h('dt', '経歴'), h('dd', `${storyById(look.origin).name}　${look.age}歳`)),
+        h('div', h('dt', '体格'), h('dd', `${look.body.height}cm　${look.body.weight}kg　${look.foot === 'R' ? '右' : '左'}利き`)),
+        h('div', h('dt', '監督'), h('dd', c.manager)),
+        h('div', h('dt', 'ホーム'), h('dd', `${c.stadium}　${c.cap.toLocaleString('ja-JP')}人`)))),
+      h('p.lead', `契約は3年。${['ポジションはまだない。練習と数分の出番が、最初の勝負になる。', '先発は約束されていない。奪い取れば、上のカテゴリが見えてくる。', '無名の新人を、このクラブは戦力として迎える。まずは試合に出て名前を覚えてもらう。'][c.div]}`),
+    ];
+  }
+
+  return {
+    el,
+    enter() { edit().catch(app.crash); },
+    leave() { alive = false; dropDeal(); closeEdit(); },
+  };
+}
+},
+
+'js/ui/life/el.js': ($out) => {
+// 週間練習・取材・新聞などの部品を作る。クラス名の頭に lf- を付けるので、ほかの画面のCSSと名前が重ならない（css/life.css）。
+const { h, s } = $use('js/ui/dom.js');
+
+const names = (v) => String(v ?? '').split(' ').filter(Boolean).map((x) => `lf-${x}`).join(' ');
+const own = (make) => (spec, props, ...kids) => {
+  const tag = spec.replace(/\.([\w-]+)/g, '.lf-$1');
+  const plain = props !== null && typeof props === 'object' && !(props instanceof Node) && !Array.isArray(props);
+  return make(tag, plain && props.class ? { ...props, class: names(props.class) } : props, ...kids);
+};
+
+/** dom.js の h と同じ使い方。l('div.cond') は class="lf-cond" になる */
+const l = own(h);
+const ls = own(s);
+const lf = (name) => `lf-${name}`;
+Object.assign($out, { l, ls, lf });
 },
 
 'js/ui/life/parts.js': ($out) => {
@@ -23340,165 +23588,6 @@ function resultScreen(app, params) {
 }
 },
 
-'js/ui/wordmark.js': ($out) => {
-Object.assign($out, { runsOf, wordWidth, wordmark, fitWords });
-// 大きな見出しの文字組み。漢字と英字が混ざる言葉（横浜FM・FC東京・J2昇格）を、ひとつのロゴのように見えるように組む。
-//
-// 見出しの英字（Barlow Condensed）は細長く、大文字の高さが字の枠の7割しかない。漢字は枠いっぱいの9割4分ある。
-// 同じ大きさで並べると、漢字だけが巨大に見える。そこで英字と数字を LATIN 倍に大きくし、上下の中心を漢字にそろえて、
-// 斜めに倒した漢字の右上が次の英字に食いこまないだけの間を空ける。字の幅は実際に測って --n（全角1文字＝1）に入れるので、
-// CSS は「画面の幅の何割に収めるか」を決めるだけでよい（ceremony.css）。
-const { h } = $use('js/ui/dom.js');
-
-/** 英字と数字を、漢字の何倍にするか */
-const LATIN = 1.2;
-/** 漢字→英字、英字→漢字のすき間（漢字の大きさに対する割合）。2文字の漢字だけは、文字の間を少し広げて堂々と見せる */
-const GAP = Object.freeze({ toLatin: 0.12, toHan: 0.055, pair: 0.14 });
-const FONT = '"Barlow Condensed", "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif';
-
-const isLatin = (ch) => /[\u0021-\u024f]/.test(ch);
-
-/** 言葉を、漢字かなのまとまりと、英字数字のまとまりに分ける */
-function runsOf(text) {
-  const out = [];
-  for (const ch of text) {
-    const latin = isLatin(ch);
-    const last = out[out.length - 1];
-    if (last && (last.latin === latin || ch === ' ')) last.text += ch;
-    else out.push({ latin, text: ch });
-  }
-  return out;
-}
-
-const spread = (text) => /^[\p{Script=Han}々ヶ]{2}$/u.test(text);
-
-let ruler = null;
-/** 組んだときの幅（漢字1文字＝1）。画面の文字を測れないときは、おおよその字幅で数える */
-function wordWidth(text) {
-  const runs = runsOf(text);
-  const pair = spread(text) ? GAP.pair : 0;
-  ruler ??= globalThis.document?.createElement('canvas').getContext('2d') ?? null;
-  const one = (r) => {
-    if (!ruler) return [...r.text].length * (r.latin ? 0.48 : 1);
-    ruler.font = `italic 800 100px ${FONT}`;
-    return ruler.measureText(r.text).width / 100;
-  };
-  return runs.reduce((sum, r, i) => sum + one(r) * (r.latin ? LATIN : 1) + (i ? (r.latin ? GAP.toLatin : GAP.toHan) : 0), 0) + pair;
-}
-
-/** 組んだ文字の要素。読み上げと検索では、もとの言葉のまま扱われる */
-function wordmark(text) {
-  const runs = runsOf(text);
-  if (spread(text)) return h('span.wm', [...text].map((ch, i) => h('span.wm-ja', { class: i ? 'apart' : '' }, document.createTextNode(ch))));
-  return h('span.wm', runs.map((r, i) => h(r.latin ? 'span.wm-en' : 'span.wm-ja', { class: i ? 'next' : '' }, document.createTextNode(r.text))));
-}
-
-/** 見出し el の --n に、いちばん長い行の幅を入れる。書体の読みこみが終わったら、もう一度測り直す */
-function fitWords(el, words) {
-  const set = () => el.style.setProperty('--n', Math.max(1, ...words.map(wordWidth)).toFixed(3));
-  set();
-  document.fonts?.load(`italic 800 40px ${FONT}`, words.join('')).then(set, () => {});
-  return el;
-}
-Object.assign($out, { LATIN });
-},
-
-'js/ui/screens/ceremony.js': ($out) => {
-Object.assign($out, { ceremonyScreen });
-// 節目の見せ場。3Dの舞台に言葉を重ね、終わったら次の画面へ送る。3Dが使えない端末では、言葉だけを見せる。
-const { h, replace } = $use('js/ui/dom.js');
-const { badge } = $use('js/ui/parts.js');
-const { teamCast } = $use('js/ui/life/cast.js');
-const { fitWords, wordmark } = $use('js/ui/wordmark.js');
-const { part } = $use('js/ui/lazy.js');
-const { getClub } = $use('js/data/index.js');
-const S = $use('js/career/season.js');
-const { sfx, buzz, startCrowd, crowdHeat, stopCrowd } = $use('js/audio/sound.js');
-
-/** 場面ごとの音と振動。crowd=場内のざわめき（0なら鳴らさない） */
-const MOOD = Object.freeze({
-  trophy: { crowd: 1, heat: 1, sound: () => { sfx.fanfare(); sfx.cheer(1); }, buzz: [60, 60, 60, 60, 160] },
-  promote: { crowd: 0.8, heat: 0.9, sound: () => { sfx.fanfare(); sfx.cheer(0.9); }, buzz: [50, 50, 50, 50, 120] },
-  stay: { crowd: 0.6, heat: 0.4, sound: () => { sfx.whistle(3); sfx.cheer(0.5); }, buzz: [40, 60, 80] },
-  fall: { crowd: 0.2, heat: 0, sound: () => { sfx.whistle(3); }, buzz: [120] },
-  award: { crowd: 0.5, heat: 0.2, sound: () => { sfx.up(); sfx.cheer(0.4); }, buzz: [40, 60, 90] },
-  join: { crowd: 0.55, heat: 0.25, sound: () => { sfx.up(); sfx.cheer(0.6); }, buzz: [30, 50, 60] },
-  farewell: { crowd: 1, heat: 0.5, sound: () => { sfx.cheer(0.7); }, buzz: [60, 80, 60, 80, 200] },
-});
-
-/** @param params {acts: career/moments.js が返す場面の並び, next:()=>void 見終えたあとに行うこと, last: 最後のボタンの文字} */
-function ceremonyScreen(app, params) {
-  const c = app.career;
-  const { acts, next, last = '次へ' } = params;
-  if (!c || !acts?.length || typeof next !== 'function') return { el: h('main.screen'), enter() { queueMicrotask(() => app.go(c ? 'hub' : 'title')); } };
-  app.theme(c.clubId);
-  const club = getClub(c.clubId);
-  const el = h('main.screen.ceremony');
-  let i = -1;
-  let stage = null;
-  let raf = 0;
-  let alive = true;
-  let turn = 0;
-
-  const close = () => { cancelAnimationFrame(raf); raf = 0; stage?.dispose(); stage = null; };
-
-  const loop = () => {
-    let last = 0; // 前のコマの時刻。はじめのコマを performance.now() と比べると、端末が重いときはコマの時刻のほうが前になり、時間が逆に進んで選手の姿勢が壊れる
-    const step = (now) => {
-      raf = requestAnimationFrame(step);
-      const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
-      last = now;
-      if (document.visibilityState === 'hidden') return;
-      stage.render(dt);
-    };
-    raf = requestAnimationFrame(step);
-  };
-
-  async function show() {
-    i++;
-    const mine = ++turn;
-    const act = acts[i];
-    const mood = MOOD[act.kind];
-    const words = act.word.split('\n');
-    close();
-    const art = h('div.cer-art', { 'aria-hidden': 'true' });
-    const btn = h('button.btn.big.primary', { id: 'cer-next', onclick: () => { sfx.tap(); if (i + 1 < acts.length) show(); else finish(); } }, i + 1 < acts.length ? '次へ' : last);
-    const top = h('div.cer-top', h('p.cer-over', badge(c.clubId, 34), h('span', act.over)),
-      fitWords(h('h1', { class: act.name ? 'name' : '' }, words.map(wordmark)), words),
-      act.full ? h('p.cer-full', h('span', document.createTextNode(act.full))) : null, h('p.cer-sub', act.sub));
-    const low = h('div.cer-low',
-      act.lines.length ? h('div.cer-lines', act.lines.flatMap((x) => x.split(/(?<=。)(?!$|」)/)).map((x, n) => h('p', { style: { '--i': n } }, x))) : null,
-      h('div.cta.solo', btn));
-    replace(el, art, top, low);
-    el.dataset.kind = act.kind;
-    el.classList.remove('ready');
-    mood.sound();
-    buzz(mood.buzz, app.settings.vibrate);
-    if (mood.crowd > 0) { startCrowd(mood.crowd, mood.heat > 0.3); crowdHeat(mood.heat); } else stopCrowd();
-    try {
-      const { CeremonyStage } = await part('ceremony');
-      await document.fonts?.ready;
-      if (!alive || mine !== turn) return;
-      stage = new CeremonyStage({ host: art, kind: act.kind, trophy: act.trophy, club, div: S.myDiv(c), cast: teamCast(c), quality: app.settings.quality, above: top, below: low });
-      stage.render(0.001);
-      el.classList.add('ready');
-      loop();
-    } catch (err) {
-      console.warn('[ceremony] 3D is not available:', err);
-      if (alive && mine === turn) el.classList.add('plain');
-    }
-  }
-
-  function finish() { if (!alive) return; alive = false; close(); next(); }
-
-  return {
-    el,
-    enter() { show(); },
-    leave() { alive = false; close(); stopCrowd(); },
-  };
-}
-},
-
 'js/career/legacy.js': ($out) => {
 Object.assign($out, { legacyScore, bestSeason, clubSpells, legendOf, farewellScenes });
 // キャリアの締めくくり。引退会見の問いと答え、選手としての格、歴代の選手に残す記録を作る。
@@ -24063,7 +24152,7 @@ function $use(path) {
 }
 /** 3Dの部品を借りる。はじめてのときに、3Dの分をまとめて読む */
 async function $far(path) {
-  const stage = await import('./stage-91053b143f.js');
+  const stage = await import('./stage-cc63e7145b.js');
   if (!$made.has(path) && !$parts[path]) {
     for (const [name, it] of Object.entries(stage.outside)) $made.set(name, it);
     Object.assign($parts, stage.parts($use));
