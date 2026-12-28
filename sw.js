@@ -9,24 +9,24 @@
 //   ・同じ「ユーザー名.github.io」に置いた、ほかのページの入れ物には触らない（入れ物の名前に、置いてあるフォルダを入れて見分ける）
 'use strict';
 
-const APP = '2.6.3-cbf72a1f'; // 版の名前。ページの側も同じ名前を知っている（index.html の data-app）
+const APP = '2.7-3f93b18b'; // 版の名前。ページの側も同じ名前を知っている（index.html の data-app）
 const HOME = new URL('./', self.location).href;
 const MINE = `road-to-legend ${new URL(HOME).pathname} `; // この場所に置いた、このゲームの入れ物の名前の先頭
-const CACHE = `${MINE}2.6.3-cbf72a1f16d6`; // 出荷版の全ファイルの中身から決めた名前。1つでも変われば、別の入れ物になる
+const CACHE = `${MINE}2.7-3f93b18b055e`; // 出荷版の全ファイルの中身から決めた名前。1つでも変われば、別の入れ物になる
 const FILES = new Map(Object.entries({
- "./": "985ca125acc5afed666c6ab1bc0d23f53943e5abe57d536c8c459f49f302e608",
- "./manifest.webmanifest?v=2.6.3": "874e139db345486c2dec493b232c9059301e9c7e49d46e865dfc1ce84391e323",
- "./apple-touch-icon.png?v=2.6.3": "c0817a8ebaee7ddf89762747f0340afde1acccc59d617b56d13ac783426d0003",
- "./favicon.png?v=2.6.3": "7fdcedcdf5f478913c3cf49e5428d3c4333cb960be8bece14bea65e9f1d8cd17",
- "./title-9558924089.jpg": "9558924089da005e77890442c523aa37e9bbf3025c118ede6e55086d0e3580cd",
- "./style-dcd8666918.css": "dcd8666918482af4eb8ea15762ff7b75cc2c3e3746e10def8dd26745e01d9055",
+ "./": "17c05517ed2a6460b1cd5f2401be955c658dbd640331b619c8afc9187eb57652",
+ "./manifest.webmanifest?v=2.7": "0b0f09647be6838d844456d2f491c6ed28a1553c565110c6fb6e03c2146b169d",
+ "./apple-touch-icon.png?v=2.7": "9d30c448f15560692c57578a06eb9d8b7b50cf4607e7ecdd51f65f66f3765788",
+ "./favicon.png?v=2.7": "9416ee983e284da8caab3cd42aa19c76b5fa57ede34144e929da399517abb849",
+ "./title-251599de2e.jpg": "251599de2e7fc21565311d01b8592b7f1b141e293a500535a35aad0771e60dc6",
+ "./style-e1392109fd.css": "e1392109fd923b92d5c54df6a52e629a81beaa4ba91b5608c9e67fcf923dc5fc",
  "./zen-900-latin.woff2": "9b7779306c604c1c056261847ce5f7dda666f8ac6f7de0ff8105cf88bcce450f",
  "./zen-900-k01.woff2": "fc1111a03f96db4894684e2566a46350f33cf6c777a66e489bc9665b9b196296",
  "./barlow-800i-latin.woff2": "59b48100622b2dea5b10bbf9e98d02eecf20ea8ae000821877f2d470ec16ee55",
- "./game-6527d00c7e.js": "6527d00c7e8bfdab9d89cb90e48cb382658af78c719ff2f98e09231000a2bc1a",
+ "./game-01e13990e5.js": "01e13990e5e9f3910f3707b34eee0766d44ab113f879d6d36205d35f8323727a",
  "./boot.js": "a6fb398ac28626455c97fca61f26722015bc4da5beff62eac3ccd739cd60adf2",
- "./icon-192.png?v=2.6.3": "068b6b1852ba3fdab88cc7a8d5d3f624bfdae407eb1f81f8ec8512dde877679c",
- "./icon-512.png?v=2.6.3": "637e1e1525eddcf1cd3a83f9ae9da12f9598fe0b7e0f2824dd12fb5694596c47",
+ "./icon-192.png?v=2.7": "e4e66a738f4f7dd5c8abab55e211b7d743bea50757f2cc9f44b14a12ca0f476c",
+ "./icon-512.png?v=2.7": "59337eaee7a0a1e22c95529d691a4a53b9d29e96dd168f92e6471cedc401e4be",
  "./three.module.min.js": "979c1ae4b0579c9901eacf797602c0b46df129d87102c6443d14be4a1f790b70",
  "./three.core.min.js": "295a28f4a9786dd24a2a357a4ce90921eb041127e53a508335b9a0556c1e0875",
  "./stage-ab0c3e6fb4.js": "ab0c3e6fb4a89af4073ef7b4ed1ac8967d74c40ffd200b607472cc5f1b8a1bfb",

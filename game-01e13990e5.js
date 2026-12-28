@@ -7246,7 +7246,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.6.3',
+  version: '2.7',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -13235,7 +13235,7 @@ function titleScreen(app) {
 
   const wide = GAME.logo.map((line) => widthOf(line).toFixed(2));
   const el = h('main.screen.title',
-    h('div.title-art', h('img', { src: './title-9558924089.jpg', alt: '', width: 1080, height: 1920, decoding: 'async', draggable: 'false' })),
+    h('div.title-art', h('img', { src: './title-251599de2e.jpg', alt: '', width: 1080, height: 1920, decoding: 'async', draggable: 'false' })),
     h('header.logo', { style: { '--rows': wide.reduce((sum, n) => sum + 1 / n, 0).toFixed(4) } }, h('span.logo-sub', document.createTextNode(GAME.sub)),
       h('h1', { 'aria-label': GAME.title }, GAME.logo.map((line, i) => h('span', { style: { '--n': wide[i] } }, document.createTextNode(line)))), h('div.logo-line')),
     h('div.title-foot', fresher, menu,
