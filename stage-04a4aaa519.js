@@ -5845,6 +5845,9 @@ function blades(rng, rich) {
   return t;
 }
 
+/** カテゴリごとの芝の荒れ方 */
+const wornOf = (div) => [0.12, 0.3, 0.6, 0.05][div] ?? 0.3;
+
 /**
  * @param o {worn: 荒れ方 0〜1, wet: 雨か, seed, anisotropy, cross: 縦にも刈り目を入れるか（J1の格子模様）, rich: 細かい葉の絵を使うか}
  */
@@ -5907,6 +5910,160 @@ function makePitch(look, { worn = 0, wet = false, seed = 1, anisotropy = 8, cros
   mesh.updateMatrix();
   return { mesh, dispose() { map.dispose(); mask.dispose(); detail.dispose(); mat.dispose(); mesh.geometry.dispose(); } };
 }
+Object.assign($out, { wornOf });
+},
+
+'js/view3d/press-shots.js': ($out) => {
+Object.assign($out, { castPress, takePress });
+// 新聞の一面に使う「試合の写真」の撮り方。場面ごとの立ち位置・姿勢・カメラの表と、1枚写すまでの手順だけを持つ。
+// 舞台（スタジアム・芝・選手・レンズ）は、試合が終わった直後なら試合の画面（view.js）のものを、試合を操作しなかった日は press-stage.js が組んだものを使う。
+//
+// 座標は写真の中のもの：x=右、y=奥、z=高さ。主役の足もとが (0, 0)、カメラは手前（−y）にいる。向き（face）は度で、0=カメラのほう、＋で写真の右を向く。
+// 主役は写真の左寄りに置き、右は縦の見出しのために空ける。
+const { REST, Motion } = $use('js/player/motion.js');
+const { heroAt } = $use('js/view3d/lens.js');
+const { headingOf } = $use('js/view3d/space.js');
+
+const DEG = Math.PI / 180;
+const joy = (speed = 0, stride = 0) => ({ joy: true, speed, stride });
+const sad = (speed = 0, stride = 0) => ({ sad: true, speed, stride });
+const run = (speed, stride, more) => ({ speed, stride, ...more });
+const kick = (type, pow, left) => ({ speed: 3, kicked: left, kick: { type, pow } });
+const act = (kind, t = 0, side = 1, more) => ({ act: { kind, t, side }, ...more });
+
+/**
+ * 場面の表。
+ *   spot  立つ所 [x, y] と、カメラが向くほう（度。0=敵のゴール裏、90=右のスタンド、180=自陣のゴール裏、-90=左のスタンド）
+ *   cam   d=主役までの距離 z=カメラの高さ fov=画角（縦） top=髪のてっぺんが写る高さ（写真の上から、高さに対する割合） left=主役が写る横の場所
+ *   me / mates / foes  {x, y, z, face, seed: 喜び方や落ちこみ方の型, ...motion.js の状態}　ball [x, y, z]、または 'hands'（手の中）
+ */
+const SHOTS = Object.freeze({
+  // ---- 得点と勝利
+  roar: { spot: [16, 22, 68], cam: { d: 6.4, z: 0.8, fov: 17, top: 0.21, left: 0.37 }, me: { face: 14, seed: 2, ...joy(5.4, 0.9) }, mates: [{ x: 1.05, y: 2.7, face: -8, seed: 1, ...joy(5, 2.4) }, { x: -1.15, y: 3.6, face: 20, seed: 2, ...joy(5.6, 4) }], foes: [{ x: 2.1, y: 8.5, face: 60, seed: 1, ...sad() }] },
+  wings: { spot: [-16, 24, -70], cam: { d: 7.2, z: 0.7, fov: 17.5, top: 0.2, left: 0.38 }, me: { face: 8, seed: 0, ...joy(6, 2.2) }, mates: [{ x: 1.35, y: 3.2, face: -12, seed: 2, ...joy(5.4, 0.6) }], foes: [{ x: -1.3, y: 8, face: -50, seed: 2, ...sad() }] },
+  finger: { spot: [17, 18, 80], cam: { d: 6, z: 0.95, fov: 16.5, top: 0.23, left: 0.36 }, me: { face: 18, seed: 1, ...joy(4.2, 0.4) }, mates: [{ x: 1.05, y: 2.4, face: -14, seed: 2, ...joy(5, 3) }], foes: [] },
+  ballhold: { spot: [0, 14, 22], cam: { d: 5.6, z: 1, fov: 19, top: 0.29, left: 0.36 }, me: { face: 10, seed: 0, ...act('lift', 0) }, mates: [{ x: 1.15, y: 2.6, face: -16, seed: 2, ...act('clap') }, { x: -1.15, y: 3.2, face: 18, seed: 2, ...joy() }], foes: [], ball: 'hands' },
+  // ---- 攻める
+  strike: { spot: [6, 24, 74], cam: { d: 7.4, z: 0.42, fov: 17.2, top: 0.17, left: 0.33 }, me: { face: 26, ...kick('shot', 1, 0.17) }, foes: [{ x: 1.25, y: 2.4, face: -60, ...act('block', 1, 1) }], ball: [0.5, -2.7, 0.42] },
+  dribble: { spot: [15, 10, 62], cam: { d: 7, z: 0.5, fov: 17, top: 0.17, left: 0.37 }, me: { face: 20, ...run(6.6, 2.1, { ball: true, lean: 2 }) }, foes: [{ x: 1.0, y: 1.7, face: 12, ...run(6.6, 4.6) }], ball: [0.45, -0.95, 0] },
+  pass: { spot: [-8, 4, -58], cam: { d: 7, z: 0.55, fov: 17, top: 0.17, left: 0.34 }, me: { face: 24, ...kick('curve', 0.85, 0.2) }, foes: [{ x: 1.15, y: 2.6, face: -20, ...run(4.6, 1.2) }], ball: [0.5, -2.2, 0.12] },
+  // ---- 守る
+  tackle: { spot: [-12, -18, -66], cam: { d: 7, z: 0.46, fov: 15.8, top: 0.44, left: 0.33 }, me: { face: 52, slide: 0.2 }, foes: [{ x: 0.5, y: 1.1, face: 34, ...run(6, 0.9, { stun: 0.1 }) }], ball: [0.5, -0.8, 0.05] },
+  header: { spot: [6, -26, 160], cam: { d: 6.4, z: 0.7, fov: 19, top: 0.24, left: 0.36 }, me: { face: 26, z: 0.3, ...act('head', 0.06) }, foes: [{ x: 0.7, y: 0.75, z: 0.05, face: 20, ...act('leap', 0.8) }], ball: [0.3, -0.45, 2.12] },
+  // ---- GK
+  dive: { spot: [0.4, -49.6, 180], cam: { d: 7.2, z: 0.5, fov: 20, top: 0.33, left: 0.47 }, me: { face: 0, dive: { k: 0.94, side: 1, z: 1.3, big: true } }, foes: [], ball: 'hands' },
+  claim: { spot: [1.2, -48.8, 172], cam: { d: 6.6, z: 0.6, fov: 21, top: 0.3, left: 0.37 }, me: { face: 8, ...act('claim', 0.5) }, foes: [{ x: 0.85, y: 0.9, face: -14, ...act('leap', 0.7) }], mates: [{ x: -1, y: 1.5, face: 16, ...run(3, 1) }], ball: 'hands' },
+  clutch: { spot: [-0.6, -49, 172], cam: { d: 5.6, z: 0.9, fov: 17.5, top: 0.19, left: 0.36 }, me: { face: 14, ...act('hold') }, mates: [{ x: 1.05, y: 2.4, face: -10, seed: 2, ...joy() }], foes: [], ball: 'hands' },
+  // ---- 敗戦、不調
+  hands: { spot: [14, 6, 78], cam: { d: 5.8, z: 1, fov: 15.8, top: 0.19, left: 0.36 }, me: { face: 20, seed: 1, ...sad() }, foes: [{ x: 1.15, y: 6, face: 6, seed: 2, ...joy() }, { x: -1.5, y: 7.4, face: 14, seed: 0, ...joy() }], mates: [] },
+  knees: { spot: [-13, -4, -76], cam: { d: 6, z: 0.8, fov: 15.4, top: 0.22, left: 0.36 }, me: { face: 30, seed: 0, ...sad() }, foes: [{ x: 1.2, y: 5.6, face: -10, seed: 0, ...joy() }], mates: [] },
+  alone: { spot: [8, -10, 40], cam: { d: 6.4, z: 1.15, fov: 16.4, top: 0.18, left: 0.36 }, me: { face: 200, seed: 1, ...sad(1.2, 0.7) }, foes: [], mates: [] },
+});
+for (const s of Object.values(SHOTS)) Object.freeze(s);
+
+/** 大きく写す絵の形（幅, 高さ）。紙面の写真の枠より少し縦に長く、小さい画面では上下が切れる */
+const PHOTO = Object.freeze({ w: 1000, h: 1120 });
+
+const front = (face) => -Math.PI / 2 + face * DEG;
+
+/**
+ * 写真に写る人を選ぶ。攻める場面には攻めの選手と相手の守り、守る場面にはその逆が写るように、並びの前後を使い分ける
+ * @param name SHOTS の名前  @param o {me: 自分（出場しなかった日は null）, mine, foes: 両チームの選手（pos を持ち、守る側から順に並ぶ。試合の途中なら、出場枠の番号 i も持つ）}
+ * @returns {me, mates, foes} それぞれ、渡した選手そのもの。人が足りなければ、少ないまま返す
+ */
+function castPress(name, { me, mine, foes }) {
+  const { spot, mates = [], foes: rivals = [] } = SHOTS[name];
+  // 試合の画面では、体は出場枠ごとに1つしかない。自分と入れ替わりで出た選手は同じ枠なので、自分と一緒には写せない
+  const mySlot = me?.i;
+  const field = (list) => list.filter((p) => p !== me && p.pos !== 'GK' && (mySlot === undefined || p.i !== mySlot));
+  const ahead = spot[1] > 0;
+  const ours = ahead ? field(mine).reverse() : field(mine);
+  const hero = me ?? field(mine).at(-1);
+  return { me: hero, mates: ours.filter((p) => p !== hero).slice(0, mates.length), foes: (ahead ? field(foes) : field(foes).reverse()).slice(0, rivals.length) };
+}
+
+/**
+ * 1枚写して、絵（canvas）を返す。端末が3Dを止めていて写らなかったら null。人もカメラも光も動かしたまま戻さないので、舞台をたたむ直前に呼ぶ。
+ * @param set {gl, scene, rig, lens（なければ null）, stadium, sun, feet, ball, me: Footballer, mates, foes: Footballer の並び, all: 場面にいる全員}
+ * @param name SHOTS の名前  @param o {down: 沈んだ場面か（光を抑え、観客も静かにする）}
+ */
+function takePress(set, name, { down = false } = {}) {
+  const shot = SHOTS[name];
+  const { gl, rig, lens } = set;
+  const [sx, sy, look] = shot.spot;
+  const turn = look * DEG; // カメラの向き（0=奥、＋で右回り）
+  const [c, s] = [Math.cos(turn), Math.sin(turn)];
+  const place = (x, y) => ({ x: sx + x * c + y * s, y: sy - x * s + y * c });
+
+  for (const b of set.all) b.group.visible = false;
+  set.feet.begin();
+  const pose = (body, o) => {
+    if (!body) return null;
+    const { x = 0, y = 0, z = 0, face = 0, seed, ...state } = o;
+    const at = place(x, y);
+    const was = body.motion;
+    body.motion = new Motion({ foot: was.foot, seed: seed ?? was.seed });
+    body.group.visible = true;
+    body.fade(1);
+    body.setShadow(true);
+    body.group.position.set(at.x, z, -at.y);
+    body.group.rotation.y = headingOf(front(face) - turn);
+    const full = { ...REST, ...state };
+    for (let i = 0; i < 46; i++) body.pose(full, 0.02);
+    body.group.updateMatrixWorld(true);
+    set.feet.put(at.x, at.y, z, body);
+    return body;
+  };
+  const me = pose(set.me, shot.me);
+  (shot.mates ?? []).forEach((o, i) => pose(set.mates[i], o));
+  (shot.foes ?? []).forEach((o, i) => pose(set.foes[i], o));
+  set.feet.end();
+
+  // カメラ：主役の髪のてっぺんが決めた高さに、体が決めた横の場所に写るように、向きを逆算する
+  const { d, z, fov, top, left } = shot.cam;
+  const half = Math.tan((fov * DEG) / 2);
+  const crown = me.crown();
+  const pitch = Math.atan2(z - crown, d) + Math.atan((1 - 2 * top) * half); // 見下ろすほど＋
+  const aside = Math.atan((1 - 2 * left) * half * (PHOTO.w / PHOTO.h));
+  const eye = place(0, -d);
+  rig.resize(PHOTO.w, PHOTO.h);
+  rig.shake = 0;
+  gl.setPixelRatio(1);
+  gl.setSize(PHOTO.w, PHOTO.h, false);
+  rig.pose({ x: eye.x, y: z, z: -eye.y, yaw: turn + aside, pitch, fov, shift: 0 });
+
+  const { ball } = set;
+  if (shot.ball) {
+    const m = ball.mesh;
+    if (shot.ball === 'hands') me.grab(m.position, 'hands');
+    else { const [bx, by, bz] = shot.ball; const at = place(bx, by); m.position.set(at.x, bz + 0.11, -at.y); ball.shadow.position.set(at.x, 0.018, -at.y); }
+    m.scale.setScalar(1);
+    m.rotation.set(0.5, 0.9, 0.2);
+    ball.shadow.visible = shot.ball !== 'hands';
+  }
+  ball.mesh.visible = Boolean(shot.ball);
+  ball.trail.visible = false; ball.ghost.visible = false; ball.streak.visible = false;
+  if (!shot.ball) ball.shadow.visible = false;
+
+  // 主な光は、カメラの左後ろの上から当てて、顔と胸をはっきり見せる（写真を撮る人が、光を背にして立つのと同じ）
+  const key = place(-26, -40);
+  const { sun } = set;
+  sun.look = { ...sun.look, sunAt: [key.x - sx, 40, -(key.y - sy)] };
+  sun.reach(5);
+  const mid = place(0.4, 1.4);
+  sun.follow(mid.x, -mid.y);
+  gl.toneMappingExposure = set.stadium.look.exposure * (down ? 1.02 : 1.16);
+  set.stadium.update(0, down ? 0.1 : 1, down ? 0 : 0.5, rig.cam);
+  const { lamps } = set.stadium.look;
+  const hero = heroAt(rig.project(sx, sy, 1.2), PHOTO.w, PHOTO.h);
+  if (lens) lens.render(set.scene, rig.cam, { from: d + 0.9, to: d + 13, blur: 1, radius: 15, glow: 0.2 + 0.3 * lamps, edge: down ? 0.6 : 0.42, punch: down ? 0.36 : 0.5, center: hero, hero });
+  else gl.render(set.scene, rig.cam);
+  const out = document.createElement('canvas');
+  out.width = PHOTO.w; out.height = PHOTO.h;
+  out.getContext('2d').drawImage(gl.domElement, 0, 0, PHOTO.w, PHOTO.h);
+  return gl.getContext().isContextLost() ? null : out;
+}
+Object.assign($out, { SHOTS, PHOTO });
 },
 
 'js/view3d/render-kit.js': ($out) => {
@@ -7343,6 +7500,9 @@ class TurfBits {
     this.#sent(1.4);
   }
 
+  /** 舞っているものを、すべて消す */
+  hide() { this.mesh.visible = this.shards.visible = false; }
+
   /** 強く当たった瞬間の光。試合の座標 (x, y)、高さ z、強さ 0〜1 */
   flash(x, y, z, power) {
     this.#one(x, z + 0.11, -y, 0, 0, 0, FLASH, 0.5 + 0.55 * power, 0.15);
@@ -7442,7 +7602,8 @@ const { Guides } = $use('js/view3d/guides3d.js');
 const { Lens, heroAt } = $use('js/view3d/lens.js');
 const { kitTextures } = $use('js/view3d/kits.js');
 const { keeperKits } = $use('js/clubpack/kit/keeper.js');
-const { makePitch } = $use('js/view3d/pitch.js');
+const { makePitch, wornOf } = $use('js/view3d/pitch.js');
+const { castPress, takePress } = $use('js/view3d/press-shots.js');
 const { Pace, QUALITY, closeRenderer, cutTies, keepColors, letGo, lightScene, openRenderer, watchLoss } = $use('js/view3d/render-kit.js');
 const { SeeThrough, hiddenBehind } = $use('js/view3d/see-through.js');
 const { easeAngle, easeK, headingOf } = $use('js/view3d/space.js');
@@ -7474,7 +7635,7 @@ class MatchView {
     this.scene.fog = new Fog(new Color(look.fog), look.near, look.far);
     this.scene.add(this.stadium.group);
     const s = o.stadium;
-    this.pitch = makePitch(look, { worn: { 0: 0.12, 1: 0.3, 2: 0.6, 3: 0.05 }[s.div] ?? 0.3, wet: this.stadium.rain, seed: hash32(`turf${s.seed}`), anisotropy: Math.min(8, this.gl.capabilities.getMaxAnisotropy()), cross: s.div === 0 || s.div === 3, rich: this.q.rich });
+    this.pitch = makePitch(look, { worn: wornOf(s.div), wet: this.stadium.rain, seed: hash32(`turf${s.seed}`), anisotropy: Math.min(8, this.gl.capabilities.getMaxAnisotropy()), cross: s.div === 0 || s.div === 3, rich: this.q.rich });
     this.scene.add(this.pitch.mesh);
     this.goals = [new Goal3D(-1), new Goal3D(1)];
     for (const g of this.goals) this.scene.add(g.group);
@@ -7502,6 +7663,7 @@ class MatchView {
     this.rush = 0; // 景色の流れの強さ
     this.hero = [0.5, 0.45]; // 主役の画面上の場所
     this.at = null; // ボールの見た目の位置
+    this.done = false; // 新聞の写真を撮り終えて、もう描かないか
     this.out = { x: 0, side: 1, owner: null }; // ドリブル中のボールを横へずらして見せる量
     this.hold = new Vector3();
     this.frustum = new Frustum(); this.m4 = new Matrix4(); this.ball0 = new Sphere(new Vector3(), 1.6);
@@ -7542,7 +7704,7 @@ class MatchView {
    * @param opt {guide:補助表示を出すか, tour:試合前の場内を見せるか, still:止まっているか, bare:輪や矢印を出さないか}
    */
   draw(s, dt, ui, opt) {
-    if (this.lost) return;
+    if (this.lost || this.done) return;
     this.#pace(dt);
     this.time += dt;
     this.excite = Math.max(0, this.excite - dt * 0.3);
@@ -7784,7 +7946,6 @@ class MatchView {
       case 'pro': { const from = behind(rig.pro.back + 22); return { ...base, from, to: from + 15, blur: 0.92, radius: 6 }; }
       case 'kick': { const from = behind(14); return { ...base, from, to: from + 13, blur: 1, radius: 7, edge: 0.32 }; }
       case 'goal': return { ...base, from: 7, to: 30, blur: 1, radius: 11, edge: 0.4 };
-      case 'photo': return { ...base, from: 5.4, to: 24, blur: 1, radius: 10, edge: 0.34, rush: 0 };
       case 'replay': return { ...base, from: 30, to: 70, blur: 0.8, radius: 6, edge: 0.36, rush: 0 };
       case 'keep': { const from = rig.keep.back + (rig.keep.h > 5 ? 60 : 38); return { ...base, from, to: from + 24, blur: 0.8, radius: 5 }; }
       case 'spot': return { ...base, from: 24, to: 40, blur: 0.9, radius: 6, edge: 0.3 };
@@ -7960,47 +8121,23 @@ class MatchView {
     this.#stage(states, b, step, dt, me ?? b);
   }
 
-  /** 新聞の一面に使う写真。選手を正面寄りから大きく写す */
-  snapshot(p) {
+  /**
+   * 翌日の新聞の一面に使う写真を撮る。選手もカメラも動かしたまま戻さず、このあとは何も描かない。試合が終わって、この画面を閉じる直前に呼ぶ
+   * @param e エンジン  @param o career/events.js の pressShot の返り値
+   * @returns {HTMLCanvasElement|null} 端末が3Dを止めているときは null
+   */
+  press(e, { shot, down, off }) {
     if (this.lost) return null;
-    const a = this.actors.get(p.i);
-    if (!a) return null;
-    const { rig } = this;
-    const keep = { ...rig.cur };
-    const kind = rig.kind;
-    const [w, h] = [640, 720]; // 紙面の写真と同じ、少し縦長の形
-    try {
-      const x = a.body.group.position.x;
-      const z = a.body.group.position.z;
-      const back = headingOf(p.face) + 0.5; // 正面から少し横へずらす
-      const d = 4.3;
-      const cx = x + Math.sin(back) * d;
-      const cz = z + Math.cos(back) * d;
-      this.guides.begin(0);
-      this.gl.setPixelRatio(1);
-      this.gl.setSize(w, h, false);
-      rig.cam.aspect = w / h;
-      const shakeWas = rig.shake;
-      rig.shake = 0;
-      rig.pose({ x: cx, y: 1.15, z: cz, yaw: Math.atan2(x - cx, -(z - cz)) + 0.045, pitch: 0.02, fov: 31, shift: 0 });
-      const seen = [];
-      for (const q of this.actors.values()) { seen.push([q, q.body.group.visible]); q.body.group.visible = true; }
-      this.stadium.update(0, 1, 0.4, rig.cam);
-      rig.kind = 'photo';
-      this.#expose();
-      const shot = document.createElement('canvas');
-      shot.width = w; shot.height = h;
-      shot.getContext('2d').drawImage(this.canvas, 0, 0, w, h);
-      for (const [q, v] of seen) q.body.group.visible = v;
-      rig.shake = shakeWas;
-      return shot;
-    } finally {
-      this.#size();
-      rig.cam.aspect = this.w / this.h;
-      rig.kind = kind;
-      rig.pose(keep);
-      this.#expose(); // 同じコマのうちに元の画面へ戻すので、ちらつかない
-    }
+    this.done = true;
+    const on = (team) => e.players.filter((p) => p.team === team && !p.off);
+    const cast = castPress(shot, { me: off ? null : e.userPlayer, mine: on(0), foes: on(1) });
+    const body = (p) => this.#actor(p).body;
+    const [me, mates, foes] = [body(cast.me), cast.mates.map(body), cast.foes.map(body)];
+    this.guides.begin(0);
+    this.bits.hide();
+    for (const g of this.goals) g.thin(0);
+    this.scene.fog.near = this.look.near; this.scene.fog.far = this.look.far;
+    return takePress({ gl: this.gl, scene: this.scene, rig: this.rig, lens: this.q.rich ? this.lens : null, stadium: this.stadium, sun: this.sun, feet: this.feet, ball: this.ball, me, mates, foes, all: [...this.actors.values()].map((a) => a.body) }, shot, { down });
   }
 
   dispose() {
@@ -9340,6 +9477,81 @@ function shootPortrait({ pose, key, me }) {
   if (cache.size > 12) cache.clear();
   cache.set(id, url);
   return url;
+}
+},
+
+'js/view3d/press-stage.js': ($out) => {
+Object.assign($out, { shootPress });
+// 試合の画面を開かなかった日（おまかせ・出番なし・3Dが止まったとき）に、一面の写真を撮るための舞台。その日の会場・時間帯・両チームの服で、写る人だけを組む。
+const { Color, Fog, Scene } = $use('vendor/three/three.module.min.js');
+const { hash32 } = $use('js/core/rng.js');
+const { keeperKits } = $use('js/clubpack/kit/keeper.js');
+const { Ball3D } = $use('js/view3d/ball3d.js');
+const { CameraRig } = $use('js/view3d/camera3d.js');
+const { Footballer } = $use('js/view3d/footballer.js');
+const { Goal3D } = $use('js/view3d/goal3d.js');
+const { kitTextures } = $use('js/view3d/kits.js');
+const { Lens } = $use('js/view3d/lens.js');
+const { makePitch, wornOf } = $use('js/view3d/pitch.js');
+const { castPress, takePress } = $use('js/view3d/press-shots.js');
+const { QUALITY, breather, closeRenderer, cutTies, keepColors, lightScene, openRenderer } = $use('js/view3d/render-kit.js');
+const { FootShadows, SunRig } = $use('js/view3d/stage-kit.js');
+const { Stadium3D } = $use('js/view3d/stadium3d.js');
+
+/**
+ * @param o {ground: 場内（ui/matchday.js の groundOf）, teams: [自分のチーム, 相手]（career/lineup.js）, me: 自分の選手のデータ（出場しなかった日は null）,
+ *   shot, down: career/events.js の pressShot, light: 軽い画質か, wanted: まだ要るか（画面を離れたら false。途中でやめる）}
+ * @returns {Promise<HTMLCanvasElement|null>} 途中で要らなくなったとき、端末が3Dを止めているときは null
+ */
+async function shootPress({ ground, teams, me, shot, down, light, wanted = () => true }) {
+  const q = QUALITY[light ? 'light' : 'high'];
+  const rest = breather();
+  const gl = openRenderer({ keep: true });
+  const scene = new Scene();
+  const made = [];
+  const keep = (x) => { made.push(x); return x; };
+  const all = [];
+  try {
+    const stadium = keep(new Stadium3D(ground));
+    const { look } = stadium;
+    scene.fog = new Fog(new Color(look.fog), look.near, look.far);
+    keep(lightScene(gl, scene, look, { club: ground.c1, size: q.env }));
+    await rest();
+    if (!wanted()) return null;
+    const pitch = keep(makePitch(look, { worn: wornOf(ground.div), wet: stadium.rain, seed: hash32(`turf${ground.seed}`), anisotropy: Math.min(8, gl.capabilities.getMaxAnisotropy()), cross: ground.div === 0 || ground.div === 3, rich: q.rich }));
+    scene.add(stadium.group, pitch.mesh);
+    for (const side of [-1, 1]) scene.add(keep(new Goal3D(side)).group);
+    await rest();
+    if (!wanted()) return null;
+    const sun = keep(new SunRig(scene, look, q.shadow));
+    const feet = keep(new FootShadows(scene, 6, look.lamps));
+    const ball = keep(new Ball3D(scene));
+    const gk = keeperKits(teams.map((t) => t.kit));
+    const person = async (p, team) => {
+      const keeper = p.pos === 'GK';
+      const textures = kitTextures({ clubId: teams[team].clubId, kit: keeper ? gk[team] : teams[team].kit, number: p.num, back: p.back, scale: p.figure && q.rich ? 4 : 2 });
+      await rest();
+      const body = new Footballer({ look: p.look, textures, foot: p.foot, keeper, seed: hash32(String(p.sid)) % 997, height: p.height, figure: p.figure });
+      all.push(body); scene.add(body.group);
+      await rest();
+      return body;
+    };
+    const cast = castPress(shot, { me, mine: teams[0].players, foes: teams[1].players });
+    const bodies = [];
+    for (const [p, team] of [[cast.me, 0], ...cast.mates.map((x) => [x, 0]), ...cast.foes.map((x) => [x, 1])]) {
+      bodies.push(await person(p, team));
+      if (!wanted()) return null;
+    }
+    const [hero, mates, foes] = [bodies[0], bodies.slice(1, 1 + cast.mates.length), bodies.slice(1 + cast.mates.length)];
+    const lens = q.rich ? keep(new Lens(gl)) : null;
+    keepColors(scene);
+    return takePress({ gl, scene, rig: new CameraRig({ camera: 'pro', follow: 'me', zoom: 100 }), lens, stadium, sun, feet, ball, me: hero, mates, foes, all }, shot, { down });
+  } finally {
+    cutTies(gl, scene);
+    for (const b of all) b.dispose();
+    for (const x of made) x.dispose();
+    closeRenderer(gl);
+  }
 }
 },
 
