@@ -7246,7 +7246,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.7.1',
+  version: '2.8',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -12691,8 +12691,8 @@ const clock = (at) => {
   return `${day} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
-/** @param c 控えるキャリア（なければ null）  @returns {{el: Element, enter(): void, leave(): void}} */
-function safeKeep(app, c) {
+/** @param c 控えるキャリア（なければ null）  @param onChange 控えの様子が変わったときに呼ぶ  @returns {{el: Element, enter(): void, leave(): void}} */
+function safeKeep(app, c, onChange = () => {}) {
   const line = (label) => { const dd = h('dd'); return { dd, row: h('div', h('dt', label), dd) }; };
   const [device, kept, cloud, away] = [line('端末'), line('控え'), line('クラウド'), line('オフライン')];
   const tip = h('p.muted.keep-tip');
@@ -12710,7 +12710,7 @@ function safeKeep(app, c) {
     setText(tip, due ? 'セーブはこの端末の中だけにあります。ここまでの分を、控えておくのがおすすめです。' : 'セーブはこの端末の中だけにあります。コピーしたコードをメモに貼っておくと、機種を替えても続けられます。');
     tip.hidden = cloudState() === 'ready';
   };
-  const done = (text) => { noteBackup(c); drawKept(); sfx.ok(); app.toast(text, 3600); };
+  const done = (text) => { noteBackup(c); drawKept(); onChange(); sfx.ok(); app.toast(text, 3600); };
   const byCode = async () => {
     let code = null;
     try { code = encodeTransferCode(slim(c), { saveVersion: SAVE_VERSION }); } catch (err) { console.warn('[backup]', err?.message); }
@@ -12743,7 +12743,7 @@ function safeKeep(app, c) {
     el: h('div', h('dl.lines', device.row, c ? kept.row : null, cloud.row, away.row),
       c ? [h('div.keep-two', h('button.btn', { onclick: byCode }, 'コードをコピー'), h('button.btn', { onclick: byFile }, 'ファイルに保存')), tip] : null,
       update),
-    enter() { off.push(onCloudState(drawCloud), onOffline(drawAway)); },
+    enter() { off.push(onCloudState(() => { drawCloud(); onChange(); }), onOffline(drawAway)); },
     leave() { for (const f of off.splice(0)) f(); },
   };
 }
@@ -12751,7 +12751,7 @@ Object.assign($out, { shouldBackup });
 },
 
 'js/ui/parts.js': ($out) => {
-Object.assign($out, { badge, divTag, meter, statList, xpBar, nav, standingsTable, pitchBoard, tabs });
+Object.assign($out, { badge, divTag, meter, xpBar, nav, statBars, standingsTable, pitchBoard, tabs });
 // 画面をまたいで使う部品
 const { h, s } = $use('js/ui/dom.js');
 const { hash32 } = $use('js/core/rng.js');
@@ -12805,20 +12805,6 @@ function meter(value, max = 100, cls = '') {
   return h('div.meter', { class: cls }, h('i', { style: { width: `${Math.max(0, Math.min(100, (value / max) * 100))}%` } }));
 }
 
-/** 能力の一覧（フィールドの選手とGKで項目が違う）。deltaがあれば増分も見せる */
-function statList(stats, delta = null) {
-  const own = Number.isFinite(stats.sav) ? GK_STATS : STATS;
-  const keys = Number.isFinite(stats.wf) ? [...own, 'wf'] : own; // 逆足精度は、渡されたときだけ最後に並べる
-  return h('dl.stats', keys.map((k) => {
-    const d = delta?.[k] ?? 0;
-    const now = Math.floor(stats[k]);
-    const up = now - Math.floor(stats[k] - d);
-    return h('div', { class: up > 0 ? 'up' : up < 0 ? 'down' : '' },
-      h('dt', STAT_LABEL[k]), h('dd', now, up ? h('em', up > 0 ? `+${up}` : up) : null),
-      h('div.meter', d > 0.01 ? h('b', { style: { width: `${stats[k]}%` } }) : null, h('i', { style: { width: `${Math.min(stats[k], stats[k] - Math.max(0, d))}%` } })));
-  }));
-}
-
 /**
  * 能力の経験値バー。端まで届くと能力が1上がる。value はいまの値、gain はこれから（いま）伸びるぶん
  * @returns {{bar: Element, ups: number}} ups は、この伸びで上がる整数ぶん
@@ -12852,6 +12838,16 @@ function nav(app, active) {
   }, s('svg', { viewBox: '0 0 24 24', width: 22, height: 22, 'aria-hidden': 'true' }, s('path', { d: ICON[icon], 'fill-rule': 'evenodd' })), h('span', label), to === 'player' && points > 0 ? h('i.nav-n', points) : null, to === 'settings' && dot ? h('i.nav-dot', { role: 'img', 'aria-label': '控えのおすすめ' }) : null)));
 }
 
+/** 能力の高さの段。80以上は武器、60未満はこれから伸ばす所 */
+const rank = (v) => (v >= 80 ? 'top' : v < 60 ? 'low' : '');
+
+/** 能力の一覧（1行に1つ）。目盛りの左右の端がそろうので、得意と苦手がひと目で分かる */
+function statBars(stats) {
+  const own = Number.isFinite(stats.sav) ? GK_STATS : STATS;
+  const keys = Number.isFinite(stats.wf) ? [...own, 'wf'] : own;
+  return h('dl.stat-bars', keys.map((k) => h('div', { class: rank(stats[k]) }, h('dt', STAT_LABEL[k]), meter(stats[k]), h('dd', Math.floor(stats[k])))));
+}
+
 /** 順位表。onPick(clubId) を渡すと、クラブ名がボタンになる */
 function standingsTable(rows, myId, div, onPick = null) {
   const zone = (r) => {
@@ -12862,11 +12858,11 @@ function standingsTable(rows, myId, div, onPick = null) {
     if (d.down && r > d.clubs - d.down) return 'z-down';
     return '';
   };
-  const cell = (r) => [badge(r.id, 24), h('span', getClub(r.id).short)];
-  return h('table.table', h('thead', h('tr', h('th.n', '順'), h('th.l', 'クラブ'), h('th', '試'), h('th', '勝点'), h('th', '勝'), h('th', '分'), h('th', '負'), h('th', '得失'))),
+  const cell = (r) => [badge(r.id, 26), h('span', getClub(r.id).short)];
+  return h('table.table', h('thead', h('tr', h('th.n', '順位'), h('th.l', 'クラブ'), h('th', '勝点'), h('th', '勝-分-負'), h('th', '得失'), h('th', '試合'))),
     h('tbody', rows.map((r) => h('tr', { class: [zone(r.rank), r.id === myId ? 'me' : ''].join(' ') },
-      h('td.n', r.rank), h('td.l', onPick ? h('button.clubcell', { onclick: () => { sfx.tap(); onPick(r.id); } }, cell(r)) : h('span.clubcell', cell(r))),
-      h('td', r.p), h('td.pts', r.pts), h('td', r.w), h('td', r.d), h('td', r.l), h('td', r.gd > 0 ? `+${r.gd}` : r.gd)))));
+      h('td.n', h('b', r.rank)), h('td.l', onPick ? h('button.clubcell', { onclick: () => { sfx.tap(); onPick(r.id); } }, cell(r)) : h('span.clubcell', cell(r))),
+      h('td.pts', r.pts), h('td.wdl', `${r.w}-${r.d}-${r.l}`), h('td', r.gd > 0 ? `+${r.gd}` : r.gd), h('td', r.p)))));
 }
 
 /** 縦のピッチに陣形を置く。players: [{x,y,label,me,rating}]（攻撃方向が上） */
@@ -12875,7 +12871,7 @@ function pitchBoard(spots, onPick = null) {
     s('path', { d: 'M1 1H67V104H1ZM1 52.500H67M14 1V17.500H54V1M14 104V87.500H54V104M25 1V6.500H43V1M25 104V98.500H43V104', fill: 'none' }),
     s('ellipse', { cx: 34, cy: 52.5, rx: 9, ry: 9, fill: 'none' })),
   spots.map((p) => {
-    const st = { left: `${((p.x + 34) / 68) * 100}%`, top: `${((52.5 - p.y) / 105) * 100}%` };
+    const st = { left: `${((p.x + 34) / 68) * 100}%`, top: `min(${((52.5 - p.y) / 105) * 100}%, calc(100% - 28px))` }; // GKの名前が、下の端で切れないようにする
     const inner = [h('b', p.num ?? p.label), p.name ? h('span', p.name) : null];
     return onPick ? h('button.spot', { class: p.me ? 'me' : '', 'data-pos': p.pos ?? null, style: st, 'aria-pressed': p.me ? 'true' : 'false', onclick: () => onPick(p) }, inner)
       : h('div.spot', { class: p.me ? 'me' : '', style: st }, inner);
@@ -12887,13 +12883,16 @@ const posName = (pos) => POSITIONS[pos].name;
 /** 姓だけ、または入りきる長さの名前（陣形の図などの狭い場所用） */
 const shortName = (n) => n.split(/[ 　]/)[0].slice(0, 6);
 
-/** 区切り替えのタブ */
-function tabs(items, active, onPick) {
-  return h('div.tabs', { role: 'tablist' }, items.map(([key, label]) => h('button', {
+/** 区切り替えのタブ。items は [キー, 文字] の並びで、出さないものは null */
+function tabs(items, active, onPick, cls = '') {
+  return h('div.tabs', { class: cls, role: 'tablist' }, items.filter(Boolean).map(([key, label]) => h('button', {
     role: 'tab', 'aria-selected': key === active ? 'true' : 'false', class: key === active ? 'on' : '', onclick: () => { sfx.tap(); onPick(key); },
   }, label)));
 }
-Object.assign($out, { ratingClass, ratingChip, posName, shortName });
+
+/** タブの中で、さらに中身を切りかえる小さな列 */
+const segments = (items, active, onPick) => tabs(items, active, onPick, 'segs');
+Object.assign($out, { ratingClass, ratingChip, posName, shortName, segments });
 },
 
 'js/ui/broadcast.js': ($out) => {
@@ -14381,7 +14380,8 @@ function hero(app, c, v) {
   const div = S.myDiv(c);
   const tag = f.derby?.name ?? (f.exClub ? '古巣対決' : f.kind !== 'league' ? '一発勝負' : f.moved ? '日程変更' : null);
   const { days } = v.life.week;
-  const rank = f.kind === 'league' && c.round ? S.table(c, div).find((r) => r.id === c.clubId)?.rank : null;
+  const table = f.kind === 'league' && c.round ? S.table(c, div) : [];
+  const place = (id) => { const r = table.find((x) => x.id === id)?.rank; return r ? `${r}位` : null; };
   const art = l('div.hero-art', { 'aria-hidden': 'true' }, h('b', p.number));
   // 画面の切り替えが終わってから撮る。3Dが使えない端末では、クラブの色だけの面になる
   setTimeout(() => {
@@ -14389,14 +14389,15 @@ function hero(app, c, v) {
     portrait(c, v.injury || v.tone.step < 0 || v.fatigue >= FATIGUE_OUT ? 'tired' : 'stand').then((url) => { if (url && art.isConnected) art.append(h('img', { src: url, alt: '' })); }).catch(() => {});
   }, 240);
   return l('header.hero', art,
-    l('div.hero-when',
-      h('p', f.kind === 'league' ? `${DIVISIONS[div].short} 第${f.round + 1}節` : `昇格プレーオフ${f.kind === 'sf' ? '準決勝' : '決勝'}`, rank ? h('span', `いま${rank}位`) : null),
-      l('p.hero-days', h('span', c.round === 0 ? '開幕まで' : days > 30 ? '再開まで' : 'あと'), h('b', Math.min(days, 99)), h('span', '日'))),
-    l('button.hero-opp', { 'aria-label': `次の相手は${f.opp.short}。クラブの情報を見る`, onclick: () => { sfx.tap(); app.go('club', { id: f.oppId, back: { name: 'hub' } }); } },
-      badge(f.oppId, 54),
-      h('span', h('small', [f.kind === 'league' ? shortDate(S.fixtureDate(c)) : null, f.isHome ? 'HOME' : 'AWAY'].filter(Boolean).join('　')), h('strong', f.opp.short), tag ? h('em', tag) : null)),
+    l('div.hero-next',
+      h('p', f.kind === 'league' ? `次の試合　${DIVISIONS[div].short} 第${f.round + 1}節` : `昇格プレーオフ${f.kind === 'sf' ? '準決勝' : '決勝'}`),
+      l('button.hero-opp', { 'aria-label': `次の相手は${f.opp.short}。クラブの情報を見る`, onclick: () => { sfx.tap(); app.go('club', { id: f.oppId, back: { name: 'hub' } }); } },
+        badge(f.oppId, 58),
+        h('span', h('strong', f.opp.short), h('small', [f.isHome ? 'ホーム' : 'アウェイ', place(f.oppId)].filter(Boolean).join('　')))),
+      l('p.hero-days', h('span', c.round === 0 ? '開幕まで' : days > 30 ? '再開まで' : 'あと'), h('b', Math.min(days, 99)), h('span', '日'), f.kind === 'league' ? h('small', shortDate(S.fixtureDate(c))) : null),
+      tag ? l('p.hero-tag', tag) : null),
     l('button.hero-me', { 'aria-label': `${p.name}。能力を見る`, onclick: () => { sfx.tap(); app.go('player'); } },
-      l('b.n', p.number), h('span', h('strong', p.name), h('small', `${p.pos}　総合${Math.floor(playerOvr(p))}`))));
+      l('b.n', p.number), h('span', h('strong', p.name), h('small', `${p.pos}　総合 `, h('b', Math.floor(playerOvr(p))), place(c.clubId) ? `　${getClub(c.clubId).short} ${place(c.clubId)}` : null))));
 }
 
 /** 調子、疲労、序列。数字の細かい中身は選手画面にまかせる */
@@ -14404,8 +14405,8 @@ function status(app, v) {
   const now = Math.round(v.fatigue);
   const word = v.injury ? '離脱中' : now >= FATIGUE_OUT ? 'ベンチ外の恐れ' : now >= 46 ? '休みたい' : now >= 35 ? 'やや重い' : now >= 18 ? '動ける' : '軽い';
   return l('ul.state',
-    h('li', h('small', '調子'), l('div.state-main', toneArrow(v.tone, 34)), h('span', v.tone.name)),
-    h('li', h('small', '疲労'), l('div.state-main', l('b.n', { class: zone(now) }, now)), fatigueGauge(now), h('span', word)),
+    h('li', h('small', '調子'), l('div.state-main', toneArrow(v.tone, 38)), l('span.word', { class: v.tone.step < 0 ? 'amber' : v.tone.step > 0 ? 'ok' : '' }, v.tone.name)),
+    h('li', h('small', '疲労'), l('div.state-main', l('b.n', { class: zone(now) }, now)), fatigueGauge(now), l('span.word', { class: v.injury ? 'red' : now >= 35 ? zone(now) : '' }, word)),
     h('li', h('button', { 'aria-label': `序列は${STANDINGS[v.standing]}。詳しく見る`, onclick: () => { sfx.tap(); app.go('player', { tab: 'squad' }); } },
       h('small', '序列'), l('div.state-main', h('b', STANDINGS[v.standing])), l('span.pips', { 'aria-hidden': 'true' }, STANDINGS.map((_, i) => h('i', { class: i <= v.standing ? 'on' : '' }))))));
 }
@@ -14422,13 +14423,14 @@ function notices(v, onOffer) {
 }
 
 /** 今週の流れ。終えた練習には中身を、最後には試合を置く */
-function steps(v) {
+function steps(c, v) {
   const names = SLOT_NAMES[v.life.week.slots];
+  const day = `${'日月火水木金土'[S.fixtureDate(c).getDay()]}曜`;
   return l('ol.slots', { 'aria-label': '今週の流れ' }, names.map((n, i) => {
     const d = v.life.week.done[i];
     return l('li', { class: d ? 'done' : i === v.slot ? 'now' : '', 'aria-current': i === v.slot ? 'step' : null },
       h('small', n), h('span', d ? menuById(d.m).short : '練習'), d?.g ? gradeMark(d.g) : null);
-  }), l('li', { class: v.slotsLeft ? '' : 'now', 'aria-current': v.slotsLeft ? null : 'step' }, h('small', v.fixture.isHome ? 'HOME' : 'AWAY'), h('span', '試合')));
+  }), l('li', { class: v.slotsLeft ? '' : 'now', 'aria-current': v.slotsLeft ? null : 'step' }, h('small', v.fixture.kind === 'league' ? day : '次'), h('span', '試合')));
 }
 
 /** 練習を終えて、試合を待つ間。監督の見立てと、ポジション争いの差だけを見せる */
@@ -14726,16 +14728,24 @@ async function choosePractice(app, c) {
 },
 
 'js/ui/bracket.js': ($out) => {
-Object.assign($out, { bracket });
+Object.assign($out, { brackets, bracket });
 // 昇格プレーオフの組み合わせ表
-const { h } = $use('js/ui/dom.js');
-const { badge } = $use('js/ui/parts.js');
+const { h, replace } = $use('js/ui/dom.js');
+const { badge, segments } = $use('js/ui/parts.js');
 const { getClub } = $use('js/data/index.js');
 const { DIVISIONS } = $use('js/data/leagues.js');
 const { playoffPairs } = $use('js/career/season.js');
 
-/** J1昇格とJ2昇格の両方。J3のクラブにいるときは、J2昇格のほうを先に見せる */
-const brackets = (c, div) => (div === 2 ? [2, 1] : [1, 2]).map((d) => h('section.block', bracket(c, d)));
+/**
+ * J1昇格とJ2昇格の2つを切りかえて見る欄。J3のクラブにいるときは、J2昇格のほうを先に見せる
+ * @param state 開いているほうを覚えておく入れ物。画面を描き直すときは、同じものを渡す
+ */
+function brackets(c, div, state = {}) {
+  state.view ??= div === 2 ? 2 : 1;
+  const el = h('div.brackets');
+  const draw = (view) => { state.view = view; return replace(el, segments([[1, 'J1昇格'], [2, 'J2昇格']], view, draw), h('section.block', bracket(c, view))); };
+  return draw(state.view);
+}
 
 function bracket(c, div) {
   const po = c.po?.[div];
@@ -14749,7 +14759,6 @@ function bracket(c, div) {
     h('div.tie.last', h('p', '決勝'), final ? final.map((id) => cell(id, po.final)) : h('p.muted', '準決勝の勝者どうし')),
     h('p.muted', '1試合勝負。同点なら年間順位が上のクラブが勝ち上がる。'));
 }
-Object.assign($out, { brackets });
 },
 
 'js/data/venues.js': ($out) => {
@@ -19391,7 +19400,7 @@ function weekScreen(app, c, params) {
 
   function refresh() {
     v = L.weekView(c);
-    replace(el, l('div.scroll', hero(app, c, v), l('div.home', status(app, v), notices(v, offerSheet), steps(v),
+    replace(el, l('div.scroll', hero(app, c, v), l('div.home', status(app, v), notices(v, offerSheet), steps(c, v),
       v.slotsLeft ? null : v.fixture.kind === 'league' ? outlook(c, v) : [outlook(c, v), h('section.block', bracket(c, S.myDiv(c)))])), action(), nav(app, 'hub'));
   }
   refresh();
@@ -20898,37 +20907,62 @@ function drillScreen(app, params) {
 'js/ui/screens/standings.js': ($out) => {
 Object.assign($out, { standingsScreen });
 const { h, setText } = $use('js/ui/dom.js');
-const { badge, nav, standingsTable, tabs } = $use('js/ui/parts.js');
+const { badge, nav, segments, standingsTable, tabs } = $use('js/ui/parts.js');
 const { bracket } = $use('js/ui/bracket.js');
 const { getClub } = $use('js/data/index.js');
 const { DIVISIONS, seasonLabel } = $use('js/data/leagues.js');
 const S = $use('js/career/season.js');
 const { leaders } = $use('js/career/awards.js');
 
+const HALF = 10; // 順位表は、上と下の10クラブずつに分けて見せる
+
 function standingsScreen(app, params) {
   const c = app.career;
   app.theme(c.clubId);
   let div = params.div ?? S.myDiv(c);
-  let view = 'table';
+  let view = params.view ?? null; // null なら、自分のクラブが載っているほうの半分を開く
   const body = h('div.scroll');
   const head = h('div');
   const side = h('span.bar-side');
   const draw = () => {
-    head.replaceChildren(tabs(DIVISIONS.map((d) => [d.id, d.short]), div, (k) => { div = k; draw(); }), tabs([['table', '順位'], ['goals', '得点'], ['assists', 'アシスト']], view, (k) => { view = k; draw(); }));
+    const rows = S.table(c, div);
+    const cup = c.po && (div === 1 || div === 2);
+    if (view === 'cup' && !cup) view = null;
+    view ??= rows.findIndex((r) => r.id === c.clubId) >= HALF ? 'low' : 'high';
+    head.replaceChildren(tabs(DIVISIONS.map((d) => [d.id, d.short]), div, (k) => { div = k; if (view === 'low' || view === 'high') view = null; draw(); }),
+      segments([['high', `1〜${HALF}位`], ['low', `${HALF + 1}〜${rows.length}位`], cup ? ['cup', 'PO'] : null, ['goals', '得点'], ['assists', 'アシスト']], view, (k) => { view = k; draw(); }));
     const day = S.lastDay(c, div);
     setText(side, `${seasonLabel(c.year)}　${day ? `${day.getMonth() + 1}月${day.getDate()}日まで` : '開幕前'}`);
-    body.replaceChildren();
-    if (view === 'table') {
-      body.append(standingsTable(S.table(c, div), c.clubId, div, (id) => app.go('club', { id, back: { name: 'standings', params: { div } } })), h('p.legend', legend(div)));
-      if (c.po && (div === 1 || div === 2)) body.append(bracket(c, div));
+    if (view === 'cup') body.replaceChildren(bracket(c, div));
+    else if (view === 'goals' || view === 'assists') {
+      const top = leaders(c, div, view === 'goals' ? 0 : 1, 15);
+      body.replaceChildren(top.length ? h('ol.leaders', top.map((r) => h('li', { class: r.me ? 'me' : '' }, h('span.n', r.rank), badge(r.clubId, 22), h('b', r.name), h('small', getClub(r.clubId).short), h('strong', r.n)))) : h('p.muted.vacant', 'まだ記録がありません。'));
     } else {
-      const rows = leaders(c, div, view === 'goals' ? 0 : 1, 15);
-      body.append(rows.length ? h('ol.leaders', rows.map((r) => h('li', { class: r.me ? 'me' : '' }, h('span.n', r.rank), badge(r.clubId, 24), h('span.who', h('b', r.name), h('small', getClub(r.clubId).short)), h('strong', r.n)))) : h('p.muted.pad', 'まだ記録がありません。'));
+      const half = view === 'high' ? rows.slice(0, HALF) : rows.slice(HALF);
+      body.replaceChildren(...[div === S.myDiv(c) ? mine(c, div) : null,
+        standingsTable(half, c.clubId, div, (id) => app.go('club', { id, back: { name: 'standings', params: { div, view } } })), h('p.legend', legend(div))].filter(Boolean));
     }
     body.scrollTop = 0;
   };
   draw();
   return { el: h('main.screen.standings', h('header.bar', h('h1', '順位表'), side), head, body, nav(app, 'standings')) };
+}
+
+/** 自分のクラブの今の位置。順位と勝点に、上と下の線までの差を添える */
+function mine(c, div) {
+  const rows = S.table(c, div);
+  const me = rows.find((r) => r.id === c.clubId);
+  const d = DIVISIONS[div];
+  const inUp = me.rank <= Math.max(1, d.autoUp);
+  const inDown = d.down > 0 && me.rank > d.clubs - d.down;
+  const gap = (name, row, cls = '') => [`${name}との差`, Math.abs(me.pts - row.pts), cls];
+  const gaps = !me.p ? [] : [
+    inUp ? gap(d.autoUp ? '3位' : '2位', rows[d.autoUp || 1], 'good') : gap(d.autoUp ? '昇格圏' : '首位', rows[(d.autoUp || 1) - 1]),
+    !d.down ? null : inDown ? gap('残留圏', rows[d.clubs - d.down - 1], 'bad') : gap('降格圏', rows[d.clubs - d.down], me.pts - rows[d.clubs - d.down].pts <= 3 ? 'amber' : 'good'),
+  ].filter(Boolean);
+  return h('section.my-place', badge(c.clubId, 38),
+    h('p.my-rank', { 'aria-label': `${getClub(c.clubId).short} ${me.p ? `${me.rank}位` : '開幕前'}` }, me.p ? h('span', h('b', me.rank), '位') : h('strong', '開幕前')),
+    h('dl', h('div', h('dt', '勝点'), h('dd', me.pts)), gaps.map(([k, v, cls]) => h('div', { class: cls }, h('dt', k), h('dd', v)))));
 }
 
 function legend(div) {
@@ -21273,7 +21307,7 @@ Object.assign($out, { KIT_SIDES: $pass0.KIT_SIDES, chooseKits: $pass0.chooseKits
 Object.assign($out, { clubScreen });
 // クラブの画面：クレスト、監督、ユニフォーム、先発の顔ぶれ、名簿。順位表や試合前の画面から開く
 const { h } = $use('js/ui/dom.js');
-const { badge, divTag, pitchBoard, shortName, tabs } = $use('js/ui/parts.js');
+const { badge, pitchBoard, shortName, tabs } = $use('js/ui/parts.js');
 const { getClub, isReal } = $use('js/data/index.js');
 const { DIVISIONS } = $use('js/data/leagues.js');
 const { FORMATIONS, POSITIONS } = $use('js/data/positions.js');
@@ -21286,7 +21320,7 @@ const S = $use('js/career/season.js');
 const { pickEleven, squadOf } = $use('js/career/squad.js');
 const { sfx } = $use('js/audio/sound.js');
 
-const LINES = Object.freeze([['GK', 'ゴールキーパー'], ['DF', 'ディフェンダー'], ['MF', 'ミッドフィルダー'], ['FW', 'フォワード']]);
+const LINES = Object.freeze({ GK: 'ゴールキーパー', DF: 'ディフェンダー', MF: 'ミッドフィルダー', FW: 'フォワード' });
 const FOOT = Object.freeze({ R: '右利き', L: '左利き', B: '両利き' });
 
 /** ユニフォームの絵。胸のクレストは画像の準備を待ってから入れる */
@@ -21320,42 +21354,48 @@ function clubScreen(app, params) {
   const body = h('div.scroll');
 
   const about = () => {
-    const slots = FORMATIONS[club.form];
-    const { eleven } = pickEleven(squad, slots);
     const battle = battleAt(c, id);
     return [
       h('section.block', h('dl.lines',
         club.manager ? h('div', h('dt', '監督'), h('dd', club.manager)) : null,
-        club.tierLabel ? h('div', h('dt', '格付け'), h('dd', h('b.tier', club.tier), club.tierLabel)) : null,
+        club.tierLabel ? h('div', h('dt', '格付け'), h('dd', club.tierLabel)) : null,
         h('div', h('dt', 'ホームタウン'), h('dd', club.town)),
-        h('div', h('dt', 'スタジアム'), h('dd', `${club.stadium}　${club.cap.toLocaleString('ja-JP')}人`)),
-        h('div', h('dt', '戦力'), h('dd', Math.round(c.world.str[id]))))),
+        h('div', h('dt', 'スタジアム'), h('dd', `${club.stadium}　${club.cap.toLocaleString('ja-JP')}人`)))),
       isReal(id) ? h('section.block', h('h2', 'ユニフォーム'), h('div.shirts', shirt(id, 'home', 'ホーム'), shirt(id, 'away', 'アウェイ'), shirt(id, 'gk', 'GK'))) : null,
       h('section.block', h('h2', own ? 'あなたの序列' : 'あなたが入ったら'), h('p.battle', battle.summary)),
-      h('section.block', h('h2', `先発の顔ぶれ（${club.form}）`), pitchBoard(eleven.map((x, i) => ({ x: slots[i].x, y: slots[i].y, num: x.num, name: shortName(x.name) })))),
     ];
   };
 
-  const roster = () => {
+  const eleven = () => {
+    const slots = FORMATIONS[club.form];
+    return [h('section.block.grow.plan', h('h2', h('span', '先発の顔ぶれ'), h('span.key', club.form)),
+      pitchBoard(pickEleven(squad, slots).eleven.map((x, i) => ({ x: slots[i].x, y: slots[i].y, num: x.num, name: shortName(x.name) }))))];
+  };
+
+  /** 名簿。ポジションの列ごとに1画面 */
+  const roster = (line) => {
     const all = squad.map((x) => ({ ...x, me: false }));
     if (own) all.push({ num: p.number, name: p.name, pos: p.pos, age: p.age, ovr: playerOvr(p), foot: p.foot, height: null, styleId: null, me: true });
-    return LINES.map(([line, label]) => h('section.block', h('h2', label), h('ol.roster', all.filter((x) => POSITIONS[x.pos].line === line)
-      .sort((a, b) => b.ovr - a.ovr)
-      .map((x) => h('li', { class: x.me ? 'me' : '' }, h('span.n', x.num),
-        h('span.who', h('b', x.name), h('small', [`${x.age}歳`, x.height ? `${x.height}cm` : null, FOOT[x.foot], STYLES[x.styleId]?.name].filter(Boolean).join('　'))),
-        h('span.pos', x.pos), h('strong', Math.floor(x.ovr)))))));
+    const list = all.filter((x) => POSITIONS[x.pos].line === line).sort((a, b) => b.ovr - a.ovr);
+    return [h('ol.roster', { 'aria-label': LINES[line], style: { '--rows': list.length } },
+      list.map((x) => h('li', { class: x.me ? 'me' : '' }, h('span.n', x.num),
+        h('span.who', h('b', x.name), h('small', h('span', `${x.age}歳`), x.height ? h('span.tall', `${x.height}cm`) : null, h('span', FOOT[x.foot]), x.styleId ? h('span', STYLES[x.styleId]?.name) : null)),
+        h('span.pos', x.pos), h('strong', Math.floor(x.ovr)))))];
   };
 
   const draw = () => {
-    head.replaceChildren(tabs([['about', 'クラブ'], ['roster', '選手']], tab, (k) => { tab = k; draw(); }));
-    body.replaceChildren(...{ about, roster }[tab]().filter(Boolean));
+    head.replaceChildren(tabs([['about', 'クラブ'], ['eleven', '先発'], ...Object.keys(LINES).map((k) => [k, k])], tab, (k) => { tab = k; draw(); }));
+    body.replaceChildren(...(LINES[tab] ? roster(tab) : { about, eleven }[tab]()).filter(Boolean));
     body.scrollTop = 0;
   };
   draw();
   return {
     el: h('main.screen.club',
-      h('header.bar', h('button.back', { onclick: () => { sfx.tap(); app.go(back.name, back.params ?? {}); }, 'aria-label': '戻る' }), h('h1', club.short), h('span.bar-side', `${DIVISIONS[div].short}　${row?.p ? `${row.rank}位` : '開幕前'}`)),
-      h('section.club-top', badge(id, 92), h('div', h('p', divTag(div)), h('h2', club.name))),
+      h('header.bar', h('button.back', { onclick: () => { sfx.tap(); app.go(back.name, back.params ?? {}); }, 'aria-label': '戻る' }), h('h1', club.name), h('span.bar-side', DIVISIONS[div].name)),
+      h('section.club-top', badge(id, 72), h('dl',
+        h('div', h('dt', '順位'), h('dd', row?.p ? [row.rank, h('small', '位')] : '−')),
+        h('div', h('dt', '戦力'), h('dd', Math.round(c.world.str[id]))),
+        club.tierLabel ? h('div', h('dt', '格付け'), h('dd', club.tier)) : null)),
       head, body),
   };
 }
@@ -21363,23 +21403,19 @@ function clubScreen(app, params) {
 
 'js/ui/life/squad.js': ($out) => {
 Object.assign($out, { squadView });
-// 序列と評価：監督が見ているもの、ライバルとの競争、人気とメンタル
+// 序列：チームの中での立場、監督が見ているもの、ライバルとの競争（人気やメンタルは「契約」のタブ）
 const { h } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
-const { bar } = $use('js/ui/life/parts.js');
 const { STANDINGS, missionDef } = $use('js/career/training.js');
 const { playerOvr } = $use('js/career/growth.js');
 const L = $use('js/career/life.js');
 
 const STAND_TEXT = Object.freeze(['まずは練習で存在を示す。', '短い出番で違いを見せる。', '先発と控えを行き来する立場。', '名前は最初に呼ばれる。', 'チームの中心。最後は預けられる。']);
-const NT = Object.freeze(['', '年代別代表', '日本代表 予備登録', '日本代表']);
 
 function squadView(c) {
   const v = L.weekView(c);
   const { life, rival: r } = v;
   const p = c.player;
-  const persona = life.persona >= 5 ? '強気な発言で知られる' : life.persona <= -5 ? '謙虚な人柄で知られる' : null;
-  const meter = (name, value, max = 100) => h('li', h('span', name), bar(value, max), l('b.n', Math.round(value)));
   const goal = v.next === null ? STAND_TEXT[4]
     : `${STAND_TEXT[v.standing]}${STANDINGS[v.standing + 1]}まで、あと${Math.max(1, Math.ceil(v.next - v.rating))}${v.standing === 3 && p.trust < 60 ? '（監督の信頼60以上も必要）' : ''}。`;
   return [
@@ -21390,9 +21426,7 @@ function squadView(c) {
     r ? l('div.versus', h('h2', '同じポジションの相手'),
       l('div.duel-row', l('p.me', l('small.n', p.number), h('b', p.name), l('strong.n', Math.floor(playerOvr(p)))), h('i', document.createTextNode('VS')), l('p.foe', l('small.n', r.num), h('b', r.name), l('strong.n', Math.round(r.ovr)))),
       l('div.tug', h('i', { style: { left: `${50 - (r.lead / 6) * 46}%` } })), h('p', r.lead >= 2 ? '競争では、あなたが前にいる。' : r.lead <= -2 ? '競争では、相手が前にいる。' : '互角の競争が続いている。')) : null,
-    l('ul.meters', meter('監督の信頼', p.trust), meter('ファン人気', life.fans), meter('メンタル', life.mood), meter('知名度', p.fame, 300)),
-    life.mission ? l('div.mission', h('small', '課題'), h('p', missionDef(life.mission.id).text)) : null,
-    life.nt > 0 || persona || life.rumor ? l('ul.facts', life.nt > 0 ? h('li', h('b', NT[life.nt]), life.nt === 3 ? ` ${life.caps}試合` : null) : null, persona ? h('li', persona) : null, life.rumor ? h('li', '移籍の噂が出ている') : null) : null,
+    life.mission ? l('div.mission', h('small', '監督の課題'), h('p', missionDef(life.mission.id).text)) : null,
   ];
 }
 },
@@ -21436,7 +21470,7 @@ function footPanel(app, c, redraw) {
     app.save();
     redraw(r);
   };
-  const body = l('div.scroll', l('div.foot-top', h('div', h('small', `逆足は${footName(otherFoot(p.foot))}`), h('b', ACC_NAMES[level])), l('strong.n', Math.floor(accValue(acc)))),
+  const body = l('div.scroll.foot-body', l('div.foot-top', h('div', h('small', `逆足は${footName(otherFoot(p.foot))}`), h('b', ACC_NAMES[level])), l('strong.n', Math.floor(accValue(acc)))),
     l('div.foot-steps', { role: 'img', 'aria-label': `4段階の${level}` }, [1, 2, 3, 4].map((n) => h('i', { class: n === level ? 'on' : '' }, h('u', { style: { width: `${Math.round(Math.max(0, Math.min(1, acc - n + 1)) * 100)}%` } }), h('span', ACC_NAMES[n])))),
     h('dl.lines', ROWS.map(([name, text, value]) => h('div', h('dt', name), h('dd', h('span', { class: 'vs' }, text(acc)), why === 'max' || percent(value(next)) === percent(value(acc)) ? null : h('em', `▶ ${text(next)}`)))),
       h('div', h('dt', '足の選び方'), h('dd', NERVE[level]))),
@@ -21462,7 +21496,7 @@ const L = $use('js/career/life.js');
 const { sfx } = $use('js/audio/sound.js');
 
 // 1段の高さは画面の高さに合わせて css/life.css の --step が決める。線は1段を100とした割合で引く
-const BOX = { top: 5, bottom: 72 }; // 1段の中で、箱が占める範囲（%）。.lf-node の top と height に対応する
+const BOX = { top: 4, bottom: 78 }; // 1段の中で、箱が占める範囲（%）。.lf-node の top と height に対応する
 const depth = (n) => (n.req.length ? 1 + Math.max(...n.req.map((r) => depth(skillNode(r)))) : 0);
 
 /** 系統ごとの配置。上の段が基本で、下へ進むほど上級 */
@@ -21488,7 +21522,9 @@ function drawSkills(app, el, state) {
   const tree = treeFor(c.player.pos);
   const goals = milestonesFor(c.player.pos);
   state.lane ??= ways[0].id;
-  state.pick ??= (tree.find((n) => n.lane === state.lane) ?? tree[0]).id;
+  /** 系統を開いたら、いま覚えられるものを選んでおく。なければ、まだのもの、それもなければ最初のもの */
+  const first = (lane) => { const list = tree.filter((n) => n.lane === lane); return (list.find((n) => L.skillState(c, n.id) === null) ?? list.find((n) => !life.tree.includes(n.id)) ?? list[0])?.id; };
+  state.pick ??= first(state.lane) ?? tree[0].id;
   const redraw = () => drawSkills(app, el, state);
   const milestones = state.lane === 'marks';
   const feet = state.lane === 'feet';
@@ -21496,10 +21532,10 @@ function drawSkills(app, el, state) {
   const lanes = l('nav.lanes', { 'aria-label': '系統' }, ways.map((x) => {
     const nodes = tree.filter((n) => n.lane === x.id);
     const on = x.id === state.lane;
-    return l('button', { class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => { sfx.tap(); state.lane = x.id; state.pick = nodes[0].id; redraw(); } }, h('b', x.name), l('small.n', `${nodes.filter((n) => life.tree.includes(n.id)).length}/${nodes.length}`));
+    return l('button', { class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => { sfx.tap(); state.lane = x.id; state.pick = first(x.id); redraw(); } }, h('b', x.name), l('small.n', `${nodes.filter((n) => life.tree.includes(n.id)).length}/${nodes.length}`));
   }),
-  l('button.wide', { id: 'lane-feet', class: feet ? 'on' : '', 'aria-pressed': String(feet), onclick: () => { sfx.tap(); state.lane = 'feet'; redraw(); } }, h('b', '逆足精度'), l('small.n', Math.floor(accValue(c.player.weak.acc)))),
-  l('button.wide', { class: milestones ? 'on' : '', 'aria-pressed': String(milestones), onclick: () => { sfx.tap(); state.lane = 'marks'; redraw(); } }, h('b', '通算記録'), l('small.n', `${c.player.marks.length}/${goals.length}`)));
+  l('button', { id: 'lane-feet', class: feet ? 'on' : '', 'aria-pressed': String(feet), onclick: () => { sfx.tap(); state.lane = 'feet'; redraw(); } }, h('b', '逆足精度'), l('small.n', Math.floor(accValue(c.player.weak.acc)))),
+  l('button', { class: milestones ? 'on' : '', 'aria-pressed': String(milestones), onclick: () => { sfx.tap(); state.lane = 'marks'; redraw(); } }, h('b', '通算記録'), l('small.n', `${c.player.marks.length}/${goals.length}`)));
 
   if (feet) {
     replace(el, lanes, footPanel(app, c, () => { state.onPoints?.(life.sp); redraw(); }));
@@ -21518,7 +21554,7 @@ function drawSkills(app, el, state) {
   const { pos, rows } = layout(tree, state.lane);
   const lines = [...pos.values()].flatMap(({ n, x, y }) => n.req.map((r) => {
     const a = pos.get(r);
-    return ls('path', { d: `M${a.x * 100} ${a.y * 100 + BOX.bottom}V${y * 100 - 11}H${x * 100}V${y * 100 + BOX.top}`, class: life.tree.includes(r) ? 'on' : '', 'vector-effect': 'non-scaling-stroke' });
+    return ls('path', { d: `M${a.x * 100} ${a.y * 100 + BOX.bottom}V${y * 100 - 9}H${x * 100}V${y * 100 + BOX.top}`, class: life.tree.includes(r) ? 'on' : '', 'vector-effect': 'non-scaling-stroke' });
   }));
   const inRow = {};
   for (const p of pos.values()) inRow[p.y] = (inRow[p.y] ?? 0) + 1;
@@ -21540,8 +21576,8 @@ function drawSkills(app, el, state) {
       [...pos.values()].map(({ n: k, x, y }) => {
         const st = L.skillState(c, k.id);
         const { cost, near } = L.skillPrice(c, k.id);
-        return l('button.node', { class: [st === 'owned' ? 'have' : st === null ? 'can' : 'lock', k.id === n.id ? 'pick' : ''].join(' '), 'aria-pressed': String(k.id === n.id), style: { left: `${x * 100}%`, '--y': y }, onclick: () => { sfx.tap(); state.pick = k.id; redraw(); } },
-          h('b', k.name), h('small', st === 'owned' ? '習得' : l('span.n', `${cost} PT`)), near && st !== 'owned' ? l('i.suits', '相性◎') : null);
+        return l('button.node', { class: [st === 'owned' ? 'have' : st === null ? 'can' : 'lock', k.id === n.id ? 'pick' : ''].join(' '), 'aria-pressed': String(k.id === n.id), style: { left: `${x * 100}%`, '--y': y, '--wide': inRow[y] > 2 ? 3 : 2 }, onclick: () => { sfx.tap(); state.pick = k.id; redraw(); } },
+          h('b', k.name), h('small', st === 'owned' ? '習得ずみ' : l('span.n', `${cost} PT`), near && st !== 'owned' ? l('i.suits', '相性◎') : null));
       }))),
     l('div.skill-foot', l('div.skill-info', h('h2', n.name), h('p', n.desc), why === 'owned' ? null : price.near ? l('p.suits-note', `スタイルと相性がよく、${price.saved}ポイント少なく覚えられる。`) : l('p.rise-note', '覚えた数が増えるほど、次に要るポイントも増える。')),
       h('div.cta', cta(why === null ? '習得する' : reason, learn, { disabled: why !== null, sub: why === null ? `${price.cost}ポイント使う` : null, id: 'learn' }))));
@@ -21570,14 +21606,15 @@ const gauge = (acc) => l('span.acc', { role: 'img', 'aria-label': `4段階の${a
 
 function feetBlock(app, c, redraw, raise) {
   const p = c.player;
+  const change = () => { sfx.tap(); edit(app, c).then(redraw); };
+  /** 押すと変えられる行。右端の「>」が目じるし */
+  const row = (label, value, onclick, id = null) => h('button.item', { id, onclick }, h('span', label), value);
   return h('section.block', h('h2', '足もとと背中'),
-    h('dl.lines',
-      h('div', h('dt', '利き足'), h('dd', footName(p.foot))),
-      h('div', h('dt', `逆足精度（${footName(otherFoot(p.foot))}）`), l('dd.acc-row', gauge(p.weak.acc), l('b.n', Math.floor(accValue(p.weak.acc))), h('span', ACC_NAMES[accLevel(p.weak.acc)]))),
-      h('div', h('dt', '逆足を使う頻度'), h('dd', FREQ_NAMES[p.weak.freq])),
-      h('div', h('dt', '背ネーム'), l('dd.back-name', p.back || '未設定'))),
-    h('button.btn.quiet', { id: 'to-foot', onclick: () => { sfx.tap(); raise(); } }, 'スキルPTで逆足精度を上げる'),
-    h('button.btn.quiet', { id: 'edit-feet', onclick: () => { sfx.tap(); edit(app, c).then(redraw); } }, '頻度と背ネームを変える'));
+    h('div.items',
+      h('div.item', h('span', '利き足'), h('b', footName(p.foot))),
+      row(`逆足精度（${footName(otherFoot(p.foot))}）`, l('b.acc-row', gauge(p.weak.acc), l('span.n', Math.floor(accValue(p.weak.acc))), ACC_NAMES[accLevel(p.weak.acc)]), () => { sfx.tap(); raise(); }, 'to-foot'),
+      row('逆足を使う頻度', h('b', FREQ_NAMES[p.weak.freq]), change, 'edit-feet'),
+      row('背ネーム', l('b.back-name', p.back || '未設定'), change)));
 }
 
 /** 下から出る面で変える。変えたものはその場でセーブする */
@@ -21612,19 +21649,20 @@ function edit(app, c) {
 },
 
 'js/ui/life/profile.js': ($out) => {
-Object.assign($out, { abilityView, contractView });
-// 選手画面の「能力」と「契約」の中身
+Object.assign($out, { abilityView, traitView, contractView });
+// 選手画面の「能力」「特徴」「契約」の中身
 const { h } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { bar } = $use('js/ui/life/parts.js');
 const { feetBlock } = $use('js/ui/life/feet.js');
 const { statsOf } = $use('js/ui/life/reports.js');
-const { badge, ratingClass, statList } = $use('js/ui/parts.js');
+const { badge, posName, ratingClass, statBars } = $use('js/ui/parts.js');
 const { getClub } = $use('js/data/index.js');
 const { styleById } = $use('js/data/styles.js');
 const { storyById } = $use('js/player/backstory.js');
-const { skillNode } = $use('js/career/skills.js');
+const { buildById } = $use('js/player/appearance-data.js');
 const { formatMan } = $use('js/core/util.js');
+const { sfx } = $use('js/audio/sound.js');
 
 const FORM = 8;
 
@@ -21638,18 +21676,28 @@ function formChart(form) {
     h('p', '平均', l('b.n', avg.toFixed(1))));
 }
 
-/** @param redraw 背ネームなどを変えたあと、画面を描き直す関数  @param raise スキル画面の「逆足精度」を開く関数 */
-function abilityView(app, c, redraw, raise) {
+/** 能力の目盛りと、直近の採点 */
+function abilityView(c) {
   const p = c.player;
-  const style = styleById(p.style);
-  const learned = c.life.tree.map((id) => skillNode(id).name);
   return h('div.scroll',
-    h('section.block', statList(statsOf(p))),
-    feetBlock(app, c, redraw, raise),
-    h('section.block', h('h2', `直近${FORM}試合の採点`), formChart(p.form)),
-    h('section.block', h('h2', '持ち味'), l('div.trait', h('b', style.name), h('p', style.desc)),
-      learned.length ? l('ul.learned', { 'aria-label': '習得したスキル' }, learned.map((x) => h('li', x))) : h('p.muted', 'スキルはまだない。「スキル」で覚えられる。'),
-      h('dl.lines', h('div', h('dt', '生い立ち'), h('dd', storyById(p.origin).name)))));
+    h('section.block.grow', h('h2', h('span', '能力'), h('span.key', h('i.top'), '80以上', h('i.low'), '60未満')), statBars(statsOf(p))),
+    h('section.block', h('h2', `直近${FORM}試合の採点`), formChart(p.form)));
+}
+
+/**
+ * 足もとと背中、プレースタイル、生い立ち
+ * @param redraw 背ネームなどを変えたあと、画面を描き直す関数  @param to {feet, skills} スキルのタブの「逆足精度」と、はじめの系統を開く関数
+ */
+function traitView(app, c, redraw, to) {
+  const p = c.player;
+  const { body } = p;
+  const style = styleById(p.style);
+  const row = (label, value) => h('div.item', h('span', label), h('b', value));
+  return h('div.scroll',
+    h('section.block', h('h2', h('span', style.name), h('span.key', 'プレースタイル')), h('p.lead', style.desc)),
+    feetBlock(app, c, redraw, to.feet),
+    h('section.block', h('div.items', row('ポジション', posName(p.pos)), row('体格', `${body.height}cm　${body.weight}kg　${buildById(body.build).name}`), row('生い立ち', storyById(p.origin).name),
+      h('button.item', { id: 'to-skills', onclick: () => { sfx.tap(); to.skills(); } }, h('span', '習得したスキル'), h('b', c.life.tree.length ? `${c.life.tree.length}個` : 'まだない')))));
 }
 
 const NATION = Object.freeze([
@@ -21666,17 +21714,18 @@ function contractView(c) {
   const [title, note] = NATION[life.nt];
   const last = p.contract <= 1;
   const meter = (name, value, max = 100) => h('li', h('span', name), bar(value, max), l('b.n', Math.round(value)));
+  const { persona, rumor } = life;
   return h('div.scroll',
-    h('section.block', h('h2', '契約'), h('dl.lines',
-      h('div', h('dt', '所属'), h('dd', club.name)), c.loanFrom ? h('div', h('dt', '保有元'), h('dd', getClub(c.loanFrom).short)) : null,
+    h('section.block', h('h2', h('span', '契約'), h('span.key', c.loanFrom ? `${getClub(c.loanFrom).short}から期限付き` : club.name)), h('dl.deal',
       h('div', h('dt', '年俸'), h('dd', formatMan(p.salary))), h('div', h('dt', '市場価値'), h('dd', formatMan(p.value))),
-      h('div', h('dt', '契約の残り'), h('dd', last ? '今季かぎり' : `${p.contract}年`))),
-    last ? h('p.muted', 'この夏、契約を更新するか、新しいクラブへ移るかが決まる。') : null),
-    h('section.block', h('h2', '評判'), l('ul.meters.inset', meter('監督の信頼', p.trust), meter('ファン人気', life.fans), meter('知名度', p.fame, 300))),
-    h('section.block', h('h2', '日本代表'), l('div.trait', h('b', title), h('p', life.nt === 3 ? `ここまで${life.caps}試合に出場。` : note))),
-    h('section.block', h('h2', '移籍の噂'), life.rumor
-      ? l('div.rumor', badge(life.rumor.clubId, 40), h('div', h('b', getClub(life.rumor.clubId).name), h('small', life.rumor.heat >= 6 ? '正式なオファーが近いとみられている。' : life.rumor.heat >= 3 ? 'スカウトが何度もスタンドに来ている。' : '名前が挙がりはじめた。')))
-      : h('p.muted', 'いまのところ、名前は挙がっていない。')));
+      h('div', h('dt', '契約の残り'), h('dd', { class: last ? 'amber' : '' }, last ? '今季かぎり' : `${p.contract}年`))),
+    last ? h('p.muted', 'この夏、更新か移籍かが決まる。') : null),
+    h('section.block', h('h2', h('span', '評判'), persona >= 5 || persona <= -5 ? h('span.key', persona > 0 ? '強気な発言で知られる' : '謙虚な人柄で知られる') : null),
+      l('ul.meters', meter('監督の信頼', p.trust), meter('ファン人気', life.fans), meter('メンタル', life.mood), meter('知名度', p.fame, 300))),
+    h('section.block', l('dl.eyes',
+      h('div', h('dt', '日本代表'), h('dd', h('b', title), h('p', life.nt === 3 ? `ここまで${life.caps}試合に出場。` : note))),
+      h('div', h('dt', '移籍の噂'), h('dd', h('b', rumor ? [badge(rumor.clubId, 24), getClub(rumor.clubId).name] : 'まだない'),
+        h('p', !rumor ? 'いまのところ、名前は挙がっていない。' : rumor.heat >= 6 ? '正式なオファーが近いとみられている。' : rumor.heat >= 3 ? 'スカウトが何度もスタンドに来ている。' : '名前が挙がりはじめた。'))))));
 }
 },
 
@@ -21686,10 +21735,9 @@ const { h, replace } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { squadView } = $use('js/ui/life/squad.js');
 const { drawSkills } = $use('js/ui/life/skills.js');
-const { abilityView, contractView } = $use('js/ui/life/profile.js');
-const { badge, divTag, nav, posName, tabs } = $use('js/ui/parts.js');
+const { abilityView, contractView, traitView } = $use('js/ui/life/profile.js');
+const { badge, divTag, nav, tabs } = $use('js/ui/parts.js');
 const { getClub } = $use('js/data/index.js');
-const { buildById } = $use('js/player/appearance-data.js');
 const { playerOvr } = $use('js/career/growth.js');
 const S = $use('js/career/season.js');
 const L = $use('js/career/life.js');
@@ -21702,24 +21750,34 @@ function playerScreen(app, params) {
   // 序列は週ごとに決まるので、試合の週でないとき（冬の中断、総括など）は出さない
   const inWeek = L.lifeActive(c) && Boolean(L.openWeek(c));
   let tab = params.tab === 'squad' && !inWeek ? 'ability' : params.tab ?? 'ability';
-  const points = l('b.n', c.life.sp);
+  let shown = null;
+  const points = h('b', c.life.sp);
   const skills = { lane: null, pick: null, onPoints: (sp) => { points.textContent = sp; } };
   const el = h('main.screen.player');
-  const { body } = p;
 
-  const card = () => h('section.pcard',
-    h('strong.pnum', p.number), h('div.pmain', h('p', badge(c.clubId, 22), divTag(S.myDiv(c)), club.short), h('h1', p.name), h('p', `${posName(p.pos)}　${p.age}歳`), h('p', `${body.height}cm　${body.weight}kg　${buildById(body.build).name}`)),
-    h('div.povr', h('small', '総合'), h('b', Math.floor(playerOvr(p)))));
-  const bar = () => h('header.bar.lf', h('h1', p.name), l('p.sp-count', h('small', 'スキルPT'), points));
+  /** どのタブでも同じ高さの見出し。右端は、スキルのタブでは残りポイント、ほかでは総合 */
+  const card = () => h('header.pcard',
+    h('strong.pnum', p.number), h('div.pmain', h('h1', p.name), h('p', badge(c.clubId, 20), divTag(S.myDiv(c)), club.short, h('span', `${p.pos}　${p.age}歳`))),
+    tab === 'skills' ? h('p.povr', h('small', 'スキルPT'), points) : h('p.povr', h('small', '総合'), h('b', Math.floor(playerOvr(p)))));
 
-  const squad = () => l('div.scroll', squadView(c));
+  const show = (to) => { tab = to; draw(); };
+  const views = {
+    ability: () => abilityView(c),
+    trait: () => traitView(app, c, draw, { feet: () => { skills.lane = 'feet'; show('skills'); }, skills: () => { skills.lane = skills.pick = null; show('skills'); } }),
+    squad: () => l('div.scroll', squadView(c)),
+    contract: () => contractView(c),
+  };
 
   function draw() {
-    const items = [['ability', '能力'], inWeek ? ['squad', '序列'] : null, ['skills', 'スキル'], ['contract', '契約']].filter(Boolean);
+    // 同じタブを描き直すときは、見ていた高さを保つ
+    const at = shown === tab ? el.querySelector('.tab-body > .scroll')?.scrollTop : 0;
+    shown = tab;
+    const items = [['ability', '能力'], ['trait', '特徴'], inWeek ? ['squad', '序列'] : null, ['skills', 'スキル'], ['contract', '契約']].filter(Boolean);
     const main = h('div.tab-body.lf');
-    replace(main, tab === 'skills' ? null : { ability: () => abilityView(app, c, () => { const top = el.querySelector('.scroll')?.scrollTop ?? 0; draw(); el.querySelector('.scroll').scrollTop = top; }, () => { skills.lane = 'feet'; tab = 'skills'; draw(); }), squad, contract: () => contractView(c) }[tab]());
-    replace(el, tab === 'ability' || tab === 'contract' ? card() : bar(), tabs(items, tab, (k) => { tab = k; draw(); }), main, nav(app, 'player'));
+    replace(main, views[tab]?.());
+    replace(el, card(), tabs(items, tab, show), main, nav(app, 'player'));
     if (tab === 'skills') drawSkills(app, main, skills);
+    if (at) main.querySelector(':scope > .scroll').scrollTop = at;
   }
   draw();
   return { el };
@@ -21774,7 +21832,7 @@ function gameOf(c, n) {
 /** これまでの見出し */
 function clipsView(c) {
   const list = [...c.life.news].reverse();
-  if (!list.length) return h('p.muted.pad', 'まだ記事はない。最初の見出しは、次の試合で生まれる。');
+  if (!list.length) return h('p.muted.vacant', 'まだ記事はない。最初の見出しは、次の試合で生まれる。');
   return l('ul.clips', list.map((n, i) => {
     const g = gameOf(c, n);
     return l('li', { class: `${n.size} ${i === 0 ? 'top' : ''}` }, h('small', seasonLabel(n.y), h('br'), roundName(n.r)), h('b', n.main),
@@ -21785,7 +21843,7 @@ Object.assign($out, { fansView });
 },
 
 'js/ui/screens/record.js': ($out) => {
-Object.assign($out, { careerTables, recordScreen });
+Object.assign($out, { recordScreen });
 const { h, replace } = $use('js/ui/dom.js');
 const { badge, meter, nav, ratingChip, tabs } = $use('js/ui/parts.js');
 const { l } = $use('js/ui/life/el.js');
@@ -21796,28 +21854,39 @@ const { getClub } = $use('js/data/index.js');
 const { DIVISIONS, seasonLabel } = $use('js/data/leagues.js');
 const S = $use('js/career/season.js');
 
-/** 通算とシーズンごとの記録。引退後のまとめでも使う */
-function careerTables(c) {
-  const { pos, totals: t } = c.player;
+/** 通算の数字 */
+const totalsRow = (c) => h('section.totals', [...tallies(c.player.pos, c.player.totals), ['MOM', c.player.totals.mom]].map(([k, v]) => h('div', h('b', v), h('span', k))));
+
+/** 1シーズンぶんの成績の行 */
+const seasonRow = (pos, { year, clubId, div, rank }, x, avg) => h('li', h('div.when', h('b', seasonLabel(year)), h('small', `${DIVISIONS[div].short}${rank ? ` ${rank}位` : ''}`)), badge(clubId, 30),
+  h('div.what', h('b', getClub(clubId).short), h('small', tallyLine(pos, x))), ratingChip(avg));
+
+/** 今季の成績の行。シーズンの合間は null */
+function thisSeason(c) {
+  if (!['week', 'winter', 'playoff'].includes(c.phase)) return null;
   const s = c.season;
-  const live = c.phase === 'week' || c.phase === 'winter' || c.phase === 'playoff';
-  const seasons = [...c.history].reverse();
-  const row = (year, clubId, div, rank, x, avg) => h('li', h('div.when', h('b', seasonLabel(year)), h('small', `${DIVISIONS[div].short}${rank ? ` ${rank}位` : ''}`)), badge(clubId, 30),
-    h('div.what', h('b', getClub(clubId).short), h('small', tallyLine(pos, x))), ratingChip(avg));
-  return [
-    h('section.totals', [...tallies(pos, t), ['MOM', t.mom]].map(([k, v]) => h('div', h('b', v), h('span', k)))),
-    c.trophies.length ? h('section.block', h('h2', '獲得タイトル'), h('ul.trophies', [...c.trophies].reverse().map((x) => h('li', { class: x.key }, h('span', seasonLabel(x.year)), h('b', x.label))))) : null,
-    h('section.block', h('h2', 'シーズン成績'), h('ol.seasons',
-      live ? row(c.year, c.clubId, S.myDiv(c), c.round ? S.myRow(c).rank : null, s, s.ratingN ? s.ratingSum / s.ratingN : 0) : null,
-      seasons.map((x) => row(x.year, x.clubId, x.div, x.rank, x, x.avg)))),
-    h('section.block', h('h2', '歩み'), h('ul.moves', [...c.moves].reverse().map((m) => h('li', h('span', seasonLabel(m.year)), badge(m.clubId, 22), h('b', getClub(m.clubId).short), h('small', MOVE[m.type] ?? ''))))),
-  ];
+  return seasonRow(c.player.pos, { year: c.year, clubId: c.clubId, div: S.myDiv(c), rank: c.round ? S.myRow(c).rank : null }, s, s.ratingN ? s.ratingSum / s.ratingN : 0);
 }
 
-/** もうすぐ届く通算記録を3つ */
-function nextMarks(c) {
+const pastSeasons = (c) => [...c.history].reverse().map((x) => seasonRow(c.player.pos, x, x, x.avg));
+
+/** 獲得タイトル。同じシーズンのものは1行にまとめる */
+function trophyBlock(c) {
+  if (!c.trophies.length) return null;
+  const by = new Map();
+  for (const x of [...c.trophies].reverse()) by.set(x.year, [...(by.get(x.year) ?? []), x]);
+  return h('section.block', h('h2', '獲得タイトル'), h('ul.trophies', [...by].map(([year, list]) => h('li', h('span', seasonLabel(year)), h('p', list.map((x) => h('b', x.label)))))));
+}
+
+const moveBlock = (c) => h('section.block', h('h2', '所属クラブ'), h('ul.moves', [...c.moves].reverse().map((m) => h('li', h('span', seasonLabel(m.year)), badge(m.clubId, 22), h('b', getClub(m.clubId).short), h('small', MOVE[m.type] ?? '')))));
+
+/** 通算とシーズンごとの記録。引退後のまとめで使う */
+const careerTables = (c) => [totalsRow(c), trophyBlock(c), h('section.block', h('h2', 'シーズン成績'), h('ol.seasons', thisSeason(c), pastSeasons(c))), moveBlock(c)];
+
+/** もうすぐ届く通算記録 */
+function nextMarks(c, count = 5) {
   const { marks, totals, pos } = c.player;
-  const near = milestonesFor(pos).filter((m) => !marks.includes(m.id)).map((m) => ({ m, have: totals[m.need] })).sort((a, b) => b.have / b.m.count - a.have / a.m.count).slice(0, 3);
+  const near = milestonesFor(pos).filter((m) => !marks.includes(m.id)).map((m) => ({ m, have: totals[m.need] })).sort((a, b) => b.have / b.m.count - a.have / a.m.count).slice(0, count);
   if (!near.length) return null;
   return h('section.block', h('h2', '次の節目'), l('ul.near', near.map(({ m, have }) => h('li', h('b', m.name), h('small', `あと${NEED[m.need](m.count - have)}`), meter(have, m.count)))));
 }
@@ -21827,12 +21896,18 @@ function recordScreen(app, params) {
   app.theme(c.clubId);
   let tab = params.tab ?? 'stats';
   const el = h('main.screen.record');
-  const stats = () => { const [totals, ...rest] = careerTables(c); return [totals, nextMarks(c), rest]; };
-  const draw = () => replace(el, h('header.bar', h('h1', '記録')), tabs([['stats', '成績'], ['news', '新聞の切り抜き']], tab, (k) => { tab = k; draw(); }),
-    tab === 'stats' ? h('div.scroll', stats()) : h('div.scroll.lf', h('section.block', clipsView(c))), nav(app, 'record'));
+  const now = () => { const row = thisSeason(c); return row ? h('section.block', h('h2', '今季'), h('ol.seasons', row)) : null; };
+  const views = {
+    stats: () => h('div.scroll', totalsRow(c), now(), nextMarks(c)),
+    seasons: () => h('div.scroll', h('section.block', c.history.length ? h('ol.seasons', pastSeasons(c)) : h('p.muted', 'シーズンが終わると、ここに成績が並ぶ。'))),
+    path: () => h('div.scroll', trophyBlock(c), moveBlock(c)),
+    news: () => h('div.scroll.lf', h('section.block', clipsView(c))),
+  };
+  const draw = () => replace(el, h('header.bar', h('h1', '記録')), tabs([['stats', '成績'], ['seasons', '過去の成績'], ['path', '歩み'], ['news', '新聞']], tab, (k) => { tab = k; draw(); }), views[tab](), nav(app, 'record'));
   draw();
   return { el };
 }
+Object.assign($out, { careerTables });
 },
 
 'js/ui/options.js': ($out) => {
@@ -21843,7 +21918,7 @@ const { sfx } = $use('js/audio/sound.js');
 const { ZOOM } = $use('js/save/storage.js');
 
 /** 横並びの選択肢。items: [[値, 名前]]、note: 文、または選んだ値から文を返す関数 */
-function choice(app, key, label, items, note = null, onPick = null) {
+function choice(app, key, label, items, note = null, onPick = null, cls = '') {
   const row = h('div.seg', { role: 'group', 'aria-label': label });
   const small = note ? h('small') : null;
   const draw = () => {
@@ -21861,8 +21936,12 @@ function choice(app, key, label, items, note = null, onPick = null) {
     if (small) setText(small, typeof note === 'function' ? note(now) : note);
   };
   draw();
-  return h('div.setting', h('span', label), row, small);
+  return h('div.setting', { class: cls }, h('span', label), row, small);
 }
+
+const ONOFF = Object.freeze([[true, 'オン'], [false, 'オフ']]);
+/** オンとオフだけの項目。名前と同じ行の右に置く */
+const toggle = (app, key, label, note = null, onPick = null) => choice(app, key, label, ONOFF, note, onPick, 'toggle');
 
 /** ＋と−で変える数値。range: {min, max, step} */
 function stepper(app, key, label, range, unit, onPick = null) {
@@ -21927,15 +22006,15 @@ const cameraChoices = (app, onPick = null, notes = true) => [
 
 /** カメラの3項目を標準に戻す */
 const resetCamera = (app) => app.updateSettings({ camera: 'fix', follow: 'me', zoom: ZOOM.base });
-Object.assign($out, { controlChoice, idleChoice, cameraChoices, resetCamera });
+Object.assign($out, { toggle, controlChoice, idleChoice, cameraChoices, resetCamera });
 },
 
 'js/ui/screens/settings.js': ($out) => {
 Object.assign($out, { settingsScreen });
-const { h } = $use('js/ui/dom.js');
-const { nav } = $use('js/ui/parts.js');
-const { safeKeep } = $use('js/ui/safe-keep.js');
-const { choice, controlChoice, cameraChoices, idleChoice } = $use('js/ui/options.js');
+const { h, replace } = $use('js/ui/dom.js');
+const { nav, tabs } = $use('js/ui/parts.js');
+const { safeKeep, shouldBackup } = $use('js/ui/safe-keep.js');
+const { choice, controlChoice, cameraChoices, idleChoice, toggle } = $use('js/ui/options.js');
 const { GAME } = $use('js/config.js');
 const { LENGTHS, DIFFICULTY } = $use('js/match/constants.js');
 const { cloudState } = $use('js/save/cloud.js');
@@ -21945,10 +22024,11 @@ function settingsScreen(app, params) {
   const c = app.career;
   const fromTitle = params.from === 'title' || !c;
   app.theme(fromTitle ? null : c.clubId);
-  const keep = safeKeep(app, c ?? app.loadLocal().career ?? null);
+  const mine = c ?? app.loadLocal().career ?? null;
+  const keep = safeKeep(app, mine, () => drawTabs());
 
   const seg = (label, key, items, note = null, onPick = null) => choice(app, key, label, items, note, onPick);
-  const onoff = [[true, 'オン'], [false, 'オフ']];
+  const flip = (label, key, note = null, onPick = null) => toggle(app, key, label, note, onPick);
 
   const erase = async () => {
     const n = app.hall().length;
@@ -21960,28 +22040,42 @@ function settingsScreen(app, params) {
     app.go('title');
   };
 
-  const body = h('div.scroll',
-    h('p.settings-note', '一度変えると、次の試合からもそのまま使います。'),
-    h('section.block', h('h2', 'カメラ'), cameraChoices(app), h('p.muted', '試合中に右上のカメラボタンを押すと、画面を見ながら変えられます。')),
-    h('section.block', h('h2', '操作'), controlChoice(app), idleChoice(app),
-      seg('ボール保持中のスロー', 'focus', onoff, '簡単操作では指を離している間、テクニカル操作ではシュートを構えている間、時間がゆっくり流れます。'),
-      seg('操作ガイド', 'guide', onoff, '案内の文や、パスの通り道を画面に出します。'),
-      h('div.setting.row', h('span', '遊び方'), h('button.btn.small', { onclick: () => { app.updateSettings({ tutorial: false, tutorialTech: false, tutorialKeeper: false, tutorialKeeperTech: false }); sfx.ok(); app.toast('次の試合の前に、もう一度案内します'); } }, 'もう一度見る'))),
-    h('section.block', h('h2', '試合'),
+  /** 種類ごとに1画面。どれも、開いたらすぐ全部が見えるように分ける */
+  const panels = {
+    camera: () => h('section.block', cameraChoices(app), h('p.muted', '試合中に右上のカメラボタンを押すと、画面を見ながら変えられます。')),
+    control: () => h('section.block', controlChoice(app), idleChoice(app),
+      flip('ボール保持中のスロー', 'focus', '簡単操作では指を離している間、テクニカル操作ではシュートを構えている間、時間がゆっくり流れます。'),
+      flip('操作ガイド', 'guide', '案内の文や、パスの通り道を画面に出します。')),
+    match: () => h('section.block',
       seg('試合時間', 'length', Object.values(LENGTHS).map((x) => [x.id, x.name.split('（')[0]]), '先発で出たときの目安は、サクッとが約3分、ふつうが約4分、じっくりが約6分です。'),
       seg('難しさ', 'difficulty', Object.values(DIFFICULTY).map((x) => [x.id, x.name]), '相手の寄せの強さと、キックの補助が変わります。'),
       seg('画質', 'quality', [['auto', '自動'], ['high', '高い'], ['light', '軽い']], '動きがカクつくときは「軽い」を選んでください。次の試合から変わります。')),
-    h('section.block', h('h2', '音と振動'),
-      seg('音', 'sound', onoff), seg('音量', 'volume', [[0.35, '小'], [0.7, '中'], [1, '大']]),
-      seg('応援の太鼓と手拍子', 'chant', onoff),
-      seg('振動', 'vibrate', onoff, 'iPhoneなど、対応していない端末では振動しません。', (v) => { if (v) buzz(30, true); })),
-    h('section.block', h('h2', 'セーブ'), keep.el,
-      h('div.stack', h('button.btn', { onclick: () => { sfx.tap(); app.go('carry', { back: { name: 'settings', params } }); } }, '引き継ぎ（コードとファイル）'),
+    sound: () => h('section.block',
+      flip('音', 'sound'), seg('音量', 'volume', [[0.35, '小'], [0.7, '中'], [1, '大']]),
+      flip('応援の太鼓と手拍子', 'chant'),
+      flip('振動', 'vibrate', 'iPhoneなど、対応していない端末では振動しません。', (v) => { if (v) buzz(30, true); })),
+    save: () => h('section.block', keep.el,
+      h('div.stack', h('button.btn', { onclick: () => { sfx.tap(); app.go('carry', { back: { name: 'settings', params: { ...params, tab: 'save' } } }); } }, '引き継ぎ（コードとファイル）'),
         fromTitle ? null : h('button.btn', { onclick: () => { sfx.tap(); app.save(); app.go('title'); } }, 'タイトルへ戻る'), h('button.btn.danger-text', { onclick: erase }, 'セーブを消す'))),
-    h('p.legal', `「${GAME.title}」は、個人で楽しむための非公式ゲームです。Jリーグ、各クラブ、選手、スタジアムとは関係ありません。クラブの記章とユニフォームは独自に描いたもので、公式のものではありません。選手と監督の能力値や発言、出来事は、すべてこのゲームのための創作です。`), h('p.legal', `${GAME.title}　Ver ${GAME.version}`));
+    other: () => [h('section.block', h('div.setting.row', h('span', '遊び方の案内'), h('button.btn.small', { onclick: () => { app.updateSettings({ tutorial: false, tutorialTech: false, tutorialKeeper: false, tutorialKeeperTech: false }); sfx.ok(); app.toast('次の試合の前に、もう一度案内します'); } }, 'もう一度見る'))),
+      h('section.block', h('h2', 'このゲームについて'), h('p.legal', `「${GAME.title}」は、個人で楽しむための非公式ゲームです。Jリーグ、各クラブ、選手、スタジアムとは関係ありません。クラブの記章とユニフォームは独自に描いたもので、公式のものではありません。選手と監督の能力値や発言、出来事は、すべてこのゲームのための創作です。`), h('p.legal.version', `${GAME.title}　Ver ${GAME.version}`))],
+  };
+  let tab = params.tab ?? 'camera';
+  const head = h('div');
+  const body = h('div.scroll');
+  function drawTabs() {
+    const save = shouldBackup(mine) ? [h('i.keep-due', { role: 'img', 'aria-label': '控えのおすすめ' }), 'セーブ'] : 'セーブ';
+    replace(head, tabs([['camera', 'カメラ'], ['control', '操作'], ['match', '試合'], ['sound', '音'], ['save', save], ['other', 'その他']], tab, (k) => { tab = k; draw(); }));
+  }
+  const draw = () => {
+    drawTabs();
+    replace(body, panels[tab]());
+    body.scrollTop = 0;
+  };
+  draw();
 
   return {
-    el: h('main.screen.settings', h('header.bar', fromTitle ? h('button.back', { onclick: () => { sfx.tap(); app.go('title'); }, 'aria-label': '戻る' }) : null, h('h1', '設定')), body, fromTitle ? null : nav(app, 'settings')),
+    el: h('main.screen.settings', h('header.bar', fromTitle ? h('button.back', { onclick: () => { sfx.tap(); app.go('title'); }, 'aria-label': '戻る' }) : null, h('h1', '設定'), h('span.bar-side', '変えると自動で保存されます')), head, body, fromTitle ? null : nav(app, 'settings')),
     enter() { keep.enter(); },
     leave() { keep.leave(); },
   };
@@ -21991,13 +22085,12 @@ function settingsScreen(app, params) {
 'js/ui/screens/prematch.js': ($out) => {
 Object.assign($out, { prematchScreen });
 const { h } = $use('js/ui/dom.js');
-const { badge, pitchBoard, shortName } = $use('js/ui/parts.js');
+const { badge, pitchBoard, shortName, tabs } = $use('js/ui/parts.js');
 const { ROLE, chanceLine } = $use('js/ui/labels.js');
 const { prepareDay, closeDay, skipRounds } = $use('js/ui/matchday.js');
 const S = $use('js/career/season.js');
 const { missionDef, toneOf } = $use('js/career/training.js');
 const { formatDate } = $use('js/data/leagues.js');
-const { playerOvr } = $use('js/career/growth.js');
 const { sfx } = $use('js/audio/sound.js');
 
 function prematchScreen(app) {
@@ -22015,8 +22108,12 @@ function prematchScreen(app) {
   const longMission = day.plays && c.life.mission ? missionDef(c.life.mission.id) : null;
 
   const spots = team.players.map((p, i) => ({ x: team.slots[i].x, y: team.slots[i].y, num: p.num, name: shortName(p.name), me: Boolean(p.isUser) }));
-  const compare = (label, a, b, high = true) => h('div', { class: a === b || a == null || b == null ? '' : (a > b) === high ? 'win' : 'lose' }, h('b', a ?? '−'), h('span', label), h('b', b ?? '−'));
+  /** 自分のクラブ（左）と相手（右）の比べ。line は棒の長さにする0〜1の値（左、右） */
+  const compare = (label, a, b, high = true, line = [0, 0]) => h('div', { class: a === b || a == null || b == null ? '' : (a > b) === high ? 'win' : 'lose' }, h('b', a ?? '−'), h('span', label), h('b', b ?? '−'),
+    h('i.l', h('u', { style: { width: `${Math.round(line[0] * 100)}%` } })), h('i.r', h('u', { style: { width: `${Math.round(line[1] * 100)}%` } })));
   const started = c.round > 0;
+  /** 順位や勝点は、開幕するまで差がないので、棒を出さない（known が false） */
+  const share = (f, known = started) => (known ? [us.id, opp.id].map((id) => Math.max(0.04, Math.min(1, f(id)))) : [0, 0]);
 
   const back = () => { sfx.tap(); app.go('hub'); };
   const kickoff = () => { sfx.ok(); app.go('match', { day }); };
@@ -22027,22 +22124,34 @@ function prematchScreen(app) {
   };
   const watch = () => { sfx.ok(); app.go('result', closeDay(app, day, null)); };
 
-  const side = (club) => h('button', { onclick: () => { sfx.tap(); app.go('club', { id: club.id, back: { name: 'prematch' } }); } }, badge(club.id, 60), h('b', club.short), club.manager ? h('small', club.manager, h('wbr'), '監督') : null);
+  const side = (club) => h('button', { onclick: () => { sfx.tap(); app.go('club', { id: club.id, back: { name: 'prematch' } }); } }, badge(club.id, 50), h('b', club.short), club.manager ? h('small', club.manager, h('wbr'), '監督') : null);
+
+  const views = {
+    compare: () => [
+      day.mission || longMission ? h('section.block.tasks', day.mission ? h('p', h('span', '今日の課題'), h('b', day.mission.text)) : null, longMission ? h('p', h('span', '監督の課題'), h('b', longMission.text)) : null) : null,
+      h('section.block', h('div.compare',
+        compare('順位', started ? rowOf(us.id)?.rank : null, started ? rowOf(opp.id)?.rank : null, false, share((id) => (21 - rowOf(id).rank) / 20)),
+        compare('勝点', rowOf(us.id)?.pts, rowOf(opp.id)?.pts, true, share((id) => rowOf(id).pts / Math.max(1, table[0].pts))),
+        compare('戦力', Math.round(c.world.str[us.id]), Math.round(c.world.str[opp.id]), true, share((id) => (c.world.str[id] - 40) / 50, true)),
+        compare('得失点差', rowOf(us.id)?.gd, rowOf(opp.id)?.gd, true, share((id) => (rowOf(id).gd + 30) / 60))),
+      h('p.wary', h('span', '要注意'), h('b', rival.name), h('span', `${rival.pos}　総合${Math.round(rival.ovr)}`)))],
+    eleven: () => [h('section.grow.plan', pitchBoard(spots)), day.plays && sel.role === 'bench' ? h('p.muted', 'あなたはベンチから。投入の合図を待つ。') : null],
+  };
+  let tab = 'compare';
+  const head = h('div');
+  const body = h('div.scroll');
+  const draw = () => {
+    head.replaceChildren(tabs([['compare', '見くらべ'], ['eleven', `先発（${sel.form}）`]], tab, (k) => { tab = k; draw(); }));
+    body.replaceChildren(...views[tab]().filter(Boolean));
+    body.scrollTop = 0;
+  };
+  draw();
 
   const el = h('main.screen.prematch',
     h('header.bar', h('button.back', { onclick: back, 'aria-label': '戻る' }), h('h1', day.label), h('span.bar-side', day.isHome ? 'ホーム' : 'アウェイ')),
-    h('div.scroll',
-      h('section.versus', side(us), h('div.where', h('b', day.venue.name), h('span', formatDate(day.date)), h('span', `${day.crowd.toLocaleString('ja-JP')}人`)), side(opp)),
-      h('section.block.call', { class: `role-${sel.role}` }, h('strong', role), h('p', sel.chance ? `抜擢だ。${chanceLine(sel, c.player.form)}` : roleLine)),
-      day.mission ? h('section.mission', h('span', '今日の課題'), h('b', day.mission.text)) : null,
-      longMission ? h('section.mission.long', h('span', '進行中のミッション'), h('b', longMission.text)) : null,
-      h('section.block', h('h2', `${us.short}の先発（${sel.form}）`), pitchBoard(spots), day.plays && sel.role === 'bench' ? h('p.muted', 'あなたはベンチから。投入の合図を待つ。') : null),
-      h('section.block', h('h2', '比較'), h('div.compare',
-        compare('順位', started ? rowOf(us.id)?.rank : null, started ? rowOf(opp.id)?.rank : null, false),
-        compare('勝点', rowOf(us.id)?.pts, rowOf(opp.id)?.pts),
-        compare('戦力', Math.round(c.world.str[us.id]), Math.round(c.world.str[opp.id])),
-        compare('得失点差', rowOf(us.id)?.gd, rowOf(opp.id)?.gd)),
-      h('p.muted', `警戒：${rival.name}（${rival.pos}・総合${Math.round(rival.ovr)}）　あなた：総合${Math.floor(playerOvr(c.player))}・${toneOf(c.life.tone).name}`))),
+    h('section.versus', side(us), h('div.where', h('b', day.venue.name), h('span', formatDate(day.date)), h('span', `${day.crowd.toLocaleString('ja-JP')}人`)), side(opp)),
+    h('section.call', { class: `role-${sel.role}` }, h('strong', role), h('p', sel.chance ? `抜擢だ。${chanceLine(sel, c.player.form)}` : roleLine), day.plays ? h('p.feel', h('small', '調子'), h('b', toneOf(c.life.tone).name)) : null),
+    head, body,
     h('div.cta.solo', day.plays
       ? [h('button.btn.side', { onclick: auto }, 'おまかせ'), h('button.btn.big.primary', { onclick: kickoff }, sel.role === 'start' ? 'スタジアムへ' : 'ベンチへ向かう')]
       : h('button.btn.big.primary', { onclick: watch }, '試合結果を見る')));
@@ -23904,7 +24013,7 @@ function legendsScreen(app, params) {
       h('div.scroll', hall.length ? l('ol.legends', hall.map((r, i) => h('li', h('button', { onclick: () => { sfx.tap(); detail(r); } },
         h('b.lg-no', i + 1), badge(r.clubId, 40),
         h('span.lg-row', h('small', `${spanLabel(r.from, r.to)}　${posName(r.pos)}`), h('strong', { style: { '--n': Math.max(3, widthOf(r.name)).toFixed(2) } }, document.createTextNode(r.name)), h('small', rankName(r.score))),
-        h('span.lg-sum', h('b', isKeeper(r.pos) ? r.totals.cleans ?? 0 : r.totals.goals), h('small', isKeeper(r.pos) ? '無失点' : '得点'), h('b', r.totals.apps), h('small', '試合')))))) : h('p.muted.pad', 'まだ引退した選手はいない。最初のひとりは、いまのあなたのキャリアだ。'), hall.length ? tops() : null));
+        h('span.lg-sum', h('b', isKeeper(r.pos) ? r.totals.cleans ?? 0 : r.totals.goals), h('small', isKeeper(r.pos) ? '無失点' : '得点'), h('b', r.totals.apps), h('small', '試合')))))) : h('p.muted.vacant', 'まだ引退した選手はいない。最初のひとりは、いまのあなたのキャリアだ。'), hall.length ? tops() : null));
   };
   const detail = (r) => {
     app.theme(r.clubId);
@@ -23919,7 +24028,7 @@ function legendsScreen(app, params) {
 Object.assign($out, { playoffScreen, winterScreen, reviewScreen, transferScreen });
 // シーズンの節目：プレーオフ、冬の中断、総括、移籍市場（引退は farewell.js）
 const { h, replace, setText } = $use('js/ui/dom.js');
-const { badge, divTag, ratingChip } = $use('js/ui/parts.js');
+const { badge, divTag, ratingChip, tabs } = $use('js/ui/parts.js');
 const { brackets } = $use('js/ui/bracket.js');
 const { backstage } = $use('js/ui/screens/ceremony.js');
 const { lastSummer } = $use('js/ui/screens/farewell.js');
@@ -23943,6 +24052,7 @@ function playoffScreen(app) {
   if (c.phase !== 'playoff' && c.phase !== 'review') return away(app, 'hub');
   app.theme(c.clubId);
   const el = h('main.screen.playoff');
+  const shown = {};
   const draw = () => {
     const div = S.myDiv(c);
     const row = S.myRow(c);
@@ -23958,7 +24068,7 @@ function playoffScreen(app) {
     replace(el, h('header.bar', h('h1', '昇格プレーオフ'), h('span.bar-side', stage)),
       h('div.scroll', h('section.block.call', badge(c.clubId, 44), h('div', h('p', `${DIVISIONS[div].short} 年間順位`), h('strong', `${row.rank}位`))),
         fx ? h('p.lead.strong', `次は${c.po.stage === 0 ? '準決勝' : '決勝'}。${getClub(fx.home === c.clubId ? fx.away : fx.home).short}に${fx.home === c.clubId ? '引き分け以上で勝ち上がる' : '90分で勝たなければ終わる'}。`) : null,
-        brackets(c, div)),
+        brackets(c, div, shown)),
       h('div.cta.solo', h('button.btn.big.primary', { onclick: next }, over ? 'シーズンの総括へ' : fx ? `${stage}へ臨む` : `${stage}の結果を見る`)));
   };
   draw();
@@ -23967,13 +24077,26 @@ function playoffScreen(app) {
 
 // ---- オファー ------------------------------------------------------------
 
+/**
+ * 行き先の札。選ぶと広がって、条件の名前と競争の見通しまで見せる
+ * @param o {clubId, title, div, terms: [立場, 年俸, 契約] の [名前, 値, いまより良ければ 'up'], might: 戦力, text: 選んだときの一言}
+ */
 function offerCard(c, o, picked, onPick) {
-  const club = getClub(o.clubId);
-  const div = c.phase === 'transfer' ? S.nextDivision(c, o.clubId) : c.world.div[o.clubId];
+  const better = o.might !== null && o.might > c.world.str[c.clubId] ? 'up' : '';
+  const might = o.might === null ? null : Math.round(o.might);
   return h('button.offer', { class: picked ? 'on' : '', 'aria-pressed': picked ? 'true' : 'false', onclick: onPick },
-    badge(o.clubId, 46), h('span.offer-main', h('b', club.name), h('small', divTag(div), ` ${club.town}`), h('span', `${o.role}　${formatMan(o.salary)}　${o.type === 'loan' ? '期限付き' : `${o.years}年契約`}`), h('span.offer-battle', battleAt(c, o.clubId).summary)),
-    h('strong', Math.round(c.world.str[o.clubId]), h('small', '戦力')));
+    h('span.offer-head', badge(o.clubId, picked ? 46 : 40), h('span', h('b', o.title),
+      picked || !o.terms ? h('small', divTag(o.div), getClub(o.clubId).town) : h('small.brief', divTag(o.div), o.terms.map(([, v, cls = '']) => h('span', { class: cls }, v)))),
+    picked || might === null ? null : h('span.might', { class: better }, h('small', '戦力'), h('strong', might))),
+    picked && o.terms ? h('span.terms', [...o.terms, ['戦力', might, better]].map(([k, v, cls = '']) => h('span', { class: cls }, h('small', k), h('b', v)))) : null,
+    picked && o.text ? h('span.offer-battle', o.text) : null);
 }
+
+/** 届いたオファー1つぶんの札の中身 */
+const offerOf = (c, o) => ({
+  clubId: o.clubId, title: getClub(o.clubId).name, div: c.phase === 'transfer' ? S.nextDivision(c, o.clubId) : c.world.div[o.clubId], might: c.world.str[o.clubId], text: battleAt(c, o.clubId).summary,
+  terms: [['立場', o.role], ['年俸', formatMan(o.salary), o.salary > c.player.salary ? 'up' : ''], ['契約', o.type === 'loan' ? '期限付き' : `${o.years}年`]],
+});
 
 /**
  * 移籍が決まったあとのキャリアと、お披露目の見せ場を返す関数を作る（backstage に渡す）。キャリアの写しを進めるので、決めるまでは何も変わらない
@@ -24008,8 +24131,8 @@ function winterScreen(app) {
     draw();
   };
   const draw = () => {
-    replace(list, h('button.offer', { class: pick === null ? 'on' : '', 'aria-pressed': pick === null ? 'true' : 'false', onclick: () => choose(null) }, badge(c.clubId, 46), h('span.offer-main', h('b', `${getClub(c.clubId).short}に残る`), h('span', '後半戦もこのクラブで戦う'))),
-      c.offers.map((o) => offerCard(c, o, pick === o.id, () => choose(o.id))));
+    replace(list, offerCard(c, { clubId: c.clubId, title: `${getClub(c.clubId).short}に残る`, div: S.myDiv(c), terms: null, might: c.world.str[c.clubId], text: '後半戦もこのクラブで戦う。' }, pick === null, () => choose(null)),
+      c.offers.map((o) => offerCard(c, offerOf(c, o), pick === o.id, () => choose(o.id))));
     setText(btn, pick ? '移籍して後半戦へ' : '後半戦へ');
   };
   btn.addEventListener('click', async () => {
@@ -24059,15 +24182,27 @@ function reviewScreen(app) {
   const mood = r.rank === 1 || r.promoted ? 'glory' : r.relegated ? 'fall' : '';
   const names = (ids) => h('ul.names', ids.map((id) => h('li', { class: id === c.clubId ? 'me' : '' }, badge(id, 24), getClub(id).short)));
   const go = () => { sfx.ok(); S.openTransferWindow(c); mergeRumorOffer(c); app.save(); app.go('transfer'); };
+  /** 自分の1年と、リーグ全体の2画面 */
+  const views = {
+    mine: () => [h('section.totals', tallies(c.player.pos, s).map(([k, v]) => h('div', h('b', v), h('span', k))), h('div', ratingChip(r.avg), h('span', '平均採点'))),
+      h('section.block', h('h2', '表彰'), r.awards.length ? h('ul.trophies', r.awards.map((a) => h('li', { class: a.key }, h('b', a.label)))) : h('p.muted', '今季の表彰はなし。来季こそ、名前を呼ばれよう。'))],
+    league: () => [h('section.block', h('h2', '王者'), h('div.champs', [0, 1, 2, 3].map((d) => h('div', h('small', DIVISIONS[d].short), badge(r.ranks[d][0], 34), h('b', getClub(r.ranks[d][0]).short))))),
+      h('section.block', h('h2', '来季、入れ替わるクラブ'), h('dl.swaps',
+        [['J2 → J1', r.up[1]], ['J1 → J2', r.down[0]], ['J3 → J2', r.up[2]], ['J2 → J3', r.down[1]]].map(([k, ids]) => h('div', h('dt', document.createTextNode(k)), h('dd', names(ids))))))],
+  };
+  let tab = 'mine';
+  const head = h('div');
+  const body = h('div.scroll');
+  const draw = () => {
+    replace(head, tabs([['mine', 'あなたの1年'], ['league', 'リーグ全体']], tab, (k) => { tab = k; draw(); }));
+    replace(body, views[tab]());
+    body.scrollTop = 0;
+  };
+  draw();
   return {
     el: h('main.screen.review', { class: mood },
-      h('section.final', h('p', `${seasonLabel(c.year)} ${DIVISIONS[r.div].name}`), badge(c.clubId, 86), h('h1', wordmark(word)), h('p', r.rank === 1 && r.promoted ? `${club.name}　${DIVISIONS[r.div - 1].short}昇格` : `${club.name}　年間${r.rank}位`)),
-      h('div.scroll',
-        h('section.totals', tallies(c.player.pos, s).map(([k, v]) => h('div', h('b', v), h('span', k))), h('div', ratingChip(r.avg), h('span', '平均採点'))),
-        r.awards.length ? h('section.block', h('h2', '表彰'), h('ul.trophies', r.awards.map((a) => h('li', { class: a.key }, h('b', a.label))))) : null,
-        h('section.block', h('h2', '王者'), h('div.champs', [0, 1, 2, 3].map((d) => h('div', h('small', DIVISIONS[d].short), badge(r.ranks[d][0], 34), h('b', getClub(r.ranks[d][0]).short))))),
-        h('section.block', h('h2', '来季、入れ替わるクラブ'),
-          h('h3', 'J2からJ1へ'), names(r.up[1]), h('h3', 'J1からJ2へ'), names(r.down[0]), h('h3', 'J3からJ2へ'), names(r.up[2]), h('h3', 'J2からJ3へ'), names(r.down[1]))),
+      h('section.final', h('p', `${seasonLabel(c.year)} ${DIVISIONS[r.div].name}`), badge(c.clubId, 64), h('h1', wordmark(word)), h('p', r.rank === 1 && r.promoted ? `${club.name}　${DIVISIONS[r.div - 1].short}昇格` : `${club.name}　年間${r.rank}位`)),
+      head, body,
       h('div.cta.solo', acts.length ? h('button.btn.side', { onclick: () => { sfx.tap(); show(); } }, 'あの瞬間') : null, h('button.btn.big.primary', { onclick: go }, '移籍市場へ'))),
   };
 }
@@ -24096,10 +24231,11 @@ function transferScreen(app) {
     draw();
   };
   const draw = () => {
-    replace(list, st.released ? null : h('button.offer', { class: pick === null ? 'on' : '', 'aria-pressed': pick === null ? 'true' : 'false', onclick: () => choose(null) },
-      badge(st.clubId, 46), h('span.offer-main', h('b', st.returning ? `${stayClub.short}へ復帰` : st.renew ? `${stayClub.short}と契約更新` : `${stayClub.short}に残る`), h('small', divTag(st.div), ` ${stayClub.town}`), h('span', `${formatMan(st.salary)}　${st.renew ? `${st.years}年契約` : `契約残り${st.years}年`}`)),
-      h('strong', Math.round(c.world.str[st.clubId]), h('small', '戦力'))),
-    c.offers.map((o) => offerCard(c, o, pick === o.id, () => choose(o.id))));
+    replace(list, st.released ? null : offerCard(c, {
+      clubId: st.clubId, title: st.returning ? `${stayClub.short}へ復帰` : st.renew ? `${stayClub.short}と契約更新` : `${stayClub.short}に残る`, div: st.div, might: c.world.str[st.clubId],
+      terms: [st.returning ? null : ['立場', 'いまのまま'], ['年俸', formatMan(st.salary), st.salary > p.salary ? 'up' : ''], ['契約', st.renew ? `${st.years}年` : `残り${st.years}年`]].filter(Boolean),
+    }, pick === null, () => choose(null)),
+    c.offers.map((o) => offerCard(c, offerOf(c, o), pick === o.id, () => choose(o.id))));
     btn.disabled = pick === undefined;
     setText(btn, pick === undefined ? '行き先を選ぶ' : pick === null ? '来季へ' : '移籍して来季へ');
   };
@@ -24134,7 +24270,7 @@ function transferScreen(app) {
     leave: wings.drop,
     el: replace(el, h('header.bar', h('h1', '夏の移籍市場'), h('span.bar-side', `${p.age}歳`)),
       h('div.scroll',
-        h('p.lead', st.released ? `${stayClub.short}との契約は更新されなかった。次の行き先を選ぶ。` : c.offers.length ? `${c.offers.length}つのクラブが声をかけてきた。` : 'オファーは届かなかった。来季、見返すしかない。'),
+        h('p.lead', st.released ? `${stayClub.short}との契約は更新されなかった。次の行き先を選ぶ。` : c.offers.length ? `${c.offers.length}つのクラブが声をかけてきた。緑は、いまより良い条件。` : 'オファーは届かなかった。来季、見返すしかない。'),
         list,
         p.age >= S.RETIRE_FROM ? h('button.btn.danger-text', { id: 'quit', onclick: quit }, '現役を引退する') : null),
       h('div.cta.solo', btn)),
