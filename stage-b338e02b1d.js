@@ -153,7 +153,7 @@ function readPlayer(e, p, m, lead, dt, joy, real) {
     const side = d.kami ? d.side : Math.sign(d.x - p.x) || Math.sign(p.vx) || 1;
     m.diveSide = k > 0.02 ? m.diveSide ?? side : null;
     if (d.form === 'block') { s.act = { kind: 'spread', t: k, side: local(side) }; m.wide = 0.42; m.wideSide = s.act.side; }
-    else if (k > 0) s.dive = { k, side: local(m.diveSide ?? side), z: d.z ?? 1, big: Boolean(d.big), reach: d.form === 'dive' && d.big ? 1 : d.kami ? 0.45 : clamp(Math.abs(d.x - p.x), 0, 0.6) };
+    else if (k > 0) s.dive = { k, side: local(m.diveSide ?? side), z: d.z ?? 1, big: Boolean(d.big), lean: d.lean ?? 1, reach: d.form === 'dive' && d.big ? 1 : d.kami ? d.reach ?? 0.45 : clamp(Math.abs(d.x - p.x), 0, 0.6) };
   } else {
     m.diveSide = null;
     if (m.wide > 0) { m.wide -= dt; if (e.owner !== p && p.down <= 0) s.act = { kind: 'spread', t: clamp(m.wide / 0.12, 0, 1), side: m.wideSide }; } // 面を広げて止めたあと、少しだけその形が残る
@@ -4159,6 +4159,7 @@ Object.assign($out, { DETAIL });
 //   2. キックや滑りこみは、型に上書きする姿勢を時間の割合で決める
 //   3. 角度をなめらかに寄せたあと、体の各部の高さを実際に計算し（#reach）、いちばん低い所がちょうど芝に触れる高さへ腰を置く。
 //      立っていても倒れていても同じ計算なので、浮いたり沈んだりしない
+const { jumpUp, leapPose, overhead } = $use('js/core/leap.js');
 const { J, JOINTS, RIG } = $use('js/player/rig-3d.js');
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -4598,33 +4599,31 @@ class Motion {
     const z = clamp(d.z ?? 1, 0.1, 2.5);
     const [near, far] = s > 0 ? [LEFT, RIGHT] : [RIGHT, LEFT]; // near=飛ぶ側
     if (d.big) {
-      const e = ease(Math.min(1, k * 1.15));
       if (k >= 1) this.air += dt;
-      const tilt = lerp(1.46, 0.82, clamp((z - 0.3) / 1.9, 0, 1) ** 1.3);
-      const fall = clamp(this.air / 0.34, 0, 1);
-      w[J.rootZ] = -s * lerp(0.2, lerp(tilt, 1.46, fall), e);
+      const p = leapPose({ k, z, reach: d.reach ?? 0.25 }, this.air); // 腰の位置と体の傾きは、止めたかどうかの判定と同じ式
+      const { e, fall } = p;
+      w[J.rootZ] = -s * p.turn;
       for (const m of BOTH) { w[m.arm] = lerp(-1.5, -2.88, e); w[m.armZ] = m.side * lerp(0.2, 0.06, e); w[m.el] = lerp(-0.9, -0.1, e) - 0.3 * fall; w[m.fore] = 0.1; }
       // 蹴った脚は伸びて残り、上の脚はひざを引きつける
       w[near.hip] = lerp(-0.7, 0.16, e); w[near.knee] = lerp(1.05, 0.2, e) + 0.3 * fall; w[near.ank] = lerp(-0.2, 0.7, e);
       w[far.hip] = lerp(-0.5, -0.92, e); w[far.knee] = lerp(0.9, 1.28, e); w[far.ank] = 0.45; w[far.hipZ] = far.side * 0.06; w[near.hipZ] = near.side * 0.04;
       w[J.torsoX] = lerp(0.25, -0.04, e) + 0.2 * fall; w[J.headX] = -0.2 * e; w[J.torsoZ] = s * 0.12 * e;
-      // 腰の高さ：伸ばした手の先（腰から約1m先）が、ボールの高さに来るように。そのあとは重力で落ちる
-      const hip = Math.max(0, z - 1.02 * Math.cos(tilt));
-      this.aside = s * lerp(0, (d.reach ?? 0.25) - 1.02 * Math.sin(tilt), ease(k));
-      return { lift: 0, hover: Math.max(0, lerp(0.6, hip, ease(k * 1.2)) - 4.9 * this.air * this.air), hub: ease(k * 1.4) };
+      this.aside = s * p.x;
+      return { lift: 0, hover: p.y, hub: ease(k * 1.4) };
     }
     const up = clamp(z / 2.2, 0, 1);
-    w[J.rootZ] = -s * 0.2 * k; w[near.hipZ] = near.side * 0.3 * k;
+    const tip = k * (d.lean ?? 1); // 正面の球なら、傾かずに受ける
+    w[J.rootZ] = -s * 0.2 * tip; w[near.hipZ] = near.side * 0.3 * tip;
     if (up < 0.3) { // 足もとの球は、片ひざを落として両手ですくう
       w[near.hip] = -1.5; w[near.knee] = 1.75; w[near.ank] = -0.25; w[far.hip] = -0.35; w[far.knee] = 1.75; w[far.ank] = 0.35; w[far.hipY] = far.side * 0.3;
       w[J.hipsX] = 0.3; w[J.torsoX] = 0.66; w[J.headX] = -0.1;
       for (const m of BOTH) { w[m.arm] = -0.78; w[m.armZ] = m.side * 0.02; w[m.el] = -0.3; w[m.fore] = 0.1; }
       return { lift: 0, hub: 0, hover: 0 };
     }
-    const high = clamp((up - 0.55) / 0.4, 0, 1);
+    const high = overhead(z);
     for (const m of BOTH) { w[m.arm] = lerp(-1.02, -2.82, high); w[m.armZ] = m.side * 0.06; w[m.el] = lerp(-0.85, -0.3, high); w[m.fore] = 0.15; w[m.hip] = -0.36 * (1 - high); w[m.knee] = 0.6 * (1 - high) + 0.1; w[m.ank] = -0.26 * (1 - high) + 0.4 * high; }
     w[J.torsoX] = 0.16 * (1 - high); w[J.headX] = -0.25 * high;
-    return { lift: high * Math.sin(k * Math.PI) * 0.34, hub: 0, hover: 0 };
+    return { lift: jumpUp(k, z), hub: 0, hover: 0 };
   }
 
   /** 両腕でボールを胸に抱える */
@@ -8611,11 +8610,9 @@ class CurveView {
     }
     if (d.gk) {
       const g = d.gk;
-      if (g.dive > 0 && !this.leap) this.leap = { z: clamp(b.z, 0.4, 2), big: Math.abs((g.aim ?? 0) - g.x) > 0.5 };
-      if (g.dive === 0) this.leap = null;
-      this.gk.x = g.x - g.side * g.dive * 0.55; // 伸ばした手の先が、止められる範囲の端に来る
+      this.gk.x = g.x; // 置き場所も跳び方も、判定に使った値をそのまま使う。ここで足し引きすると、届いていない球が止まって見える
       this.gk.y = P.HL - 0.45;
-      this.gk.state = g.dive > 0 ? { speed: 0, dive: { k: g.dive, side: g.side, reach: 1.1, ...this.leap } } : { speed: Math.abs(g.v), ready: 1 };
+      this.gk.state = g.k > 0 ? { speed: 0, dive: g } : { speed: Math.abs(g.v), ready: 1 };
     }
     // ゴールまではピントを合わせ、その先の客席をぼかす。蹴った瞬間は、景色がゴールへ向かって流れる
     const from = Math.max(12, rig.goalDepth + 2.4);
