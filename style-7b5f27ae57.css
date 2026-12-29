@@ -627,6 +627,7 @@ div.boot p { margin: 0 0 22px; line-height: 1.8; }
 /* 見出しの帯：地と同じ色に、クラブの色の細い線だけを引く */
 .bar { flex: none; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: calc(8px + var(--top)) 16px 8px; background: var(--deep); box-shadow: inset 0 -2px 0 var(--edge); }
 .bar h1 { font: 700 21px/1.3 var(--text); flex: 1; min-width: 0; }
+.bar .club-title { font-size: clamp(15px, calc((min(100vw, 540px) - 160px) / var(--n)), 21px); } /* 長い正式名称が、「千｜葉」のように途中で折れないようにする。160px は、戻るボタンと右の「J1リーグ」と余白 */
 .bar-side { font: 700 15px/1.2 var(--num); color: var(--sub); white-space: nowrap; }
 .back { width: 44px; height: 44px; margin: -6px 0 -6px -12px; font-size: 0; display: grid; place-items: center; }
 .back::before { content: ""; width: 12px; height: 12px; margin-left: 6px; border: solid currentColor; border-width: 0 0 3px 3px; transform: rotate(45deg); }
@@ -709,8 +710,8 @@ button.item:active { background: var(--raise); }
 .nav svg { fill: currentColor; }
 .nav button.on { color: #fff; }
 .nav button.on::before { content: ""; position: absolute; top: 0; left: 50%; width: 28px; height: 3px; margin-left: -14px; background: var(--mark); }
-.nav-dot { position: absolute; top: 8px; left: calc(50% + 11px); width: 8px; height: 8px; border-radius: 50%; background: var(--mark); }
-.keep-due { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--mark); vertical-align: 1px; }
+.nav-dot { position: absolute; top: 8px; left: calc(50% + 11px); width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
+.keep-due { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--amber); vertical-align: 1px; }
 .keep-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 12px; }
 .keep-two .btn { padding: 8px 10px; }
 .keep-tip { margin-top: 8px; }
@@ -756,16 +757,23 @@ button.clubcell { width: 100%; min-height: 44px; margin: -8px 0; }
 .legend .z-po { background: #8a5a06; }
 .legend .z-down { background: var(--bad-bg); }
 
-.board { position: relative; width: 100%; aspect-ratio: 68 / 82; background: repeating-linear-gradient(0deg, #1c4a35 0 10%, #1a4431 10% 20%); overflow: hidden; }
+.board { container: board / size; position: relative; width: 100%; aspect-ratio: 68 / 82; background: repeating-linear-gradient(0deg, #1c4a35 0 10%, #1a4431 10% 20%); overflow: hidden; }
 /* 図だけのタブでは、空いている高さいっぱいに広げる */
 .grow.plan > .board { flex: 1 1 0; aspect-ratio: auto; min-height: 310px; max-height: 560px; }
 .board-lines { position: absolute; inset: 0; width: 100%; height: 100%; }
 .board-lines path, .board-lines ellipse { stroke: rgba(255, 255, 255, .34); stroke-width: .45; }
-.spot { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 44px; min-height: 44px; justify-content: center; }
+/* --foot=下の端から、いちばん下の札のまんなかまで。--tall=札1つの高さ（番号と名前） */
+.spot { --foot: 28px; --tall: 46px; position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 44px; min-height: 44px; justify-content: center; }
 .spot b { display: grid; place-items: center; min-width: 32px; height: 28px; padding: 0 8px; background: var(--deep); color: #fff; font: 800 18px/1 var(--num); }
 .spot span { font-size: 13px; line-height: 1.15; color: #fff; white-space: nowrap; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
 .spot.me b { background: var(--mark); color: var(--on); }
 button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
+@container board (max-height: 420px) {
+  div.spot { --foot: 20px; --tall: 37px; gap: 1px; min-height: 0; }
+  div.spot b { min-width: 28px; height: 22px; padding: 0 6px; font-size: 16px; }
+  div.spot span { line-height: 1.1; }
+}
+@media (max-width: 350px) { .spot span { font-size: 12px; letter-spacing: -.04em; } }
 
 .cards { display: grid; gap: 8px; }
 .card { background: var(--card); padding: 12px 16px; display: grid; gap: 2px; min-height: 60px; text-align: left; box-shadow: inset 0 0 0 1px var(--line); }
@@ -825,15 +833,17 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 @media (min-aspect-ratio: 9/14) { .logo { --logo-w: min(53vw, 240px, 30dvh, var(--fit)); } }
 
 .title-foot { position: relative; padding: 0 16px calc(4px + var(--bottom)); display: grid; gap: 4px; }
-.title-menu { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.title-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .title-menu .btn { min-height: 44px; padding: 4px 18px; background: linear-gradient(rgba(38, 54, 92, .78), rgba(16, 26, 50, .82)); color: #fff; font: italic 800 18px/1.1 var(--display); letter-spacing: .02em; }
 .title-menu .btn:active { background: rgba(48, 66, 106, .8); }
 .title-menu .btn.wide { grid-column: 1 / -1; }
 .title-menu .btn.primary { background: var(--mark); color: var(--on); }
 .title-menu .btn.wide { min-height: 52px; font-size: 24px; }
 .title-menu .btn:disabled { color: rgba(255, 255, 255, .5); }
-.title-menu .btn .t { flex: 1; display: grid; text-align: left; gap: 0; min-width: 0; }
-.title-menu .btn small { font: 700 13px/1.35 var(--text); letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title-menu .btn .t { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); text-align: left; gap: 0; min-width: 0; }
+.title-menu .btn small { display: flex; gap: 1em; font: 700 13px/1.35 var(--text); letter-spacing: 0; white-space: nowrap; }
+.title-menu .btn small > * { flex: none; }
+.title-menu .btn small > :first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* 入りきらないときは、日付ではなく名前のほうを縮める */
 .title-menu .resume { justify-content: flex-start; padding-left: 24px; }
 .title-new { min-height: 44px; margin-bottom: 4px; font-size: 14px; }
 .title-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; }
@@ -923,6 +933,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .leaders strong { min-width: 30px; font: italic 800 25px/1 var(--num); text-align: right; }
 .leaders .me { background: var(--lift); }
 .leaders .me :is(small, .n) { color: #fff; }
+@media (max-width: 350px) { .leaders li { gap: 7px; } .leaders b { font-size: 14px; letter-spacing: -.04em; } }
 
 .bracket h2 { margin-bottom: 4px; font: 700 16px/1.4 var(--text); }
 .brackets { margin: 0 -16px; }
@@ -982,6 +993,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .versus button { align-content: start; }
 .versus small { font-size: 13px; line-height: 1.35; color: var(--sub); }
 .versus b { font-size: 18px; line-height: 1.35; }
+.versus button b { font-size: clamp(13px, calc((min(100vw, 540px) - 32px) / 3.4 / var(--n)), 18px); } /* 長いクラブ名が、まん中の会場の名前に重ならないようにする。3.4 は、3つの列の幅の合計 */
 .versus .where { align-self: center; }
 @media (max-height: 700px) { .versus { padding: 8px 10px; } .versus button { gap: 2px; } .versus button small { display: none; } .versus .badge { height: 40px; width: auto; } .call { min-height: 52px; padding: 4px 16px; } }
 @media (max-width: 350px) { .versus { grid-template-columns: minmax(96px, 1fr) minmax(0, 1fr) minmax(96px, 1fr); padding: 14px 6px 12px; } }
@@ -1053,12 +1065,12 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .pcard + .tabs { box-shadow: inset 0 2px 0 var(--edge); }
 .record .tabs, .standings .bar + div > .tabs:first-child { box-shadow: none; }
 /* 契約の条件。3つを横に並べる */
-.deal { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 10px; }
+.deal { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; } /* 億の金額が並ぶと1行に入らないので、入らない分は次の行へ送る */
 .deal dt { font-size: 14px; line-height: 1.4; color: var(--sub); }
 .deal dd { font-size: 19px; line-height: 1.35; white-space: nowrap; }
 .deal .amber { color: var(--amber); }
 .deal + .muted { margin-top: 8px; }
-@media (max-width: 350px) { .deal { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 350px) { .deal { display: grid; grid-template-columns: 1fr 1fr; } }
 .tab-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .seasons li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
 .seasons li:last-child { border: 0; }
@@ -1116,11 +1128,10 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .offer-head > span { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .offer-head b { font-size: 18px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .offer.on .offer-head b { font-size: 19px; }
-.offer-head .brief { display: flex; align-items: center; gap: 10px; color: var(--ink); }
+.offer-head .brief { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--ink); } /* 年俸が高いと1行に入らない。契約（期限付き・年数）が切れないように折り返す */
 .offer-head .brief .div-tag { margin: 0; }
 .offer-head .brief .up { color: var(--good); }
 .offer-head .brief wbr { display: none; }
-@media (max-width: 350px) { .offer-head .brief { flex-wrap: wrap; gap: 2px 8px; } }
 .offer-head .might { flex: none; justify-items: center; gap: 1px; }
 .might small { font-size: 13px; } .might strong { font: italic 800 26px/1 var(--num); }
 .might.up strong { color: var(--good); }
@@ -1132,6 +1143,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .terms small { font-size: 13px; line-height: 1.3; color: var(--sub); }
 .terms b { font: 700 17px/1.25 var(--text); letter-spacing: -.02em; white-space: nowrap; }
 .terms .up b { color: var(--good); }
+@media (max-width: 350px) { .terms > span { padding-left: 7px; } .terms b { font-size: 15px; letter-spacing: -.05em; } }
 .offer-battle { font-size: 14px; line-height: 1.55; color: var(--sub); }
 .final { flex: none; background: var(--deep); text-align: center; padding: calc(16px + var(--top)) 16px 18px; display: grid; justify-items: center; gap: 6px; font-size: 14px; color: var(--sub); box-shadow: inset 0 -2px 0 var(--edge); }
 .final h1 { font: italic 800 clamp(46px, 15vw, 72px)/1.12 var(--display); -webkit-text-stroke: .02em currentColor; color: #fff; animation: slam .4s; }
@@ -1209,11 +1221,12 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .radar .ball { fill: #fff; stroke: #0b1325; stroke-width: 1.3; }
 
 /* 右下：操作中の選手名とスタミナ */
-.plate { position: absolute; right: 0; bottom: calc(6px + var(--bottom)); width: calc(50vw - 42px); max-width: 220px; padding: 6px calc(10px + var(--right)) 8px 20px; background: rgba(8, 15, 31, .78); clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 8px; align-items: center; }
-.wide .plate { width: calc(50vw - 57px); }
+.plate { --free: 107px; position: absolute; right: 0; bottom: calc(6px + var(--bottom)); width: calc(50vw - 42px); max-width: 220px; padding: 6px calc(10px + var(--right)) 8px 20px; background: rgba(8, 15, 31, .78); clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 8px; align-items: center; }
+.wide .plate { --free: 122px; width: calc(50vw - 57px); }
 .plate-num { font: italic 800 25px/1 var(--num); color: var(--mark); }
-.plate-name { font: italic 800 17px/1.2 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.plate-name.long, .wide .plate-name { font-size: 14px; }
+/* 名前の長さに合わせて、枠に収まる大きさにする。--free は、画面の右半分のうち名前に使えない幅（札の外と、余白・背番号・すき間） */
+.plate-name { font: italic 800 17px/1.2 var(--display); font-size: clamp(var(--least, 13px), calc((50vw - var(--free)) / var(--n)), var(--most, 17px)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wide .plate-name { --most: 14px; }
 .plate-low { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .stam { height: 7px; background: rgba(255, 255, 255, .24); transform: skewX(-24deg); overflow: hidden; }
 .stam i { display: block; height: 100%; background: #35d07f; transform-origin: left; }
@@ -1419,17 +1432,18 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
   .hud-btns { right: 2px; }
   .radar { width: 54px; height: 81px; }
   .wide .radar { width: 81px; height: 54px; }
-  .wide .plate { width: calc(50vw - 52px); }
+  .wide .plate { --free: 108px; width: calc(50vw - 52px); }
   .hud-low { bottom: calc(102px + var(--bottom)); }
   .calm { bottom: calc(100px + var(--bottom)); }
   .alarm b { font-size: 26px; }
   .alarm.strong b { font-size: 36px; }
-  .plate { width: calc(50vw - 36px); padding-left: 16px; }
+  .plate { --free: 92px; width: calc(50vw - 36px); padding-left: 16px; }
   .plate-num { font-size: 21px; }
-  .wide .plate-name { font-size: 13px; }
+  .wide .plate-name { --most: 13px; }
   .tech:not(.aiming):not(.saving) .hud-low { right: 34%; bottom: calc(262px + var(--bottom)); }
-  .plate-name { font-size: 14px; }
+  .plate-name { --most: 14px; }
 }
+@media (max-width: 350px) { .plate-name { --least: 12px; } }
 
 /* 選手エディットと引き継ぎの共通部品。見た目はほかの画面と同じ：面は濃いネイビー、斜めの切り口は主ボタンだけ。
    色と文字の変数は本体と同じ名前。本体に組み込むと、本体側の値がそのまま使われる。 */
@@ -1628,6 +1642,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
   .cr-plate-body { display: none; }
   .cr-plate-name { padding: 6px 0; }
 }
+@media (max-width: 374px) { .cr-number-row { gap: 3px; } .cr-number { flex-basis: 60px; } }
 @media (max-width: 345px) {
   .cr-row { grid-template-columns: 58px minmax(0, 1fr); }
   .cr-number-row { gap: 1px; }
@@ -1653,7 +1668,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .sp > :nth-child(2) { --n: 1; } .sp > :nth-child(3) { --n: 2; } .sp > :nth-child(4) { --n: 3; }
 @keyframes sp-in { from { opacity: 0; transform: translateY(8px); } }
 .sp-head { position: relative; padding: 12px 16px 16px 26px; background: linear-gradient(104deg, transparent 52%, rgba(170, 200, 255, .12) 66%, rgba(170, 200, 255, .02) 78%, transparent 84%), linear-gradient(76deg, transparent 60%, rgba(170, 200, 255, .09) 78%, transparent 90%), linear-gradient(100deg, #18274b, #22386c 78%, #1b2c57); }
-.sp-head::before { content: ""; position: absolute; left: 13px; top: 17px; bottom: 19px; width: 5px; background: var(--mark); transform: skewX(-12deg); }
+.sp-head::before { content: ""; position: absolute; left: 13px; top: 17px; bottom: 19px; width: 5px; background: var(--fill); transform: skewX(-12deg); }
 .sp-head h2 { font: italic 800 29px/1.25 var(--display); letter-spacing: -.01em; }
 .sp-head p { margin-top: 2px; font-size: 14px; line-height: 1.6; color: #c9d3e6; text-wrap: balance; }
 .sp h3 { font-size: 13px; line-height: 1.4; color: var(--sub); }
@@ -1664,15 +1679,18 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .sp-power > div { display: grid; gap: 5px; }
 .sp-power > div h3:not(:first-child) { margin-top: 9px; }
 .sp-power figure { display: grid; justify-items: center; }
-.sp-radar { display: block; width: 100%; max-width: 300px; overflow: visible; }
+/* 能力の名前は、輪の外に決まった大きさの文字で置く。左右に4文字ぶんの幅を残し、輪は残りの幅いっぱいに描く */
+.sp-radar { width: 100%; max-width: 300px; padding: 1.6em 4.1em; font-size: 13px; }
+.sp-ring { position: relative; aspect-ratio: 1; }
+.sp-ring svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.sp-ring span { position: absolute; left: calc(50% + var(--x) * 50%); top: calc(50% + var(--y) * 50%); transform: translate(calc(var(--from) + var(--x) * .3em), calc(-50% + var(--y) * .8em)); line-height: 1; letter-spacing: -.03em; white-space: nowrap; color: var(--sub); }
+.sp-ring .up { color: var(--ink); }
+.sp-ring .down { color: #7f8ba5; }
 .sp-radar .grid { fill: none; stroke: #3a4a6c; stroke-width: .8; }
 .sp-radar .grid:first-child { fill: rgba(120, 150, 215, .08); stroke: #4d6190; }
 .sp-radar .base { fill: rgba(158, 171, 196, .12); stroke: #8c9ab6; stroke-width: 1.1; stroke-dasharray: 3 2.4; }
-.sp-radar .mine { filter: drop-shadow(0 0 5px rgba(255, 230, 0, .4)); fill: rgba(255, 230, 0, .28); stroke: var(--mark); stroke-width: 1.9; stroke-linejoin: round; transform-origin: 118px 88px; animation: sp-grow .5s .1s cubic-bezier(.2, .9, .2, 1) backwards; }
-.sp-radar .dot { fill: var(--mark); }
-.sp-radar text { font: 700 12px/1 var(--text); fill: var(--sub); letter-spacing: -.03em; }
-.sp-radar .up { fill: var(--ink); }
-.sp-radar .down { fill: #7f8ba5; }
+.sp-radar .mine { fill: color-mix(in srgb, var(--good) 28%, transparent); stroke: var(--good); stroke-width: 1.9; stroke-linejoin: round; transform-origin: 0 0; animation: sp-grow .5s .1s cubic-bezier(.2, .9, .2, 1) backwards; }
+.sp-radar .dot { fill: var(--good); }
 @keyframes sp-grow { from { transform: scale(.35); opacity: 0; } }
 .sp-power figcaption { display: flex; align-items: center; gap: 5px; font-size: 13px; line-height: 1.3; letter-spacing: -.02em; white-space: nowrap; color: var(--sub); }
 .sp-power figcaption .base { width: 16px; border-top: 2px dashed #8c9ab6; }
@@ -1700,9 +1718,10 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .sp-pitch .foe { stroke: #ff9a9d; stroke-dasharray: .1 2.600; stroke-width: 1.35; }
 .sp-pitch .tip-run { fill: #fff; } .sp-pitch .tip-ball { fill: #9ad9ff; } .sp-pitch .tip-foe { fill: #ff9a9d; }
 @keyframes sp-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-.sp-pitch .me { fill: var(--mark); stroke: #10131a; stroke-width: .7; }
+.sp-pitch .me { fill: var(--ink); stroke: #10131a; stroke-width: .7; }
 .sp-pitch .num circle { fill: #0b1325; stroke: rgba(255, 255, 255, .7); stroke-width: .35; }
 .sp-pitch .num text { font: 800 5px/1 var(--num); fill: #fff; }
+.sp-pitch .num > * { transform: scale(var(--zoom, 1.12)); } /* 図の縮尺（枠の幅÷68）を掛けて、いつも13px（幅350px以下では12px）の数字になる大きさ */
 .sp-move > div { padding: 12px 16px 12px 14px; display: grid; gap: 5px; align-content: center; }
 .sp-move > div h3:not(:first-child) { margin-top: 8px; }
 .sp-moves { counter-reset: m; display: grid; gap: 6px; }
@@ -1726,14 +1745,13 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 @media (max-width: 374px) {
   .style-card { font-size: 14px; }
   .style-tabs.five .style-card { font-size: 13px; }
-  .sp-move { grid-template-columns: 128px 1fr; }
+  .sp-move { --zoom: 1.4; grid-template-columns: 128px 1fr; }
   .sp-moves li, .sp-trait li, .sp-plus li, .sp-grow li { font-size: 13px; }
-  .sp-power { gap: 2px; padding-right: 12px; }
-  .sp-power figcaption { font-size: 12px; letter-spacing: -.04em; }
+  .sp-power { gap: 9px; padding-right: 12px; }
   .sp-plus li, .sp-grow li { gap: 4px; }
   .sp-grow i { grid-template-columns: repeat(5, 7px); }
 }
-@media (max-width: 350px) { .style-tabs.five { gap: 3px; } .style-tabs.five .style-card { padding: 6px 2px; font-size: 12px; } }
+@media (max-width: 350px) { .sp-radar { font-size: 12px; } .sp-move { --zoom: 1.28; } .style-tabs.five { grid-auto-columns: minmax(44px, auto); gap: 3px; } .style-tabs.five .style-card { padding: 6px 1px; font-size: 12px; } }
 @media (prefers-reduced-motion: reduce) { .sp > *, .sp-radar .mine, .sp-pitch .run { animation: none; } }
 
 /* 選手作成の下のボタンの上は、続きがあるとわかるようにぼかす */
@@ -1848,7 +1866,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .lf-scene-art img { position: absolute; left: 50%; bottom: 0; height: 88%; max-width: none; transform: translateX(-50%); animation: lf-pop-in .3s .05s both; }
 .lf-scene-art::after { content: ""; position: absolute; inset: auto 0 0; height: 34%; background: linear-gradient(transparent, var(--bg)); }
 .lf-press-room .lf-scene-art { background: #16223f; }
-.lf-backdrop { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 66px; color: rgba(255, 255, 255, .34); }
+.lf-backdrop { position: absolute; inset: calc(var(--top) + 46px) 0 0; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 66px; color: rgba(255, 255, 255, .34); }
 .lf-backdrop span { display: grid; place-items: center; font-size: 13px; white-space: nowrap; }
 .lf-press-room .lf-scene-art img { height: 96%; }
 .lf-scene-kind { position: relative; z-index: 1; align-self: flex-start; margin: calc(var(--top) + 16px) 0 0 16px; font-size: 15px; text-shadow: 0 1px 6px rgba(0, 0, 0, .6); }
@@ -2361,8 +2379,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .lf-mission { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 0 0 0 14px; background: var(--card); text-align: left; }
 .lf-mission small { flex: none; font-size: 14px; color: var(--sub); }
 .lf-mission p { flex: 1; min-width: 0; font-size: 16px; line-height: 1.35; }
-.lf-mission wbr { display: none; }
-.lf-prog { flex: none; padding-right: 14px; font-size: 14px; color: var(--sub); white-space: nowrap; }
+.lf-prog { flex: none; display: flex; justify-content: flex-end; gap: 0 1em; padding-right: 14px; font-size: 14px; color: var(--sub); white-space: nowrap; }
 .lf-mission.lf-hurt p { color: var(--bad); }
 .lf-go { flex: none; display: flex; align-items: center; gap: 9px; padding: 0 16px 0 8px; font-size: 14px; }
 .lf-go::after { content: ""; width: 8px; height: 8px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); }
@@ -2451,11 +2468,13 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
   .lf-hero-next > :not(.lf-hero-days, .lf-hero-tag) { grid-column: 1 / -1; }
   .lf-hero-tag { align-self: end; }
 }
+@container home (max-height: 676px) { .lf-mission ~ .lf-ready:has(.fight) .lf-ready-line { display: none; } } /* 課題の札があるぶん、早めに詰める */
 @container home (max-height: 620px) { .lf-mission ~ .lf-ready > :not(.lf-ready-role) { display: none; } }
 @container home (max-height: 560px) { .lf-ready .fight { display: none; } .lf-ready:has(.fight) .lf-ready-line { display: block; } .lf-mission ~ .lf-ready:has(.fight) .lf-ready-line { display: none; } }
 /* 起用の見込みはボタンの中に、怪我のあいだの課題は選手の「序列」にも出ている */
-@container home (max-height: 500px) { .lf-ready, .lf-hurt + .lf-mission { display: none; } }
-@media (max-height: 700px) {
+@container home (max-height: 510px) { .lf-ready, .lf-hurt + .lf-mission { display: none; } }
+/* 端末の高さそのものではなく、時計・下のバー・ボタンを除いて残った高さで決める（画面の高さで 700px と 600px にあたる） */
+@container home (max-height: 577px) {
   .lf-home { gap: 10px; padding-bottom: 8px; }
   .lf-hero { min-height: calc(var(--top) + 200px); padding-top: calc(var(--top) + 10px); padding-bottom: 8px; gap: 6px; }
   .lf-hero-days b { font-size: 44px; }
@@ -2464,22 +2483,35 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
   .lf-state button::after { inset: -9px 0; }
   .lf-state-main { height: 38px; } .lf-state-main .lf-n { font-size: 33px; } .lf-state small { font-size: 13px; } .lf-state .lf-word { font-size: 15px; }
   .lf-mission { min-height: 44px; }
-  .lf-week .cta { padding-top: 4px; padding-bottom: 8px; }
   .lf-ready { padding: 8px 16px; }
-  .lf-prac { gap: 9px; }
-  .lf-prac-list { grid-template-rows: repeat(4, 56px); gap: 5px; }
-  .lf-menu { gap: 0 13px; } .lf-menu-name { font-size: 16px; } .lf-menu > small { font-size: 13px; }
 }
-@media (max-height: 600px) {
+@container home (max-height: 477px) {
   .lf-hero { min-height: calc(var(--top) + 166px); }
   .lf-hero-next { gap: 6px 8px; }
   .lf-hero-opp { min-height: 52px; }
   .lf-hero-days b { font-size: 38px; }
   .lf-hero-me { min-height: 44px; }
-  .lf-prac-list { grid-template-rows: repeat(4, 50px); }
+}
+@media (max-height: 700px) {
+  .lf-week .cta { padding-top: 4px; padding-bottom: 8px; }
+  .lf-prac { gap: 9px; }
+  .lf-prac-list { grid-template-rows: repeat(4, 56px); gap: 5px; }
+  .lf-menu { gap: 0 13px; } .lf-menu-name { font-size: 16px; } .lf-menu > small { font-size: 13px; }
+}
+@media (max-height: 600px) {
+  .lf-prac-list { grid-template-rows: repeat(4, clamp(45px, calc((100dvh - var(--top) - 368px) / 4), 50px)); } /* 時計のぶんだけ低い画面では、札を少し詰めて、スクロールなしで4枚見せる */
   .lf-prac-head h2 { font-size: 20px; } .seg.lf-loads button { min-height: 44px; }
 }
+/* 小さい端末のブラウザで、上下の帯が出ているとき。すき間を詰め、それでも足りなければ、ボタンにも書いてある今週の流れを省く */
+@container home (max-height: 440px) {
+  .lf-home { gap: 8px; padding-bottom: 4px; }
+  .lf-hero { gap: 4px; }
+  .lf-hero-next { gap: 4px 8px; }
+}
+@container home (max-height: 420px) { .lf-mission ~ .lf-slots { display: none; } }
+@container home (max-height: 370px) { .lf-slots, .lf-hero-me { display: none; } } /* 自分のことは、下の「選手」でも見られる */
 @media (max-width: 440px) {
+  .lf-prog { flex-direction: column; align-items: flex-end; line-height: 1.35; } /* 進み具合と期限を2段にして、課題の文を2行までに収める */
   .lf-menu { gap: 1px 11px; padding: 0 12px 5px; }
   .lf-menu > small { letter-spacing: -.02em; }
   .lf-menu-stat { gap: 5px; }

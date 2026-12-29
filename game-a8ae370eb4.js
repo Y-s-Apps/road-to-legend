@@ -111,15 +111,18 @@ function headLines(text) {
 
 const cache = new Map();
 
+/** 「ア.ペトロヴィッチ」の点の後ろで行が変わらないよう、目に見えない「つなぎ」の文字（U+2060）を挟む。ブラウザは、点の後ろをいつも切れ目と見なす */
+const joinDots = (text) => (text.includes('.') ? text.replace(/([\p{Script=Katakana}ー])\.(?=\p{Script=Katakana})/gu, '$1.\u2060') : text);
+
 /** 文節の間に <wbr> を挟んだノード。横並び（flex）の中でも1つのまとまりとして扱われるよう、要素1つに包んで返す */
 function phraseNode(text) {
   let list = cache.get(text);
   if (!list) {
-    list = phrases(text);
+    list = phrases(text).map(joinDots);
     if (cache.size > 900) cache.clear();
     cache.set(text, list);
   }
-  if (list.length < 2) return document.createTextNode(text);
+  if (list.length < 2) return document.createTextNode(list[0]);
   const box = document.createElement('ja-text');
   list.forEach((p, i) => { if (i) box.append(document.createElement('wbr')); box.append(p); });
   return box;
@@ -128,8 +131,8 @@ function phraseNode(text) {
 /** 要素の中身を、改行位置つきの文で置き換える */
 function setText(el, text) { el.replaceChildren(phraseNode(String(text))); }
 
-/** 文字列の横幅を、全角1文字＝1として数える（見出しの大きさを、幅に合わせて決めるため） */
-const widthOf = (text) => [...text].reduce((n, ch) => n + (ch.charCodeAt(0) < 0x2000 ? 0.52 : 1), 0);
+/** 文字列の横幅を、全角1文字＝1として数える（見出しの大きさを、幅に合わせて決めるため）。latin は英字1文字の幅。大文字ばかりの略称は広い */
+const widthOf = (text, latin = 0.52) => [...text].reduce((n, ch) => n + (ch.charCodeAt(0) < 0x2000 ? latin : 1), 0);
 Object.assign($out, { widthOf });
 },
 
@@ -354,8 +357,9 @@ function shade(hex, k) {
 /** 年俸などの金額（万円）を読みやすくする */
 function formatMan(v) {
   if (v >= 10000) {
-    const oku = Math.floor(v / 10000);
-    const man = Math.round((v % 10000) / 100) * 100;
+    const whole = Math.round(v / 100) * 100; // 先に丸める。億と分けてから丸めると、19,960万円が「1億10,000万円」になる
+    const oku = Math.floor(whole / 10000);
+    const man = whole % 10000;
     return man > 0 ? `${oku}億${man.toLocaleString('ja-JP')}万円` : `${oku}億円`;
   }
   return `${Math.round(v).toLocaleString('ja-JP')}万円`;
@@ -4491,16 +4495,18 @@ const CLUBS_PER_DIVISION = 20;
 const WINTER_BREAK_AFTER = 20; // 第20節のあとに冬の中断（第21節は2月再開）
 const YELLOWS_FOR_BAN = 4;
 
-// 開幕日（8月第2土曜の目安）からの日数。1〜20節は8〜12月、21〜38節は2〜5月。
+// 開幕日（8月の第2土曜）からの日数。1〜20節は8〜12月、21〜38節は2〜5月。
 const FIRST_HALF_DAYS = [0, 7, 14, 21, 28, 42, 49, 56, 63, 70, 77, 84, 91, 98, 105, 109, 112, 119, 123, 126];
 const SECOND_HALF_START = 189;
 const SECOND_HALF_DAYS = [0, 7, 14, 21, 25, 28, 42, 49, 53, 56, 63, 67, 70, 77, 81, 84, 91, 98];
 
+/** 8月の第2土曜。2026年は8月8日で、年によって14日まで動く */
+const openingDay = (year) => 8 + ((6 - new Date(year, 7, 8).getDay() + 7) % 7);
+
 /** 節番号(0始まり)と開幕年から試合日を返す */
 function matchDate(year, round) {
-  const open = new Date(year, 7, 8);
   const offset = round < 20 ? FIRST_HALF_DAYS[round] : SECOND_HALF_START + (SECOND_HALF_DAYS[round - 20] ?? 98 + (round - 37) * 7);
-  return new Date(open.getFullYear(), open.getMonth(), open.getDate() + offset);
+  return new Date(year, 7, openingDay(year) + offset);
 }
 
 /** 日付を、並べ替えや大小の比較に使う数（20260807 の形）にする／戻す */
@@ -5192,9 +5198,9 @@ function squadOf(c, clubId) {
   return squad.map((p) => (p.num === c.player.number ? { ...p, num } : p));
 }
 
-/** いまのクラブで使える背番号。前の番号が埋まっていれば、それにちなんだ空き番号にする */
-function freeNumber(c) {
-  const { number, pos } = c.player;
+/** いまのクラブで使える背番号。つけたい番号（number。ふつうは前の番号）が埋まっていれば、それにちなんだ空き番号にする */
+function freeNumber(c, number = c.player.number) {
+  const { pos } = c.player;
   if (!isReal(c.clubId)) return number;
   const squad = getSquad(c.seed, getClub(c.clubId), c.year, c.world.str[c.clubId]);
   return numberStatus(c.clubId, number, { squad, pos }).free ? number : suggestNumber(c.clubId, pos, { favorite: number, squad }) ?? number;
@@ -5631,7 +5637,7 @@ Object.assign($out, { roleFor, welcomeTrust });
 Object.assign($out, { leaders, decideAwards });
 // 個人タイトルとランキング
 const { squadOf } = $use('js/career/squad.js');
-const { DIVISIONS } = $use('js/data/leagues.js');
+const { DIVISIONS, ROUNDS } = $use('js/data/leagues.js');
 const { isKeeper } = $use('js/data/positions.js');
 
 /** ディビジョンの得点・アシスト上位。which: 0=得点, 1=アシスト */
@@ -5655,6 +5661,9 @@ function leaders(c, div, which, limit = 10) {
   return rows.slice(0, limit);
 }
 
+/** 今季の途中で、別のカテゴリのクラブから移ってきたか */
+const cameFromOther = (c) => c.moves.some((m, i) => i > 0 && m.year === c.year && m.round > 0 && m.round < ROUNDS && c.world.div[c.moves[i - 1].clubId] !== c.world.div[m.clubId]);
+
 /** シーズン終了時の表彰。返り値は [{key,label}] */
 function decideAwards(c, myRank) {
   const div = c.world.div[c.clubId];
@@ -5666,6 +5675,7 @@ function decideAwards(c, myRank) {
   const assister = leaders(c, div, 1, 1)[0];
   if (scorer?.me) out.push({ key: 'topscorer', label: `${league} 得点王（${scorer.n}ゴール）` });
   if (assister?.me) out.push({ key: 'topassist', label: `${league} アシスト王（${assister.n}アシスト）` });
+  if (cameFromOther(c)) return out; // ここから下は1年を通しての働きを見る賞。成績の一部は、前のカテゴリでのもの
   if (s.apps >= 24 && avg >= 7.25 && myRank <= 5) out.push({ key: 'mvp', label: `${league} 最優秀選手賞` });
   if (isKeeper(c.player.pos) && s.apps >= 22 && s.cleans >= 9 && avg >= 6.7) out.push({ key: 'bestgk', label: `${league} 最優秀GK賞（無失点${s.cleans}試合）` });
   if (s.apps >= 24 && avg >= 6.9) out.push({ key: 'best11', label: `${league} ベストイレブン` });
@@ -5712,7 +5722,7 @@ const { DIV, DIVISIONS, ROUNDS, CLUBS_PER_DIVISION, WINTER_BREAK_AFTER, YELLOWS_
 const { REAL_SEASON } = $use('js/data/fixtures2026.js');
 const { seasonCalendar } = $use('js/career/schedule.js');
 const { computeTable } = $use('js/career/table.js');
-const { squadOf } = $use('js/career/squad.js');
+const { freeNumber, squadOf } = $use('js/career/squad.js');
 const { simScore, creditGoals, bump } = $use('js/career/quicksim.js');
 const { applyAging, applyMatchGrowth, applyCondition, applyTotals, isClean, trustDelta, playerOvr, salaryFor, marketValue } = $use('js/career/growth.js');
 const { generateOffers, applyOffer } = $use('js/career/transfer.js');
@@ -5939,19 +5949,29 @@ function applyPersonal(c, mine, us, m, league) {
       if (isKeeper(p.pos)) { s.saves += us.saves; s.conceded += us.conceded; s.cleans += isClean(us) ? 1 : 0; }
       if (m?.missionOk) s.missions++;
     }
+    // 警告の累積はリーグ戦だけで数える
     const y0 = s.yellows;
     if (us.yellow && !us.red) s.yellows += us.yellow;
     if (us.red) s.reds++;
-    if (banned) p.ban--;
-    if (us.red) p.ban += us.yellow >= 2 ? 1 : 2;
-    else if (Math.floor(s.yellows / YELLOWS_FOR_BAN) > Math.floor(y0 / YELLOWS_FOR_BAN)) p.ban += 1;
+    if (Math.floor(s.yellows / YELLOWS_FOR_BAN) > Math.floor(y0 / YELLOWS_FOR_BAN)) p.ban += 1;
   }
+  // 出場停止を消化するのと、退場で次の試合に出られなくなるのは、昇格プレーオフも同じ
+  if (banned) p.ban--;
+  if (us.red) p.ban += us.yellow >= 2 ? 1 : 2;
   p.value = marketValue(p, div);
   c.lastPlayed = { minutes: Math.round(us.minutes), rating: us.rating, goals: us.goals, role: m?.role ?? 'out' };
   return { log, dTrust, marks, us, role: m?.role ?? 'out', missionOk: Boolean(m?.missionOk), missionId: m?.missionId ?? null };
 }
 
 // ---- 冬の移籍市場 -------------------------------------------------------
+
+/** 中断の間も、けがは治っていく。1週間を1試合ぶんとして数える */
+function healOverBreak(c) {
+  const inj = c.life?.inj;
+  if (!inj) return;
+  inj.left -= Math.floor((restDays(c) ?? 0) / 7);
+  if (inj.left <= 0) c.life.inj = null;
+}
 
 function closeWinter(c, offerId = null) {
   if (c.phase !== 'winter') return false;
@@ -5962,6 +5982,7 @@ function closeWinter(c, offerId = null) {
   c.offers = [];
   c.phase = 'week';
   c.player.cond = 100;
+  healOverBreak(c);
   return Boolean(offer);
 }
 
@@ -6030,7 +6051,7 @@ function finalizeSeason(c) {
   const promoted = (up[div] ?? []).includes(c.clubId);
   const relegated = (down[div] ?? []).includes(c.clubId);
   if (promoted) awards.push({ key: 'promotion', label: `${DIVISIONS[div - 1].short}昇格（${club.short}）` });
-  if (c.player.fame >= 260 && playerOvr(c.player) >= 77 && avg >= 6.7 && s.apps >= 20) awards.push({ key: 'national', label: '日本代表に選出' });
+  if (c.life?.caps > 0 && c.player.fame >= 260 && playerOvr(c.player) >= 77 && avg >= 6.7 && s.apps >= 20) awards.push({ key: 'national', label: '日本代表に選出' });
   for (const a of awards) c.trophies.push({ year: c.year, key: a.key, label: a.label });
 
   const p = c.player;
@@ -6099,6 +6120,7 @@ function startNextSeason(c, offerId = null) {
   const p = c.player;
   const offer = c.offers.find((o) => o.id === offerId) ?? null;
   if (!offer && c.stay.released) throw new Error('released player must choose an offer');
+  const before = { clubId: c.clubId, number: p.number };
 
   if (offer) applyOffer(c, offer);
   else {
@@ -6140,6 +6162,8 @@ function startNextSeason(c, offerId = null) {
   p.ban = 0;
   p.cond = 100;
   p.value = marketValue(p, myDiv(c));
+  // クラブが変わったら（移籍・期限付き移籍からの復帰）、背番号を決める。前の年の名簿ではなく、これからいっしょに戦う、新しい年の名簿の空きを見る
+  if (c.clubId !== before.clubId) p.number = freeNumber(c, before.number);
   c.phase = 'week';
   settle(c);
 }
@@ -6284,7 +6308,7 @@ function decideSelection(c, tag = 'r') {
   const score = selectionScore(p);
   const gap = line - score;
   if (p.ban > 0) return { role: 'ban', form, gap, slots, rivals, enter: 0 };
-  if (p.cond < 38) return { role: 'out', form, gap, slots, rivals, enter: 0 };
+  if (p.cond < 38) return { role: 'out', form, gap, slots, rivals, enter: 0, why: 'tired' };
   if (isKeeper(p.pos)) return decideKeeper(c, { form, slots, rivals, gap, rng });
   if (gap + rng.gauss(0, 0.8) <= 0) return { role: 'start', form, gap, slots, rivals, enter: 0 };
   // 抜擢：直前の試合で良い採点を取ると、序列が下でも先発の機会が回ってくる
@@ -6601,9 +6625,15 @@ const MISSIONS = Object.freeze([
 ]);
 const missionDef = (id) => MISSIONS.find((m) => m.id === id) ?? null;
 
-/** 堅実なものと挑戦的なものを1つずつ出し、選手に選ばせる */
-function offerMissions(rng, { line, standing, avoid = [] }) {
-  const ok = MISSIONS.filter((m) => (!m.lines || m.lines.includes(line)) && (!m.standing || (standing >= m.standing[0] && standing <= m.standing[1])));
+/** けがをしていてもできる練習 */
+const HURT_MENUS = Object.freeze(['rest', 'tactics']);
+
+/** けがをしている間は進めようがない課題か（体を動かす練習でしか進まないもの） */
+const needsHealth = (m) => m.kind === 'train' && !HURT_MENUS.some((menuId) => m.add({ menuId, grade: null }) > 0);
+
+/** 堅実なものと挑戦的なものを1つずつ出し、選手に選ばせる。hurt は、けがをしているか */
+function offerMissions(rng, { line, standing, hurt = false, avoid = [] }) {
+  const ok = MISSIONS.filter((m) => !(hurt && needsHealth(m)) && (!m.lines || m.lines.includes(line)) && (!m.standing || (standing >= m.standing[0] && standing <= m.standing[1])));
   const pool = (tier) => { const l = ok.filter((m) => m.tier === tier && !avoid.includes(m.id)); return l.length ? l : ok.filter((m) => m.tier === tier); };
   return [rng.pick(pool(1)).id, rng.pick(pool(2)).id];
 }
@@ -6613,13 +6643,13 @@ const startMission = (id) => { const d = missionDef(id); return { id, prog: 0, l
 
 /**
  * 進み具合を更新する。
- * @param ev {type:'train', menuId, grade} / {type:'match', user, role} / {type:'state', fatigue} / {type:'week'}（1週間の終わり）
+ * @param ev {type:'train', menuId, grade} / {type:'match', user, role} / {type:'state', fatigue} / {type:'week', hurt}（1週間の終わり。hurt はけがをしていたか）
  * @returns {null|'done'|'fail'|'void'}
  */
 function advanceMission(ms, ev) {
   const d = missionDef(ms.id);
   if (ev.type === 'week') {
-    if (d.kind === 'train') { ms.left--; return ms.left <= 0 ? 'fail' : null; }
+    if (d.kind === 'train' && !(ev.hurt && needsHealth(d))) { ms.left--; return ms.left <= 0 ? 'fail' : null; }
     ms.ttl--;
     return ms.ttl <= 0 ? 'void' : null;
   }
@@ -6636,7 +6666,7 @@ function advanceMission(ms, ev) {
   if (ms.left <= 0) return 'fail';
   return ms.prog + (d.whole || d.id === 'nocard' ? ms.left : Infinity) < d.need ? 'fail' : null;
 }
-Object.assign($out, { MENUS, menusFor, menuGains, menuById, LOADS, loadById, SLOT_NAMES, slotsFor, FATIGUE_MAX, fatigueOf, setFatigue, naturalRecovery, FATIGUE_OUT, TONES, toneOf, INJURIES, injuryById, RISK_BANDS, riskBand, staleness, STANDINGS, STANDING_AT, teamRating, MISSIONS, missionDef, startMission });
+Object.assign($out, { MENUS, menusFor, menuGains, menuById, LOADS, loadById, SLOT_NAMES, slotsFor, FATIGUE_MAX, fatigueOf, setFatigue, naturalRecovery, FATIGUE_OUT, TONES, toneOf, INJURIES, injuryById, RISK_BANDS, riskBand, staleness, STANDINGS, STANDING_AT, teamRating, MISSIONS, missionDef, HURT_MENUS, startMission });
 },
 
 'js/career/skills.js': ($out) => {
@@ -7004,6 +7034,7 @@ Object.assign($out, { DRILLS, REWARDS, AUTO_REWARD });
 //   trust 監督の信頼 / fans ファン人気 / mood メンタル / fame 知名度 / tone 調子 / fatigue 疲労（＋で疲れる） / sp スキルポイント
 //   stat {能力: 増減} / rival ライバルとの差 / rumor 移籍の噂の熱さ / stake 次の試合にかける気持ち / nt 代表の段階 / persona 発言の印象（＋で強気）
 // when(x) の x.gk は、自分がゴールキーパーのとき true。フィールドの選手にしか合わない出来事は、GKには出さない
+// x.injured はけが中、x.fit はけがも出場停止もなく試合に出られるとき true
 // text と reply の {club} {opp} {derby} {rival} {name} {town} {suitor} {div} は表示のときに置き換える。
 
 const c = (label, effect, reply, quote = null) => Object.freeze({ label, effect: Object.freeze(effect), reply, quote });
@@ -7047,19 +7078,19 @@ const SCENES = Object.freeze([
     c('それは秘密だ', { rival: 1, mood: 2, persona: 1 }, '「だよな」と笑って、また走っていった。'),
   ]),
   // 代表
-  ev('nt_youth', 'nt', '強化担当', '年代別代表の候補に入ったと連絡があった。合宿に参加するか。', (x) => x.nt === 0 && x.age <= 22 && x.break && x.ovr >= 60 && x.avg >= 6.4 && x.apps >= 3, [
+  ev('nt_youth', 'nt', '強化担当', '年代別代表の候補に入ったと連絡があった。合宿に参加するか。', (x) => !x.injured && x.nt === 0 && x.age <= 22 && x.break && x.ovr >= 60 && x.avg >= 6.4 && x.apps >= 3, [
     c('行かせてください', { nt: 1, fame: 10, mood: 6, fatigue: 9, stat: { men: 0.4 } }, '胸のエンブレムが違うだけで、背筋が伸びた。', '日の丸を背負う'),
     c('いまはクラブに集中します', { trust: 5, fans: 4 }, 'サポーターは、その決断を忘れない。', 'いまはクラブに集中する'),
   ], 3),
-  ev('nt_list', 'nt', '強化担当', '日本代表の予備登録リストに名前がある。まだ誰にも言うな。', (x) => x.nt <= 1 && x.ovr >= 72 && x.fame >= 90 && x.avg >= 6.6 && x.apps >= 6, [
+  ev('nt_list', 'nt', '強化担当', '日本代表の予備登録リストに名前がある。まだ誰にも言うな。', (x) => !x.injured && x.nt <= 1 && x.ovr >= 72 && x.fame >= 90 && x.avg >= 6.6 && x.apps >= 6, [
     c('やるべきことは変わらない', { nt: 2, mood: 4, trust: 2 }, '帰り道、少しだけ空を見上げた。'),
     c('絶対に選ばれてみせる', { nt: 2, mood: 6, stake: 1, stat: { men: 0.3 } }, 'その夜は、なかなか眠れなかった。'),
   ], 3),
-  ev('nt_call', 'nt', '広報', '日本代表に選ばれました。会見の準備ができています。', (x) => x.nt === 2 && x.break && x.ovr >= 75 && x.fame >= 140 && x.avg >= 6.7, [
+  ev('nt_call', 'nt', '広報', '日本代表に選ばれました。会見の準備ができています。', (x) => !x.injured && x.nt === 2 && x.break && x.ovr >= 75 && x.fame >= 140 && x.avg >= 6.7, [
     c('このクラブの代表として戦う', { nt: 3, fame: 40, fans: 8, trust: 3, fatigue: 10 }, '街の電光掲示板に、自分の名前が流れた。', 'このクラブの代表として戦う'),
     c('ここからが本当の勝負', { nt: 3, fame: 45, mood: 6, fatigue: 10, persona: 1 }, '電話が鳴りやまなかった。最初に出たのは母の声だった。', 'ここからが本当の勝負'),
   ], 5),
-  ev('nt_again', 'nt', '強化担当', '今回も代表に選ばれた。長い移動になる。体は大丈夫か。', (x) => x.nt === 3 && x.break && x.avg >= 6.5, [
+  ev('nt_again', 'nt', '強化担当', '今回も代表に選ばれた。長い移動になる。体は大丈夫か。', (x) => !x.injured && x.nt === 3 && x.break && x.avg >= 6.5, [
     c('問題ありません', { nt: 3, fame: 18, fatigue: 14, stat: { men: 0.4 } }, '夜の便で発ち、試合に出て、朝の便で帰ってきた。', '代表でも結果を出す'),
     c('今回は体を優先します', { trust: 4, mood: -2, fatigue: -6 }, 'テレビの前で、国歌を聞いた。'),
   ], 3),
@@ -7075,20 +7106,20 @@ const SCENES = Object.freeze([
     c('いまは断ってほしい', { trust: 5, fans: 7, rumor: -3 }, 'クラブの会長から、短い礼の電話があった。', 'いまはこのクラブで戦う'),
   ], 1.6),
   // 序列の変化
-  ev('stand_starter', 'standing', '監督', '次もお前で行く。もう試しているわけじゃない。', (x) => x.standingUp && x.standing === 3, [
+  ev('stand_starter', 'standing', '監督', '次もお前で行く。もう試しているわけじゃない。', (x) => x.fit && x.standingUp && x.standing === 3, [
     c('期待に応えます', { trust: 2, mood: 5 }, 'ロッカーの場所が、少しだけ真ん中に寄った。'),
     c('もっと要求してください', { trust: 4, mood: 2, fatigue: 3 }, '「言ったな」と、監督は初めて歯を見せて笑った。'),
   ], 6),
-  ev('stand_ace', 'standing', '監督', '相手はお前を止めに来る。それでも、最後はお前に預ける。', (x) => x.standingUp && x.standing === 4 && !x.gk, [
+  ev('stand_ace', 'standing', '監督', '相手はお前を止めに来る。それでも、最後はお前に預ける。', (x) => x.fit && x.standingUp && x.standing === 4 && !x.gk, [
     c('任せてください', { trust: 3, fans: 5, mood: 5, persona: 1 }, 'その日から、FKのボールは自然とあなたに集まった。', '最後は自分が決める'),
     c('全員で勝ちます', { trust: 4, mood: 4, persona: -1 }, '仲間の1人が、黙って拳を合わせてきた。', '全員で勝つ'),
   ], 6),
-  ev('gk_ace', 'standing', '監督', '前の10人が思いきり出ていけるのは、後ろにお前がいるからだ。', (x) => x.standingUp && x.standing === 4 && x.gk, [
+  ev('gk_ace', 'standing', '監督', '前の10人が思いきり出ていけるのは、後ろにお前がいるからだ。', (x) => x.fit && x.standingUp && x.standing === 4 && x.gk, [
     c('ゴールは任せてください', { trust: 3, fans: 5, mood: 5, persona: 1 }, 'その日から、最終ラインが5メートル高くなった。', 'ゴールは任せてほしい'),
     c('全員で守ります', { trust: 4, mood: 4, persona: -1 }, '4人のDFが、順番に拳を合わせてきた。', '全員で守る'),
   ], 6),
-  ev('stand_drop', 'standing', '監督', '今週は外から見ろ。何が足りないか、自分で見つけてこい。', (x) => x.standingDown, [
-    c('必ず戻ってきます', { mood: -2, stat: { men: 0.4 }, trust: 1 }, 'スタンドの上からは、空いている場所がよく見えた。'),
+  ev('stand_drop', 'standing', '監督', '最近の動きは物足りない。何が足りないか、自分で見つけてこい。', (x) => x.fit && x.standingDown, [
+    c('必ず取り返します', { mood: -2, stat: { men: 0.4 }, trust: 1 }, '夜、映像を見返した。空いている場所が、いくつも映っていた。'),
     c('理由を教えてください', { trust: 2, stat: { pas: 0.2, def: 0.2 } }, '監督は紙に3つだけ書いて渡した。'),
   ], 5),
   // 怪我
@@ -7112,9 +7143,13 @@ const SCENES = Object.freeze([
     c('電話をかける', { mood: 8, tone: 0.3 }, '「ちゃんと食べてる？」で始まり、30分話した。'),
     c('写真を部屋に飾る', { mood: 5, stat: { men: 0.25 } }, '写真の中の自分は、泥だらけで笑っていた。'),
   ]),
-  ev('teacher', 'daily', '高校時代の恩師', 'テレビで見たぞ。相変わらず、右から入ると顔が下がるな。', () => true, [
+  ev('teacher', 'daily', '高校時代の恩師', 'テレビで見たぞ。相変わらず、右から入ると顔が下がるな。', (x) => !x.gk && x.age >= 19, [
     c('母校の練習に顔を出す', { fatigue: 5, fans: 3, stat: { dri: 0.25, men: 0.2 } }, '後輩に教えながら、教わったのは自分だった。'),
     c('映像を見て確かめる', { stat: { pas: 0.3 } }, '悔しいが、恩師の言うとおりだった。'),
+  ]),
+  ev('gk_teacher', 'daily', '高校時代の恩師', 'テレビで見たぞ。相変わらず、跳ぶ前に手が下がるな。', (x) => x.gk && x.age >= 19, [
+    c('母校の練習に顔を出す', { fatigue: 5, fans: 3, stat: { ref: 0.25, men: 0.2 } }, '後輩に教えながら、教わったのは自分だった。'),
+    c('映像を見て確かめる', { stat: { sav: 0.3 } }, '悔しいが、恩師の言うとおりだった。'),
   ]),
   ev('kid', 'daily', '練習場の少年', 'サインください。ぼく、同じ番号つけてるんです。', (x) => x.fans >= 15, [
     c('ひざをついて、話を聞く', { fans: 5, mood: 6 }, '少年のリフティングは、最高で42回だそうだ。'),
@@ -7137,7 +7172,7 @@ const SCENES = Object.freeze([
     c('ピッチで返します', { fans: 2, stake: 2, mood: 1, persona: 1 }, '画面を閉じて、スパイクのひもを結んだ。', 'ピッチで返す'),
     c('しばらくSNSを休む', { mood: 6, fans: -2 }, '静かな夜が戻ってきた。'),
   ]),
-  ev('captain', 'daily', 'キャプテン', '次のミーティング、若手を代表して何か話してくれないか。', (x) => x.trust >= 40, [
+  ev('captain', 'daily', 'キャプテン', '次のミーティング、若手を代表して何か話してくれないか。', (x) => x.trust >= 40 && x.age <= 23, [
     c('足りないものを正直に言う', { trust: 4, mood: -1, persona: 2 }, '一瞬の沈黙のあと、最初に拍手したのは最年長だった。'),
     c('試合に出たい気持ちを話す', { trust: 2, mood: 4, stat: { men: 0.2 } }, '同じ目をした選手が、何人もいた。'),
   ]),
@@ -7158,7 +7193,7 @@ const SCENES = Object.freeze([
     c('全部見て、ノートに書く', { fatigue: 2, trust: 1, stat: { men: 0.3 } }, '助走の角度と、最後の目線。癖は、思ったより多かった。'),
     c('実際に蹴ってもらう', { fatigue: 5, stat: { sav: 0.2, ref: 0.15 } }, 'まねをするコーチのほうが、途中から本気になっていた。'),
   ]),
-  ev('hot', 'daily', 'フィジカルコーチ', 'いまの体は、今季でいちばん仕上がっている。どう使う。', (x) => x.toneStep >= 1, [
+  ev('hot', 'daily', 'フィジカルコーチ', 'いまの体は、今季でいちばん仕上がっている。どう使う。', (x) => !x.injured && x.toneStep >= 1, [
     c('さらに追い込む', { fatigue: 9, stat: { spd: 0.25, phy: 0.25 } }, '限界の1つ先に、まだ段があった。'),
     c('この状態を保つ', { tone: 0.4, fatigue: -4 }, '何もしない勇気も、技術のうちだ。'),
   ], 1.4),
@@ -7173,12 +7208,12 @@ const iv = (id, rank, when, text, choices) => Object.freeze({ id, group: 'press'
 const INTERVIEWS = Object.freeze([
   iv('hat', 9, (m) => m.goals >= 3, 'ハットトリックです。試合球は、もう手元にありますか。', [
     a('humble', '全員のサインをもらう', { trust: 4, fans: 5, mood: 5, persona: -2 }, 'ボールは、名前で真っ黒になった。'),
-    a('bold', '4点目も狙っていた', { fans: 8, fame: 8, mood: 4, persona: 3 }, '記者席が笑い、すぐに全員がメモを取った。'),
+    a('bold', '次の1点も狙っていた', { fans: 8, fame: 8, mood: 4, persona: 3 }, '記者席が笑い、すぐに全員がメモを取った。'),
   ]),
   iv('derbywin', 8, (m) => m.derby && m.won, '{derby}を制しました。サポーターの声は聞こえていましたか。', [
     a('team', 'この街の勝利です', { fans: 8, mood: 5, trust: 1 }, 'ゴール裏の歌は、30分たっても終わらなかった。'),
     a('bold', 'この街の色は俺たちだ', { fans: 10, fame: 5, persona: 3 }, '翌朝、その言葉がそのままTシャツになった。'),
-    a('calm', '勝点3は同じ重さです', { trust: 4, mood: 2, persona: -1 }, '監督と同じ答えだったと、後で聞いた。'),
+    a('calm', '勝ちの重さは、いつも同じです', { trust: 4, mood: 2, persona: -1 }, '監督と同じ答えだったと、後で聞いた。'),
   ]),
   iv('derbylose', 8, (m) => m.derby && m.lost, '{derby}に敗れました。サポーターに何を伝えますか。', [
     a('humble', '顔を上げられない', { fans: 3, mood: -4, persona: -2 }, '帰りの通路で、誰かが名前を呼んでくれた。'),
@@ -7203,17 +7238,17 @@ const INTERVIEWS = Object.freeze([
     a('bold', '決めるのが自分の仕事', { fans: 6, fame: 5, mood: 3, persona: 2 }, '言い切った顔が、テレビに大きく映った。'),
     a('calm', '練習どおりの形でした', { trust: 3, mood: 2 }, 'コーチが小さくうなずいた。'),
   ]),
-  iv('subhero', 7, (m) => m.role === 'bench' && m.goals + m.assists > 0, '途中出場で流れを変えました。何を考えて入りましたか。', [
+  iv('subhero', 7, (m) => m.role === 'bench' && m.goals + m.assists > 0 && !m.lost, '途中出場で流れを変えました。何を考えて入りましたか。', [
     a('calm', '空いた場所は見えていた', { trust: 3, stat: { men: 0.2 } }, 'ベンチで書いたメモが、役に立った。'),
     a('bold', '先発で使ってほしい', { trust: 1, fans: 5, mood: 3, persona: 2 }, '監督は記事を読み、何も言わずに練習表を貼り替えた。'),
     a('humble', 'つないでくれた仲間のおかげ', { trust: 2, fans: 2, mood: 2, persona: -1 }, '交代した選手と、強く抱き合った。'),
   ]),
-  iv('winner', 6, (m) => m.goals === 1 && m.won, 'チームを勝たせるゴールでした。', [
+  iv('winner', 6, (m) => m.goals === 1 && m.won && m.margin === 1, 'チームを勝たせるゴールでした。', [
     a('team', '全員で取った1点', { trust: 3, fans: 2, mood: 3 }, 'ロッカールームで、水をかけられた。'),
     a('bold', 'あれが自分の形です', { fans: 5, fame: 4, persona: 2 }, '同じ形の練習に、子どもたちが並ぶようになった。'),
     a('calm', 'まだ直す所がある', { trust: 3, stat: { men: 0.2 }, persona: -1 }, '映像を3回見直してから、眠った。'),
   ]),
-  iv('goalnowin', 5, (m) => m.goals > 0 && !m.won, 'ゴールは決めましたが、勝てませんでした。', [
+  iv('goalnowin', 5, (m) => m.goals > 0 && !m.won && !m.through, 'ゴールは決めましたが、勝てませんでした。', [
     a('team', '勝たなければ意味がない', { trust: 3, fans: 3, mood: -1 }, 'その言葉に、仲間が顔を上げた。'),
     a('bold', '自分がもう1点取るべきだった', { fans: 5, mood: 1, persona: 1 }, '翌日、いちばん早く練習場にいた。'),
   ]),
@@ -7230,16 +7265,16 @@ const INTERVIEWS = Object.freeze([
     a('bold', '1試合で評価しないでほしい', { fans: -2, mood: 4, persona: 2 }, '強がりだと、自分がいちばんわかっていた。'),
     a('calm', '原因はわかっています', { trust: 1, stat: { men: 0.25 } }, '翌日の練習で、同じ場面を30回くり返した。'),
   ]),
-  iv('clean', 4, (m) => m.line === 'DF' && m.conceded === 0 && m.minutes >= 60, '無失点で終えました。守備陣の合言葉は何でしたか。', [
+  iv('clean', 4, (m) => m.line === 'DF' && m.op === 0 && m.minutes >= 60, '無失点で終えました。守備陣の合言葉は何でしたか。', [
     a('team', '最後の1歩を全員で', { trust: 3, mood: 3 }, 'GKと、がっちり手を握った。'),
     a('bold', '抜かれる気がしなかった', { fans: 4, fame: 2, persona: 2 }, '相手の監督まで、その言葉に触れていた。'),
   ]),
-  iv('gkclean', 6, (m) => m.line === 'GK' && m.conceded === 0 && m.minutes >= 60, '無失点で終えました。いちばん難しかったのは、どの場面ですか。', [
+  iv('gkclean', 6, (m) => m.line === 'GK' && m.op === 0 && m.minutes >= 60, '無失点で終えました。いちばん難しかったのは、どの場面ですか。', [
     a('team', '前の10人が助けてくれた', { trust: 3, mood: 3, fans: 1 }, '最終ラインの4人と、がっちり手を握った。'),
     a('bold', '入れられる気がしなかった', { fans: 5, fame: 3, persona: 2 }, '相手の監督まで、その言葉に触れていた。'),
     a('calm', '出番のない時間がいちばん難しい', { trust: 3, stat: { men: 0.2 } }, 'GKを育てるコーチたちが、その一言を書き留めた。'),
   ]),
-  iv('gklose', 3, (m) => m.line === 'GK' && m.lost && m.minutes > 0, '悔しい失点がありました。いま、どんな気持ちですか。', [
+  iv('gklose', 3, (m) => m.line === 'GK' && m.lost && m.conceded > 0 && m.minutes > 0, '悔しい失点がありました。いま、どんな気持ちですか。', [
     a('calm', '今夜だけ悔しがります', { mood: 3, trust: 1 }, '翌朝は、いつもの時間に目が覚めた。'),
     a('bold', '次は全部止める', { fans: 4, stake: 1, persona: 1 }, '言葉にしたら、逃げ道がなくなった。'),
     a('humble', '止めるのが自分の仕事です', { trust: 2, fans: 2, mood: -2, persona: -1 }, '失点の場面を、だれのせいにもしなかった。'),
@@ -7248,15 +7283,32 @@ const INTERVIEWS = Object.freeze([
     a('humble', '呼ばれる準備を続けます', { trust: 2, mood: -1 }, '試合後のピッチを、1人で10周走った。'),
     a('bold', '出れば変えられる自信がある', { fans: 3, mood: 2, trust: -1, persona: 2 }, '記事は小さかったが、監督は切り抜いていた。'),
   ]),
-  iv('win', 2, (m) => m.won && m.minutes > 0, '勝点3を手にしました。チームの状態はどうですか。', [
+  // 昇格プレーオフ。勝点も次の節もないので、リーグ戦とは別の言葉にする
+  iv('poup', 4, (m) => m.cup === 'final' && m.through && m.minutes > 0, '昇格を決めました。いまの気持ちを聞かせてください。', [
+    a('team', '全員でつかんだ昇格です', { trust: 2, mood: 3 }, 'ロッカールームの歌は、廊下の端まで聞こえた。'),
+    a('bold', '上でも、やることは同じ', { fans: 3, mood: 2, persona: 1 }, '記者たちの手が、いっせいに動いた。'),
+  ]),
+  iv('ponext', 4, (m) => m.cup === 'sf' && m.through && m.minutes > 0, '決勝に進みます。昇格まで、あと1つです。', [
+    a('team', 'いつもの準備をするだけ', { trust: 2, mood: 3 }, 'その夜も、いつもと同じ時間に明かりを消した。'),
+    a('bold', 'ここまで来たら勝つだけ', { fans: 3, mood: 2, persona: 1 }, 'その言葉が、決勝の告知に使われた。'),
+  ]),
+  iv('poout', 4, (m) => m.line !== 'GK' && Boolean(m.cup) && !m.through && m.minutes > 0, '昇格まで、あと少しでした。', [
+    a('calm', 'この悔しさを来季へ持っていく', { mood: 3, trust: 1 }, '休みの初日から、グラウンドに1人の影があった。'),
+    a('bold', '次は自分が決める', { fans: 4, stake: 1, persona: 1 }, '言葉にしたら、逃げ道がなくなった。'),
+  ]),
+  iv('gkpoout', 4, (m) => m.line === 'GK' && Boolean(m.cup) && !m.through && m.minutes > 0, '昇格まで、あと少しでした。', [
+    a('calm', 'この悔しさを来季へ持っていく', { mood: 3, trust: 1 }, '休みの初日から、グラウンドに1人の影があった。'),
+    a('bold', '次は全部止める', { fans: 4, stake: 1, persona: 1 }, '言葉にしたら、逃げ道がなくなった。'),
+  ]),
+  iv('win', 2, (m) => m.won && !m.cup && m.minutes > 0, '勝点3を手にしました。チームの状態はどうですか。', [
     a('team', '全員が同じ方向を見ている', { trust: 2, mood: 3 }, '食事会場は、いつもよりにぎやかだった。'),
     a('bold', 'まだ上へ行ける', { fans: 3, mood: 2, persona: 1 }, '順位表を見る目が、少し変わった。'),
   ]),
-  iv('lose', 2, (m) => m.lost && m.minutes > 0, '悔しい敗戦です。次へどう切り替えますか。', [
+  iv('lose', 2, (m) => m.line !== 'GK' && m.lost && !m.cup && m.minutes > 0, '悔しい敗戦です。次へどう切り替えますか。', [
     a('calm', '今夜だけ悔しがります', { mood: 3, trust: 1 }, '翌朝は、いつもの時間に目が覚めた。'),
     a('bold', '次は自分が決める', { fans: 4, stake: 1, persona: 1 }, '言葉にしたら、逃げ道がなくなった。'),
   ]),
-  iv('draw', 1, (m) => !m.won && !m.lost && m.minutes > 0, '引き分けをどう受け止めますか。', [
+  iv('draw', 1, (m) => !m.won && !m.lost && !m.cup && m.minutes > 0, '引き分けをどう受け止めますか。', [
     a('calm', '負けなかったことに意味がある', { trust: 2, mood: 1 }, '監督の総括と、ほとんど同じだった。'),
     a('bold', '勝てた試合だった', { fans: 3, mood: 1, persona: 1 }, '帰りのバスで、決定機を何度も思い返した。'),
   ]),
@@ -7270,7 +7322,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.9.1',
+  version: '2.9.2',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -7286,6 +7338,7 @@ Object.assign($out, { GAME });
 // 紙名とアカウント名はすべて架空。{} の中は表示のときに置き換える。
 //   {saves} セーブ / {bigSaves} 決定機の阻止 / {conceded} 失点
 //   {shift} 出場のしかた（フル出場・先発60分・途中出場26分） / {seasonGoals} 今季の得点
+//   {up} 昇格プレーオフで目指すカテゴリ（J1・J2）
 //   {name} 選手名 / {club} クラブ / {opp} 相手 / {score} スコア / {rate} 採点 / {goals} 得点 / {assists} / {min} 出場時間 / {derby} / {quote} 取材での一言 / {div}
 
 const { GAME } = $use('js/config.js');
@@ -7308,28 +7361,33 @@ const h = (id, rank, pose, when, mains, deck, shots, subs) => Object.freeze({ id
 
 /** 上から順ではなく rank の高いものを優先する */
 const HEADLINES = Object.freeze([
-  h('hat', 99, 'joy', (m) => m.goals >= 3, ['止まらない3発', '独り舞台', '試合球は俺だ'], '{goals}得点の大暴れ', 'ballhold', ['{name}がハットトリックを達成した。採点{rate}。']),
+  h('hat', 99, 'joy', (m) => m.goals === 3, ['止まらない3発', '独り舞台', '試合球は俺だ'], '{goals}得点の大暴れ', 'ballhold', ['{name}がハットトリックを達成した。採点{rate}。']),
+  h('hatmore', 99, 'joy', (m) => m.goals > 3, ['独り舞台', '試合球は俺だ'], '{goals}得点の大暴れ', 'ballhold', ['{name}が1人で{goals}得点を挙げた。採点{rate}。']),
+  h('po_up', 98, 'joy', (m) => m.cup === 'final' && m.through, ['昇格だ', '扉は開いた'], '{up}への切符', 'win', ['{name}は{shift}で採点{rate}。長い1年の最後に、昇格をつかんだ。']),
   h('first', 95, 'joy', (m) => m.firstGoal, ['ついに来た初弾', 'プロ初ゴール'], '記念の1点', 'win', ['{name}がプロ初得点を決めた。', '待ち続けた瞬間。{name}が初めてネットを揺らした。']),
   h('derbyhero', 92, 'joy', (m) => m.derby && m.won && m.goals > 0, ['街の英雄', '俺たちの街だ'], '大一番で決めた', 'win strike', ['{derby}で{name}が決めた。採点{rate}。']),
   h('exgoal', 90, 'calm', (m) => m.exClub && m.goals > 0, ['古巣へ恩返し弾', '喜ばなかった男'], '元{opp}の一撃', 'strike', ['{name}が古巣のゴールを破った。採点{rate}。']),
   h('redcard', 88, 'down', (m) => m.red, ['痛恨の赤', '無念の退場'], '{min}分でピッチ去る', 'alone', ['{name}は{min}分間プレーしたところで退場となった。']),
   h('brace', 85, 'joy', (m) => m.goals === 2, ['圧巻の2発', '二度刺した'], '今季{seasonGoals}点目', 'win strike', ['{name}が2得点を挙げた。採点{rate}。']),
-  h('gkhero', 84, 'joy', (m) => m.line === 'GK' && m.conceded === 0 && m.minutes >= 60 && m.bigSaves >= 2, ['守護神', '全部止めた'], '決定機{bigSaves}度阻止', 'dive', ['{name}が決定機を{bigSaves}度阻止し、1点も許さなかった。', 'ゴール前に{name}がいた。セーブは{saves}本、採点{rate}。']),
-  h('subhero', 82, 'joy', (m) => m.role === 'bench' && m.goals > 0, ['救世主は控え', '切り札が決めた'], '{shift}で一発', 'win strike', ['途中出場の{name}が、{min}分間で大仕事をやってのけた。']),
+  h('gkhero', 84, 'joy', (m) => m.line === 'GK' && m.op === 0 && m.minutes >= 60 && m.bigSaves >= 2, ['守護神', '全部止めた'], '決定機{bigSaves}度阻止', 'dive', ['{name}が決定機を{bigSaves}度阻止し、1点も許さなかった。', 'ゴール前に{name}がいた。セーブは{saves}本、採点{rate}。']),
+  h('subhero', 82, 'joy', (m) => m.role === 'bench' && m.goals > 0 && !m.lost, ['救世主は控え', '切り札が決めた'], '{shift}で一発', 'win strike', ['途中出場の{name}が、{min}分間で大仕事をやってのけた。']),
   h('winner', 80, 'joy', (m) => m.goals === 1 && m.won && m.margin === 1, ['決めた。勝った', '値千金'], '1点差を制す', 'strike win', ['{name}が貴重なゴールを決めた。採点{rate}。', '1点差の勝利に、{name}のゴールが効いた。採点{rate}。']),
+  h('po_next', 79, 'joy', (m) => m.cup === 'sf' && m.through, ['決勝へ', '夢まであと1つ'], '準決勝を突破', 'win play', ['{name}は{shift}で採点{rate}。次は、{up}行きをかけた決勝になる。']),
   h('derbywin', 78, 'joy', (m) => m.derby && m.won, ['{derby}制す', '街が揺れた'], '宿敵{opp}を撃破', 'win play', ['{name}は{shift}で採点{rate}。']),
-  h('derbylose', 77, 'down', (m) => m.derby && m.lost, ['屈辱の夜', '{derby}落とす'], '宿敵{opp}に屈す', 'lose', ['{name}は{shift}。採点{rate}。']),
+  h('derbylose', 77, 'down', (m) => m.derby && m.lost, ['屈辱の敗戦', '{derby}落とす'], '宿敵{opp}に屈す', 'lose', ['{name}は{shift}。採点{rate}。']),
+  h('po_out', 76, 'down', (m) => Boolean(m.cup) && !m.through, ['夢、ついえる', 'あと一歩'], '{up}昇格ならず', 'lose', ['{name}は{shift}。採点{rate}。昇格の夢は、来季へ持ち越した。']),
   h('gkmany', 72, 'joy', (m) => m.line === 'GK' && m.saves >= 6 && !m.lost, ['止めて止めて', '壁、そびえる'], '{saves}本を止めた', 'dive claim', ['{name}が{saves}本を止めた。採点{rate}。', '相手の猛攻を{name}が防いだ。セーブは{saves}本。']),
   h('goal', 70, 'joy', (m) => m.goals === 1, ['仕留めた', '一撃'], '今季{seasonGoals}点目', 'strike win', ['{name}がゴールを決めた。採点{rate}。', '{name}が今季{seasonGoals}点目を挙げた。採点{rate}。']),
   h('assist2', 68, 'calm', (m) => m.assists >= 2, ['演出家', '支配した'], '{assists}アシスト', 'pass dribble', ['{name}が{assists}アシストで攻撃を操った。採点{rate}。']),
   h('mom', 66, 'joy', (m) => m.mom, ['主役はこの男'], '最優秀選手に', 'play', ['{name}がこの試合の最優秀選手に選ばれた。採点{rate}。']),
   h('gkone', 62, 'joy', (m) => m.line === 'GK' && m.won && m.margin === 1 && m.bigSaves > 0, ['最後の砦', '1点を守る'], '好守で勝利導く', 'dive clutch', ['{name}の好守が1点差を守った。採点{rate}。', '勝敗を分けたのは{name}の手だった。採点{rate}。']),
   h('assist', 60, 'calm', (m) => m.assists === 1, ['見えていた', '最高の贈り物'], '得点生んだパス', 'pass', ['{name}のラストパスが得点を生んだ。採点{rate}。']),
-  h('wall', 58, 'calm', (m) => m.line === 'DF' && m.conceded === 0 && m.minutes >= 60, ['完封の壁', '通さない'], '{opp}を零封', 'tackle header', ['{name}ら守備陣が最後まで崩れなかった。採点{rate}。']),
-  h('gkclean', 57, 'calm', (m) => m.line === 'GK' && m.conceded === 0 && m.minutes >= 60, ['完封', '無失点の夜'], '{opp}を零封', 'clutch claim', ['{name}がゴールに鍵をかけた。採点{rate}。', '{name}が無失点に抑えた。採点{rate}。']),
+  h('wall', 58, 'calm', (m) => m.line === 'DF' && m.op === 0 && m.minutes >= 60, ['完封の壁', '通さない'], '{opp}を零封', 'tackle header', ['{name}ら守備陣が最後まで崩れなかった。採点{rate}。']),
+  h('gkclean', 57, 'calm', (m) => m.line === 'GK' && m.op === 0 && m.minutes >= 60, ['完封', '最後まで無失点'], '{opp}を零封', 'clutch claim', ['{name}がゴールに鍵をかけた。採点{rate}。', '{name}が無失点に抑えた。採点{rate}。']),
   h('great', 55, 'joy', (m) => m.rating >= 7.2, ['抜群の存在感', '別格'], '採点{rate}', 'play', ['{name}は{shift}で採点{rate}。違いを見せた。']),
-  h('gkbad', 51, 'down', (m) => m.line === 'GK' && m.minutes >= 30 && m.rating < 5.5, ['悔いの一夜', '遠い1歩'], '採点{rate}', 'lose', ['{name}は採点{rate}に終わった。', '{name}は{conceded}失点に肩を落とした。']),
-  h('bad', 50, 'down', (m) => m.minutes >= 30 && m.rating < 5.5, ['沈黙', '試練の夜'], '採点{rate}', 'lose', ['{name}は採点{rate}に終わった。', '{name}は相手の守備に消された。採点{rate}。']),
+  h('gkbad', 51, 'down', (m) => m.line === 'GK' && m.minutes >= 30 && m.rating < 5.5, ['悔いの残る一戦', '遠い1歩'], '採点{rate}', 'lose', ['{name}は採点{rate}に終わった。', '{name}は{conceded}失点に肩を落とした。']),
+  h('dfbad', 51, 'down', (m) => m.line === 'DF' && m.minutes >= 30 && m.rating < 5.5, ['突かれた隙', '試練の一戦'], '採点{rate}', 'lose', ['{name}は採点{rate}に終わった。', '{name}は相手の攻撃に手を焼いた。採点{rate}。']),
+  h('bad', 50, 'down', (m) => m.minutes >= 30 && m.rating < 5.5, ['沈黙', '試練の一戦'], '採点{rate}', 'lose', ['{name}は採点{rate}に終わった。', '{name}は相手の守備に消された。採点{rate}。']),
   h('gkalone', 49, 'down', (m) => m.line === 'GK' && m.lost && m.saves >= 4 && m.rating >= 6, ['孤軍奮闘', '守護神、報われず'], '{saves}本を止めた', 'dive claim', ['{name}が{saves}本を止めたが、及ばなかった。', '敗戦のなかで{name}だけが光った。採点{rate}。']),
   h('rout', 40, 'down', (m) => m.lost && m.margin >= 3, ['大敗', '崩れた'], '立て直し急務', 'lose', ['{name}は{shift}。採点{rate}。']),
   h('subgood', 36, 'calm', (m) => m.role === 'bench' && m.minutes > 0 && m.rating >= 6.5, ['流れを変えた', '出番は来た'], '{shift}', 'play', ['{name}は途中出場の{min}分間で存在を示した。採点{rate}。']),
@@ -7341,10 +7399,16 @@ const HEADLINES = Object.freeze([
 
 /** 出場しなかったとき。写真に写るのは、その日の味方 */
 const HEADLINES_OFF = Object.freeze([
+  h('off_up', 6, 'calm', (m) => m.cup === 'final' && m.through, ['昇格だ', '扉は開いた'], '{up}への切符', 'win', ['{name}の出番はなかった。']),
+  h('off_next', 5, 'calm', (m) => m.cup === 'sf' && m.through, ['決勝へ', '夢まであと1つ'], '準決勝を突破', 'win', ['{name}の出番はなかった。']),
+  h('off_out', 4, 'down', (m) => Boolean(m.cup) && !m.through, ['夢、ついえる', 'あと一歩'], '{up}昇格ならず', 'lose', ['{name}の出番はなかった。']),
   h('off_win', 3, 'calm', (m) => m.won, ['勝点3', '白星'], '{opp}を下す', 'win', ['{name}の出番はなかった。']),
   h('off_lose', 2, 'down', (m) => m.lost, ['黒星', '届かず'], '{opp}に屈す', 'lose', ['{name}の起用を望む声も上がっている。']),
   h('off_draw', 1, 'calm', () => true, ['勝点1'], '{opp}と分ける', 'dribble pass', ['{name}はピッチの外から見届けた。']),
 ]);
+
+/** けがや出場停止で、はじめから出られなかった日の、自分についての1文（上の subs の代わり） */
+const ABSENT = Object.freeze({ injury: '{name}はけがのため、メンバーから外れた。', ban: '{name}は出場停止で、スタンドから見守った。' });
 
 /** 写真の候補の組。play は、守る位置によって変わる */
 const SHOT_SETS = Object.freeze({
@@ -7359,6 +7423,8 @@ const t = (when, kicker, lead) => Object.freeze({ when, kicker, lead });
 
 /** 試合の結果を伝える言葉。kicker は写真の左上の横見出し、lead は記事の書き出し（{league} 第○節 / {day} 日 / {stadium}）。上から順に、はじめに当てはまるものを使う */
 const RESULTS = Object.freeze([
+  t((m) => m.cup && m.through && !m.won, '{club}、引き分けで突破', '{club}は{opp}と{score}で引き分け、年間順位で上回って勝ち抜けた。'),
+  t((m) => m.cup && !m.through && !m.lost, '{club}、引き分けで敗退', '{club}は{opp}と{score}で引き分け、年間順位の差で勝ち抜けを逃した。'),
   t((m) => m.won && m.margin >= 3, '{club}、{opp}に大勝', '{club}が{opp}を{score}で圧倒した。'),
   t((m) => m.won && m.margin === 1, '{club}、{opp}に競り勝つ', '{club}が{opp}に{score}で競り勝った。'),
   t((m) => m.won, '{club}、{opp}を下す', '{club}が{opp}を{score}で下した。'),
@@ -7373,17 +7439,19 @@ const QUOTE = '試合後は「{quote}」と話した。';
 
 const p = (when, text) => Object.freeze({ when, text });
 
-/** サポーターの反応。mood: good / bad / fun */
+/** サポーターの反応。mood: good / bad / fun。hot は、自分の名前がトレンドに入った日 */
 const POSTS = Object.freeze({
   good: Object.freeze([
+    p((m) => m.cup === 'final' && m.through, '{up}だ。{club}が{up}で戦うんだ。何回でも言いたい'),
+    p((m) => m.cup === 'sf' && m.through, 'あと1つ。あと1つ勝てば{up}'),
     p((m) => m.goals > 0, '{name}のゴール、もう20回は見てる'),
     p((m) => m.goals > 0, 'あの場面で落ち着いて決められるの、本当に頼もしい'),
     p((m) => m.goals >= 2, '2点も取られたら惚れるしかない。ユニ買います'),
     p((m) => m.firstGoal, '初ゴール、泣いた。練習場で見てた頃から応援してる'),
     p((m) => m.assists > 0, 'あのパス、テレビで見てて声が出た'),
     p((m) => m.line === 'GK' && m.bigSaves > 0, 'あれを止めるか。{name}のまわりだけ時間が止まってた'),
-    p((m) => m.line === 'GK' && m.bigSaves >= 2, '{name}、今日だけで勝点を拾ってきたでしょ'),
-    p((m) => m.line === 'GK' && m.conceded === 0 && m.minutes >= 60, '無失点の帰り道は足が軽い。{name}ありがとう'),
+    p((m) => m.line === 'GK' && m.bigSaves >= 2 && !m.lost && !m.cup, '{name}、今日だけで勝点を拾ってきたでしょ'),
+    p((m) => m.line === 'GK' && m.op === 0 && m.minutes >= 60, '無失点の帰り道は足が軽い。{name}ありがとう'),
     p((m) => m.line === 'GK' && m.saves >= 5, 'シュートを打たれるたび、なぜか安心して見てられた'),
     p((m) => m.dribbles >= 3, '{name}が前を向くと何か起きる。スタジアムがざわつくんだよ'),
     p((m) => m.tackles + m.intercepts >= 4, '目立たないけど{name}の守備が効きまくってた'),
@@ -7398,23 +7466,25 @@ const POSTS = Object.freeze({
     p((m) => m.starts, '{name}がスタメンにいる安心感'),
   ]),
   bad: Object.freeze([
+    p((m) => m.cup && !m.through, 'シーズンが今日で終わった。来年も同じ席にいる'),
     p((m) => m.lost, '負けた日は何も食べたくない'),
     p((m) => m.lost && m.derby, '{derby}だけは負けちゃだめなんだよ'),
     p((m) => m.line === 'GK' && m.conceded >= 2 && m.rating < 6, '{name}、あの1本は止めてほしかった。次は頼むぞ'),
     p((m) => m.minutes > 0 && m.rating < 5.6 && m.line !== 'GK', '{name}、今日は消えてたな。次は頼むぞ'),
     p((m) => m.red, '気持ちはわかる。でも退場はだめだ'),
     p((m) => m.shots >= 3 && m.goals === 0, 'あれだけ打って入らないか。次は入る'),
-    p((m) => m.bold && !m.won, '「{quote}」って言うなら結果で見せてほしい'),
-    p((m) => !m.won, '順位表を見ないふりして寝る'),
-    p((m) => m.minutes <= 0, 'なぜ{name}を使わない。流れを変えられたはず'),
-    p((m) => m.lost && m.margin >= 3, '途中で席を立った。10年通って初めてだ'),
+    p((m) => m.bold && !m.won && !m.through, '「{quote}」って言うなら結果で見せてほしい'),
+    p((m) => !m.won && !m.cup, '順位表を見ないふりして寝る'),
+    p((m) => m.minutes <= 0 && !m.absent, 'なぜ{name}を使わない。流れを変えられたはず'),
+    p((m) => Boolean(m.absent), '{name}のいない試合は、いつもより長く感じる'),
+    p((m) => m.lost && m.margin >= 3, '途中で席を立った。こんな日は初めてだ'),
   ]),
   fun: Object.freeze([
     p(() => true, 'スタグルの新作、行列ができてた'),
     p((m) => m.div === 2, '選手との距離が近すぎて、給水の音まで聞こえた'),
     p((m) => m.div === 2, '今日の観客、半分くらい顔見知り'),
-    p((m) => m.div === 1, '昇格争い、胃が痛い。でも楽しい'),
-    p((m) => m.div === 0, 'トレンドに{name}入ってて二度見した'),
+    p((m) => m.div === 1 && (Boolean(m.cup) || m.rank <= 8), '昇格争い、胃が痛い。でも楽しい'),
+    p((m) => m.div === 0 && m.hot, 'トレンドに{name}入ってて二度見した'),
     p((m) => m.div === 0, '職場でも今日の試合の話ばかり'),
     p((m) => m.goals > 0, '子どもが{name}のゴールの真似をして、花瓶を割りました'),
     p((m) => m.line === 'GK' && m.saves > 0, '子どもが{name}の真似をして、布団へ横っ飛びしてる'),
@@ -7425,7 +7495,7 @@ const POSTS = Object.freeze({
 });
 
 const HANDLES = Object.freeze(['ゴール裏の右端', '親子で観戦', '{club}ひとすじ20年', '戦術メモ係', '遠征貯金', '平日も現地', 'メインの住人', 'ユニは毎年買う', '数字で見る{club}', 'スタグル担当', '雨の日も立見', '初観戦から3年', '練習場の常連', '応援歌を作る人', '{club}と生活']);
-Object.assign($out, { PAPERS, HEADLINES, HEADLINES_OFF, SHOT_SETS, SHOT_NEEDS, RESULTS, LEAD, QUOTE, POSTS, HANDLES });
+Object.assign($out, { PAPERS, HEADLINES, HEADLINES_OFF, ABSENT, SHOT_SETS, SHOT_NEEDS, RESULTS, LEAD, QUOTE, POSTS, HANDLES });
 },
 
 'js/career/events.js': ($out) => {
@@ -7436,7 +7506,7 @@ const { clamp } = $use('js/core/util.js');
 const { Rng } = $use('js/core/rng.js');
 const { SCENES, INTERVIEWS } = $use('js/data/life-events.js');
 const { STAT_LABEL, statFor } = $use('js/data/positions.js');
-const { PAPERS, HEADLINES, HEADLINES_OFF, LEAD, POSTS, HANDLES, QUOTE, RESULTS, SHOT_NEEDS, SHOT_SETS } = $use('js/data/life-press.js');
+const { ABSENT, PAPERS, HEADLINES, HEADLINES_OFF, LEAD, POSTS, HANDLES, QUOTE, RESULTS, SHOT_NEEDS, SHOT_SETS } = $use('js/data/life-press.js');
 
 const fill = (text, words) => text.replace(/\{(\w+)\}/g, (m, k) => (words[k] === undefined || words[k] === null ? '' : String(words[k])));
 
@@ -7532,12 +7602,14 @@ function makePress(rng, m, said, { fans, fame, persona }) {
   const paper = PAPERS[m.div];
   const words = { ...said, shift: shiftOf(m) };
   const pick = headlineFor(m);
-  const sub = rng.pick(pick.subs);
+  const drawn = rng.pick(pick.subs);
+  const sub = ABSENT[m.absent] ?? drawn;
   const result = RESULTS.find((x) => x.when(m));
 
   const excite = 1 + Math.min(3, m.goals) * 0.9 + m.assists * 0.4 + (m.line === 'GK' ? Math.min(4, m.bigSaves) * 0.25 : 0) + (m.derby ? 0.8 : 0) + (m.rating >= 7.3 ? 0.6 : 0) + (m.red ? 0.8 : 0);
   const love = clamp((m.won ? 0.5 : m.lost ? -0.45 : 0) + (m.minutes > 0 ? (m.rating - 6.2) * 0.45 : -0.1) + (fans - 40) / 130, -1, 1);
-  const talk = { ...m, quote: words.quote, bold: Boolean(words.quote) && m.tone === 'bold', humble: Boolean(words.quote) && m.tone === 'humble' };
+  const trending = m.div !== 2 && excite >= 2.2;
+  const talk = { ...m, hot: trending && !m.derby, quote: words.quote, bold: Boolean(words.quote) && m.tone === 'bold', humble: Boolean(words.quote) && m.tone === 'humble' };
   const used = new Set();
   const names = rng.shuffle(HANDLES);
   const posts = [];
@@ -7554,7 +7626,7 @@ function makePress(rng, m, said, { fans, fame, persona }) {
     posts.push({ who: fill(names[i], words), text: fill(t.text, words), likes: Math.max(1, likes), mood });
   }
   posts.sort((a, b) => b.likes - a.likes);
-  const trend = m.div !== 2 && excite >= 2.2 ? { rank: rng.int(1, m.div === 0 ? 4 : 18), word: m.derby ? words.derby : words.name } : null;
+  const trend = trending ? { rank: rng.int(1, m.div === 0 ? 4 : 18), word: m.derby ? words.derby : words.name } : null;
   return { size: paper.size, paper: paper.paper, page: fill(paper.page, words), main: fill(rng.pick(pick.mains), words), deck: fill(pick.deck, words), kicker: fill(result.kicker, words), lead: LEAD + fill(result.lead, words), sub: fill(sub, words), quote: words.quote ? fill(QUOTE, words) : '',
     pose: pick.pose, posts, trend, crowd: paper.crowd, reach: Math.round(paper.reach * excite * (1 + fame / 160) * 14), persona };
 }
@@ -7703,7 +7775,7 @@ function sceneContext(c) {
   return {
     div: S.myDiv(c), derby: f?.derby ?? null, exClub: Boolean(f?.exClub), age: p.age, ovr: playerOvr(p), avg: seasonAvg(c), apps: c.season.apps,
     trust: p.trust, fame: p.fame, fans: life.fans, mood: life.mood, fatigue: T.fatigueOf(p), toneStep: Math.round(life.tone),
-    standing: life.standing, standingUp: life.week.moved > 0, standingDown: life.week.moved < 0, injured: Boolean(life.inj),
+    standing: life.standing, standingUp: life.week.moved > 0, standingDown: life.week.moved < 0, injured: Boolean(life.inj), fit: !life.inj && p.ban === 0,
     gk: isKeeper(p.pos), rival: rivalInfo(c), nt: life.nt, break: life.week.days >= 13, suitor, suitorAbroad: suitor ? c.world.div[suitor] === DIV.EU : false,
   };
 }
@@ -7712,8 +7784,9 @@ function sceneContext(c) {
 function wordsOf(c) {
   const f = fixtureInfo(c);
   const club = getClub(c.clubId);
+  const div = S.myDiv(c);
   return {
-    name: c.player.name, club: club.short, town: club.town, div: DIVISIONS[S.myDiv(c)].short,
+    name: c.player.name, club: club.short, town: club.town, div: DIVISIONS[div].short, up: DIVISIONS[div - 1]?.short ?? '',
     opp: f?.opp.short ?? '', derby: f?.derby?.name ?? '', rival: rivalInfo(c)?.name ?? 'ライバル',
     suitor: c.life.rumor ? getClub(c.life.rumor.clubId).short : '',
   };
@@ -7783,7 +7856,7 @@ function openWeek(c) {
     life.week.scene = pickScene(rng, sceneContext(c), life.seen);
     if (life.week.scene) life.seen = [...life.seen, life.week.scene].slice(-9);
   }
-  if (!life.mission) life.offer = T.offerMissions(rng, { line: POSITIONS[p.pos].line, standing: life.standing });
+  if (!life.mission) life.offer = T.offerMissions(rng, { line: POSITIONS[p.pos].line, standing: life.standing, hurt: Boolean(life.inj) });
   settle(c);
   return life;
 }
@@ -7911,7 +7984,7 @@ function previewSession(c, menuId, loadId, mul = 1) {
     weak: T.weakGain(p, { menuId, loadId, recent: life.recent, mul: T.menuById(menuId).other ? mul : 1 }),
     fatigue, after: clamp(fatigue + cost, 0, T.FATIGUE_MAX), stale: T.staleness(life.recent, menuId),
     risk: T.injuryRisk({ fatigue, menuId, loadId, age: p.age, mul: fx.body.injury }),
-    blocked: Boolean(life.inj) && !['rest', 'tactics'].includes(menuId),
+    blocked: Boolean(life.inj) && !T.HURT_MENUS.includes(menuId),
   };
 }
 
@@ -7926,7 +7999,7 @@ const suggestion = (c) => {
 function lastPlan(c) {
   const life = ensureLife(c);
   const x = life.plan[life.week.done.length];
-  if (!x || (life.inj && !['rest', 'tactics'].includes(x[0]))) return null;
+  if (!x || (life.inj && !T.HURT_MENUS.includes(x[0]))) return null;
   return { menuId: x[0], loadId: x[1] };
 }
 
@@ -8010,9 +8083,10 @@ function autoTrain(c) {
   return out;
 }
 
-/** 週の準備をまるごと「おまかせ」にする。出来事は見送り、ミッションは受けない */
+/** 週の準備をまるごと「おまかせ」にする。出来事は見送り、ミッションは受けない。代表の招集だけは、本人が断らないかぎり受ける */
 function autoWeek(c) {
   if (!openWeek(c)) return;
+  if (sceneById(c.life.week.scene)?.group === 'nt') resolveScene(c, 0);
   c.life.week.scene = null;
   autoTrain(c);
 }
@@ -8046,7 +8120,17 @@ function applyMatchFx(setup, mfx) {
   return setup;
 }
 
-/** 試合の事実だけを1つにまとめる。取材・見出し・反応はすべてここから選ぶ */
+/** 昇格プレーオフのその試合で、自分のクラブが勝ち抜けたか（同点なら年間順位が上のクラブ） */
+const wentThrough = (c, f, was) => {
+  const po = c.po[was.div];
+  return (f.kind === 'final' ? po.final : po.sf.find((g) => g.h === f.home)).win === c.clubId;
+};
+
+/**
+ * 試合の事実だけを1つにまとめる。取材・見出し・反応はすべてここから選ぶ
+ *   cup … 昇格プレーオフの 'sf'（準決勝）か 'final'（決勝）。リーグ戦は null　through … そのプレーオフを勝ち抜けたか
+ *   absent … はじめから出られなかった理由（'injury'・'ban'）。なければ null　rank … 試合後の順位
+ */
 function describeMatch(c, f, m, summary, was) {
   const us = m?.user ?? S.emptyStats();
   const g = summary.match;
@@ -8058,6 +8142,7 @@ function describeMatch(c, f, m, summary, was) {
     shots: us.shots, dribbles: us.dribbles, tackles: us.tackles, intercepts: us.intercepts, conceded: us.conceded, red: us.red > 0, mom: Boolean(us.mom),
     saves: us.saves, bigSaves: us.bigSaves, claims: us.claims,
     firstGoal: us.goals > 0 && was.goals === 0, seasonGoals: was.seasonGoals + us.goals, tone: null,
+    cup: f.kind === 'league' ? null : f.kind, through: f.kind !== 'league' && wentThrough(c, f, was), absent: was.absent, rank: summary.after.rank,
   };
 }
 
@@ -8071,7 +8156,7 @@ function closeMatch(c, m) {
   const p = c.player;
   const f = fixtureInfo(c);
   const words = wordsOf(c);
-  const was = { div: S.myDiv(c), goals: p.totals.goals, seasonGoals: c.season.goals, fatigue: T.fatigueOf(p), year: c.year, stage: c.po?.stage ?? 0 };
+  const was = { div: S.myDiv(c), goals: p.totals.goals, seasonGoals: c.season.goals, fatigue: T.fatigueOf(p), year: c.year, stage: c.po?.stage ?? 0, absent: m ? null : life.inj ? 'injury' : p.ban > 0 ? 'ban' : null };
   const rng = Rng.from('life-match', c.seed, weekKey(c), c.clubId);
   const fx = collectFx(life.tree);
   const minutes = m?.user?.minutes ?? 0;
@@ -8084,7 +8169,7 @@ function closeMatch(c, m) {
 
   const info = describeMatch(c, f, m, summary, was);
   note(moveMission(c, { type: 'match', user: m?.user ?? null, role: info.role }));
-  note(moveMission(c, { type: 'week' }));
+  note(moveMission(c, { type: 'week', hurt: Boolean(life.inj) }));
 
   // 怪我の回復と、試合中の怪我
   let injury = null;
@@ -8405,6 +8490,7 @@ function validateCareer(c) {
     moves: arr(c.moves).slice(-60).map((m) => ({ year: int(m.year, 2026, 2091), round: int(m.round, 0, 38, 0), clubId: clubId(m.clubId), type: oneOf(m.type, ['join', 'transfer', 'loan', 'return'], 'transfer') })),
     life: validateLife(c.life),
   };
+  if (!out.moves.length) out.moves.push({ year: out.history[0]?.year ?? out.year, round: 0, clubId: out.history[0]?.clubId ?? out.clubId, type: 'join' }); // 引退の画面などは、入団の記録がある前提で描く
   if (playedCount(out) !== round) fail('round/results');
   if (['playoff', 'review', 'transfer'].includes(phase) && DIVISIONS.some((d) => !allPlayed(out, d.id))) fail('unfinished season');
   if (phase === 'playoff' && !out.po) fail('playoff data');
@@ -8656,7 +8742,7 @@ function cleanLegend(r) {
   if (!isObj(r) || typeof r.id !== 'string' || !/^[0-9a-z]{1,12}$/.test(r.id) || !hasClub(r.clubId) || !PLAYABLE.includes(r.pos)) return null;
   const name = cleanName(r.name);
   if (!name) return null;
-  const spell = (x) => ({ clubId: x.clubId, from: year(x.from), to: year(x.to), apps: int(x.apps, 0, 2000), goals: int(x.goals, 0, 2000), assists: int(x.assists, 0, 2000), cleans: int(x.cleans, 0, 2000) });
+  const spell = (x) => ({ clubId: x.clubId, from: year(x.from), to: year(x.to), apps: int(x.apps, 0, 2000), goals: int(x.goals, 0, 2000), assists: int(x.assists, 0, 2000), cleans: int(x.cleans, 0, 2000), ...(x.half === true ? { half: true } : {}) });
   const best = isObj(r.best) && hasClub(r.best.clubId) ? { year: year(r.best.year), clubId: r.best.clubId, div: int(r.best.div, 0, 3), apps: int(r.best.apps, 0, 60), goals: int(r.best.goals, 0, 200), assists: int(r.best.assists, 0, 200), saves: int(r.best.saves, 0, 1000), cleans: int(r.best.cleans, 0, 60), avg: num(r.best.avg, 0, 10) } : null;
   return {
     id: r.id, at: int(r.at, 0, 4e12), name, back: cleanBack(r.back) || toBackName(name), number: int(r.number, 1, 99, 27), pos: r.pos, foot: r.foot === 'L' ? 'L' : 'R', age: int(r.age, 15, 45, 30),
@@ -8837,7 +8923,7 @@ Object.assign($out, { forgetBackup });
 },
 
 'js/save/cloud.js': ($out) => {
-Object.assign($out, { syncHall, connectCloud, settleCloud, pushCloud, flush, clearCloudHall, clearCloud });
+Object.assign($out, { progress, syncHall, connectCloud, settleCloud, pushCloud, flush, clearCloudHall, clearCloud });
 // クラウド控え。claude.aiのページとして開いたときだけ働き、同じ人の別端末でも続きから遊べるようにする。
 // 使えない環境（ローカルや別のサーバー）では何もしない。保存先はその人だけが読める領域。
 //
@@ -8850,7 +8936,6 @@ const { loadHall, saveHall, mergeHall } = $use('js/save/hall.js');
 
 const TIMEOUT = 9000;
 const WAIT = 2500;
-const PHASES = ['week', 'winter', 'playoff', 'review', 'transfer', 'retired'];
 
 let ref = null;
 let hallRef = null;
@@ -8871,8 +8956,17 @@ const cloudFound = () => found;
 
 const limit = (p) => Promise.race([p, new Promise((_, no) => { setTimeout(() => no(new Error('timeout')), TIMEOUT); })]);
 
-/** キャリアがどこまで進んだか。大きいほど先 */
-const progress = (c) => c.year * 1000 + PHASES.indexOf(c.phase) * 100 + c.round;
+/** シーズンの終わりの段階。最終節（38）より後ろに並ぶ */
+const AFTER = Object.freeze({ playoff: 50, review: 60, transfer: 70, retired: 80 });
+
+/**
+ * キャリアがどこまで進んだか。大きいほど先。
+ * 冬に別のカテゴリへ移ると、終えた試合の数（round）は減ることがある。だから節の数より先に、中断の前か、最中か、後かを比べる
+ */
+function progress(c) {
+  const half = AFTER[c.phase] ? 2 : c.winterAt == null ? 0 : c.phase === 'winter' ? 1 : 2;
+  return c.year * 1000 + half * 100 + (AFTER[c.phase] ?? c.round) + (c.phase === 'playoff' ? c.po.stage : 0);
+}
 
 /** 控え a を b で上書きすると、失うものがあるか */
 const losesProgress = (a, b) => a.seed !== b.seed || a.player.name !== b.player.name || progress(a) > progress(b);
@@ -9141,6 +9235,8 @@ function startCrowd(level, chant = false) {
   resumeCrowd();
 }
 
+const roar = () => (0.05 + wanted.level * 0.16) * (1 + wanted.heat * 1.8); // いまの場内の音量
+
 function resumeCrowd() {
   if (!wanted || crowd || !ready()) return;
   const { level } = wanted;
@@ -9149,8 +9245,9 @@ function resumeCrowd() {
   const g = ctx.createGain();
   s.buffer = noise; s.loop = true;
   f.type = 'bandpass'; f.frequency.value = 480 + level * 220; f.Q.value = 0.45;
+  // 音量は、いつも「いまの値から寄せていく」指定だけで変える。決めた時刻までに着く指定（linearRamp）を混ぜると、そのあいだに変えた盛り上がりや、消す指定が打ち消される
   g.gain.value = 0.0001;
-  g.gain.linearRampToValueAtTime(0.05 + level * 0.16, ctx.currentTime + 1.2);
+  g.gain.setTargetAtTime(roar(), ctx.currentTime, 0.4);
   s.connect(f).connect(g).connect(master);
   s.start();
   crowd = { s, g, band: wanted.chant ? openBand(level) : null };
@@ -9161,7 +9258,7 @@ function crowdHeat(h) {
   if (!wanted) return;
   wanted.heat = h;
   if (!crowd || !ready()) return;
-  crowd.g.gain.setTargetAtTime((0.05 + wanted.level * 0.16) * (1 + h * 1.8), ctx.currentTime, 0.35);
+  crowd.g.gain.setTargetAtTime(roar(), ctx.currentTime, 0.35);
 }
 
 function dropCrowd() {
@@ -12947,11 +13044,12 @@ function standingsTable(rows, myId, div, onPick = null) {
 
 /** 縦のピッチに陣形を置く。players: [{x,y,label,me,rating}]（攻撃方向が上） */
 function pitchBoard(spots, onPick = null) {
+  const deep = Math.min(...spots.map((p) => p.y)); // GK。名前が下の端で切れない所に置き、ほかの選手は、GKの番号に名前が重ならない高さまでにする（--foot と --tall は css/parts.css）
   return h('div.board', s('svg.board-lines', { viewBox: '0 0 68 105', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
     s('path', { d: 'M1 1H67V104H1ZM1 52.500H67M14 1V17.500H54V1M14 104V87.500H54V104M25 1V6.500H43V1M25 104V98.500H43V104', fill: 'none' }),
     s('ellipse', { cx: 34, cy: 52.5, rx: 9, ry: 9, fill: 'none' })),
   spots.map((p) => {
-    const st = { left: `${((p.x + 34) / 68) * 100}%`, top: `min(${((52.5 - p.y) / 105) * 100}%, calc(100% - 28px))` }; // GKの名前が、下の端で切れないようにする
+    const st = { left: `${((p.x + 34) / 68) * 100}%`, top: `min(${((52.5 - p.y) / 105) * 100}%, calc(100% - var(--foot)${p.y === deep ? '' : ' - var(--tall)'}))` };
     const inner = [h('b', p.num ?? p.label), p.name ? h('span', p.name) : null];
     return onPick ? h('button.spot', { class: p.me ? 'me' : '', 'data-pos': p.pos ?? null, style: st, 'aria-pressed': p.me ? 'true' : 'false', onclick: () => onPick(p) }, inner)
       : h('div.spot', { class: p.me ? 'me' : '', style: st }, inner);
@@ -12963,10 +13061,18 @@ const posName = (pos) => POSITIONS[pos].name;
 /** 姓だけ、または入りきる長さの名前（陣形の図などの狭い場所用） */
 const shortName = (n) => n.split(/[ 　]/)[0].slice(0, 6);
 
+/** タブを切りかえると、画面はタブの列ごと作り直される。外付けキーボードで選んでいた位置（フォーカス）が外れないよう、新しい列の、いま選んだタブへ移す */
+function keepFocus(tab, draw) {
+  const lists = () => [...document.querySelectorAll('[role="tablist"]')];
+  const at = document.activeElement === tab ? lists().indexOf(tab.parentElement) : -1;
+  draw();
+  if (at >= 0) lists()[at]?.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+}
+
 /** 区切り替えのタブ。items は [キー, 文字] の並びで、出さないものは null */
 function tabs(items, active, onPick, cls = '') {
   return h('div.tabs', { class: cls, role: 'tablist' }, items.filter(Boolean).map(([key, label]) => h('button', {
-    role: 'tab', 'aria-selected': key === active ? 'true' : 'false', class: key === active ? 'on' : '', onclick: () => { sfx.tap(); onPick(key); },
+    role: 'tab', 'aria-selected': key === active ? 'true' : 'false', class: key === active ? 'on' : '', onclick: (ev) => { sfx.tap(); keepFocus(ev.currentTarget, () => onPick(key)); },
   }, label)));
 }
 
@@ -13301,7 +13407,7 @@ function titleScreen(app) {
     const other = cloud && (!mine || cloud.at > local.at + 1000 || losesProgress(cloud.career, mine)) && !same(cloud.career, mine) ? cloud : null;
     const main = mine ?? other?.career ?? null;
     /** at を渡すと、クラウドの控えとして保存した時刻を出す */
-    const saved = (cls, label, c, at = null) => h('button.btn.wide.resume', { class: cls, onclick: () => resume(c) }, badge(c.clubId, 36), h('span.t', h('span', label), h('small', document.createTextNode(`${c.player.name}　${at ? `クラウド ${when(at)}` : stageLine(c)}`))));
+    const saved = (cls, label, c, at = null) => h('button.btn.wide.resume', { class: cls, onclick: () => resume(c) }, badge(c.clubId, 36), h('span.t', h('span', label), h('small', h('span', document.createTextNode(c.player.name)), h('span', document.createTextNode(at ? `クラウド ${when(at)}` : stageLine(c))))));
     const fresh = h('button.btn', { class: main ? '' : 'primary wide', onclick: () => startNew(Boolean(main)) }, 'NEW GAME');
     const carry = h('button.btn', { onclick: () => { sfx.tap(); app.go('carry', { career: main }); } }, '引き継ぎ');
     replace(menu, main
@@ -13344,15 +13450,14 @@ const { skillCost, skillNode } = $use('js/career/skills.js');
 
 // ---- 能力のレーダー ----------------------------------------------------------
 
-const R = 62; // いちばん外の輪の半径
-const C = { x: 118, y: 88 };
+const R = 62; // いちばん外の輪の半径。まんなかが (0, 0)
 const [LOW, HIGH] = [22, 74]; // 中心と外の輪に当たる能力値
-/** 攻撃の能力が上、守備の能力が下に来る並び。GKは、シュートを止める能力が上、前へ出る能力と配球が下 */
+/** 攻撃の能力が上、守備の能力が下に来る並び。GKは、シュートを止める能力が上、前へ出る能力と配球が下。いちばん長い名前（キャッチング）は、左右に余裕のある真上に置く */
 const FIELD_AXES = Object.freeze(['sho', 'dri', 'spd', 'sta', 'def', 'phy', 'men', 'pas']);
-const KEEPER_AXES = Object.freeze(['sav', 'ref', 'spd', 'one', 'kic', 'air', 'men', 'cat']);
+const KEEPER_AXES = Object.freeze(['cat', 'ref', 'spd', 'one', 'kic', 'air', 'men', 'sav']);
 const SIDES = 8;
 const CORNERS = Object.freeze(Array.from({ length: SIDES }, (_, i) => i));
-const at = (i, r) => { const a = (i / SIDES) * Math.PI * 2 - Math.PI / 2; return [C.x + Math.cos(a) * r, C.y + Math.sin(a) * r]; };
+const at = (i, r) => { const a = (i / SIDES) * Math.PI * 2 - Math.PI / 2; return [Math.cos(a) * r, Math.sin(a) * r]; };
 const ring = (r) => `M${CORNERS.map((i) => at(i, r).map((v) => v.toFixed(1)).join(' ')).join('L')}Z`;
 const reach = (v) => R * Math.max(0.06, Math.min(1, (v - LOW) / (HIGH - LOW)));
 const shape = (axes, of, key) => `M${axes.map((k, i) => at(i, reach(of[k][key])).map((v) => v.toFixed(1)).join(' ')).join('L')}Z`;
@@ -13360,20 +13465,19 @@ const shape = (axes, of, key) => `M${axes.map((k, i) => at(i, reach(of[k][key]))
 function radar(stats) {
   const of = Object.fromEntries(stats.map((x) => [x.k, x]));
   const axes = of.sav ? KEEPER_AXES : FIELD_AXES;
-  return s('svg.sp-radar', { viewBox: '0 0 236 178', 'aria-hidden': 'true' },
-    [1, 0.72, 0.44].map((k) => s('path.grid', { d: ring(R * k) })),
-    s('path.grid', { d: CORNERS.map((i) => { const [x, y] = at(i, R); return `M${C.x} ${C.y}L${x.toFixed(1)} ${y.toFixed(1)}`; }).join('') }),
-    s('path.base', { d: shape(axes, of, 'base') }),
-    s('path.mine', { d: shape(axes, of, 'value') }),
+  return h('div.sp-radar', { 'aria-hidden': 'true' }, h('div.sp-ring',
+    s('svg', { viewBox: `${-R} ${-R} ${2 * R} ${2 * R}` },
+      [1, 0.72, 0.44].map((k) => s('path.grid', { d: ring(R * k) })),
+      s('path.grid', { d: CORNERS.map((i) => `M0 0L${at(i, R).map((v) => v.toFixed(1)).join(' ')}`).join('') }),
+      s('path.base', { d: shape(axes, of, 'base') }),
+      s('path.mine', { d: shape(axes, of, 'value') }),
+      axes.map((k, i) => { if (of[k].plus <= 0) return null; const [x, y] = at(i, reach(of[k].value)); return s('circle.dot', { cx: x.toFixed(1), cy: y.toFixed(1), r: 2.8 }); })),
+    // 能力の名前は、図といっしょに縮んで読めなくならないよう、図の外に置く（位置は css/style-panel.css の .sp-ring span）
     axes.map((k, i) => {
       const { plus } = of[k];
-      const [dx, dy] = at(i, reach(of[k].value));
-      const [x, y] = at(i, R + 13);
-      const side = Math.abs(x - C.x) < 8 ? 'middle' : x > C.x ? 'start' : 'end';
-      const tx = side === 'middle' ? x : side === 'start' ? x - 6 : x + 6;
-      return [plus > 0 ? s('circle.dot', { cx: dx.toFixed(1), cy: dy.toFixed(1), r: 2.8 }) : null,
-        s('text', { x: tx.toFixed(1), y: (y + 3.6).toFixed(1), 'text-anchor': side, class: plus > 0 ? 'up' : plus < 0 ? 'down' : '' }, STAT_LABEL[k])];
-    }));
+      const [x, y] = at(i, 1);
+      return h('span', { class: plus > 0 ? 'up' : plus < 0 ? 'down' : '', style: { '--x': x.toFixed(3), '--y': y.toFixed(3), '--from': Math.abs(x) < 0.1 ? '-50%' : x > 0 ? '0%' : '-100%' } }, STAT_LABEL[k]);
+    })));
 }
 
 const PIPS = 5;
@@ -13813,7 +13917,8 @@ const { badge } = $use('js/ui/parts.js');
 const { teamCast } = $use('js/ui/life/cast.js');
 const { fitWords, wordmark } = $use('js/ui/wordmark.js');
 const { part } = $use('js/ui/lazy.js');
-const { getClub } = $use('js/data/index.js');
+const { getClub, isReal } = $use('js/data/index.js');
+const { preloadCrests } = $use('js/clubpack/kit/crest.js');
 const S = $use('js/career/season.js');
 const { sfx, buzz, startCrowd, crowdHeat, stopCrowd } = $use('js/audio/sound.js');
 
@@ -13934,7 +14039,7 @@ function ceremony(app, c, { acts, next, last = '次へ' }) {
   /** 3Dの舞台を、見せられるところまで組み立てる */
   async function raise(mine, act, host, above, below) {
     try {
-      const { CeremonyStage } = await part('ceremony');
+      const [{ CeremonyStage }] = await Promise.all([part('ceremony'), preloadCrests([c.clubId].filter(isReal))]); // 胸の紋章は、先に絵にしておかないと簡略形になる
       if (document.fonts) await within(document.fonts.ready, LETTERS);
       if (mine.off) return;
       mine.stage = new CeremonyStage({ host, kind: act.kind, trophy: act.trophy, club, div: S.myDiv(c), cast: teamCast(c), quality: app.settings.quality, above, below });
@@ -14052,10 +14157,10 @@ const TROPHY = Object.freeze(['plate', 'cup', 'cup', 'grand']);
 /** 残留争いとみなす幅。降格圏のすぐ上から何番目までか */
 const EDGE = 3;
 
-/** 今季の自分の働きを、ひと言で */
-function myPart(c) {
+/** 今季の自分の働きを、ひと言で。away は、1試合も出られなかった年の言葉 */
+function myPart(c, away = 'ピッチには立てなかった。次は、自分の足でこの場所へ来る。') {
   const s = c.season;
-  if (s.apps === 0) return 'ピッチには立てなかった。次は、自分の足でこの場所へ来る。';
+  if (s.apps === 0) return away;
   if (isKeeper(c.player.pos) && s.cleans >= 6) return `${s.apps}試合で${s.cleans}度の無失点。いちばん後ろで、チームを支え続けた。`;
   if (isKeeper(c.player.pos) && s.saves >= 40) return `${s.saves}本のセーブ。その1本1本が、ここへつながった。`;
   if (s.goals >= 10) return `${s.apps}試合で${s.goals}ゴール。この結果の真ん中に、あなたがいた。`;
@@ -14079,9 +14184,9 @@ function seasonMoments(c) {
   } else if (r.relegated) {
     out.push({ kind: 'fall', over: `${over}　年間${r.rank}位`, word: `${DIVISIONS[r.div + 1].short}降格`, sub: club.name, lines: ['スタンドは静まり返っていた。', 'この悔しさを、忘れない。'] });
   } else if (div.down > 0 && r.rank > CLUBS_PER_DIVISION - div.down - EDGE) {
-    out.push({ kind: 'stay', over: `${over}　年間${r.rank}位`, word: `${div.short}残留`, sub: club.name, lines: ['最後まで、しがみついた。', myPart(c)] });
+    out.push({ kind: 'stay', over: `${over}　年間${r.rank}位`, word: `${div.short}残留`, sub: club.name, lines: ['最後まで、しがみついた。', myPart(c, 'ピッチには立てなかった。来季は、自分の足でチームを助ける。')] });
   }
-  const mine = r.awards.filter((a) => a.key !== 'champion');
+  const mine = r.awards.filter((a) => a.key !== 'champion' && a.key !== 'promotion'); // クラブの優勝と昇格は、上の場面で見せた
   if (mine.length) {
     const [top, ...rest] = mine;
     const [, name, note] = /^\S+\s(.+?)(?:（(.+)）)?$/.exec(top.label) ?? [null, top.label, null];
@@ -14320,6 +14425,8 @@ const { h } = $use('js/ui/dom.js');
 const { l, ls } = $use('js/ui/life/el.js');
 const { castMe } = $use('js/ui/life/cast.js');
 const { part } = $use('js/ui/lazy.js');
+const { isReal } = $use('js/data/index.js');
+const { preloadCrests } = $use('js/clubpack/kit/crest.js');
 
 /** 調子の矢印。上向きほど好調 */
 function toneArrow(tone, size = 56) {
@@ -14360,7 +14467,7 @@ const portrait = (c, pose) => shoot(castMe(c), pose);
 
 /** 選手の並び（life/cast.js の castMe や castLegend）から写真を撮る。通信が切れて道具を読めないときも、写真を省くだけで先へ進める */
 async function shoot(me, pose) {
-  const kit = await part('portrait').catch(() => null);
+  const [kit] = await Promise.all([part('portrait').catch(() => null), preloadCrests([me.clubId].filter(isReal))]); // 胸の紋章は、先に絵にしておかないと簡略形になる
   return !kit ? '' : kit.shootPortrait({ pose, key: JSON.stringify([me.clubId, me.number, me.name, me.figure]), me });
 }
 Object.assign($out, { chips, bar, cta, gradeMark, wide, portrait });
@@ -14497,7 +14604,7 @@ function notices(v, onOffer) {
   const d = ms ? missionDef(ms.id) : null;
   return [
     v.injury ? l('div.mission.hurt', h('small', '怪我'), h('p', v.injury.name), l('span.prog', `復帰まで${v.injury.left}試合`)) : null,
-    d ? l('div.mission', h('small', '課題'), h('p', d.text), l('span.prog', d.need > 1 ? `${Math.floor(ms.prog)}/${d.need}　` : null, d.kind === 'train' ? `残り${ms.left}週` : `残り${ms.left}試合`))
+    d ? l('div.mission', h('small', '課題'), h('p', d.text), l('span.prog', d.need > 1 ? h('span', `${Math.floor(ms.prog)}/${d.need}`) : null, h('span', d.kind === 'train' ? `残り${ms.left}週` : `残り${ms.left}試合`)))
       : v.life.offer ? l('button.mission.offer', { onclick: () => { sfx.tap(); onOffer(); } }, h('small', '課題'), h('p', '監督が2つ用意している'), l('span.go', '選ぶ')) : null,
   ];
 }
@@ -14518,7 +14625,8 @@ function outlook(c, v) {
   const f = v.fixture;
   const sel = v.selection;
   const rival = sel.rivals[sel.slots - 1] ?? sel.rivals[sel.rivals.length - 1];
-  const line = v.injury ? '今は治療に専念する。' : sel.role === 'ban' ? '今節は出場停止。スタンドから仲間を見守る。'
+  const tired = sel.why === 'tired';
+  const line = v.injury ? '今は治療に専念する。' : sel.role === 'ban' ? '今節は出場停止。スタンドから仲間を見守る。' : tired ? '疲れがたまりすぎている。監督は、この試合は休ませるつもりだ。'
     : f.derby ? `${f.derby.name}。街じゅうがこの日を待っていた。`
       : f.exClub ? `古巣の${f.opp.short}。見覚えのある顔が、向こう側に並ぶ。`
         : sel.chance ? chanceLine(sel, c.player.form)
@@ -14526,7 +14634,7 @@ function outlook(c, v) {
   const ratio = Math.max(0.04, Math.min(1, 1 - sel.gap / 26)) * 100;
   return l('section.ready',
     l('p.ready-role', h('small', '起用の見込み'), h('b', { class: `lf-${sel.role}` }, ROLE[sel.role][0])), l('p.ready-line', line),
-    v.injury || sel.role === 'ban' ? null : h('div.fight', h('div.fight-track', h('i', { style: { width: `${ratio}%` } })),
+    v.injury || sel.role === 'ban' || tired ? null : h('div.fight', h('div.fight-track', h('i', { style: { width: `${ratio}%` } })),
       h('p', sel.gap > 0.5 ? `先発を争う相手は${rival.name}。差はあと${Math.ceil(sel.gap)}。` : `${rival.name}を上回り、先発争いで前に出ている。`)));
 }
 
@@ -14929,6 +15037,9 @@ const P = Object.freeze({
   BOX_HW: 20.16, BOX_D: 16.5, SIX_HW: 9.16, SIX_D: 5.5, SPOT: 11, CIRCLE: 9.15,
 });
 
+/** ボールの半径（m） */
+const BALL_R = 0.11;
+
 const PHY = Object.freeze({
   G: 15, DRAG_GROUND: 0.55, DRAG_AIR: 0.1, STOP: 0.5, BOUNCE: 0.52, BOUNCE_H: 0.8,
 });
@@ -14955,7 +15066,7 @@ const DIFFICULTY = Object.freeze({
   normal: Object.freeze({ id: 'normal', name: 'ふつう', oppTackle: 1.0, assist: 1.0 }),
   hard: Object.freeze({ id: 'hard', name: 'きびしい', oppTackle: 1.2, assist: 0.75 }),
 });
-Object.assign($out, { P, PHY, STEP, LENGTHS, KEEPER_LENGTHS, DIFFICULTY });
+Object.assign($out, { P, BALL_R, PHY, STEP, LENGTHS, KEEPER_LENGTHS, DIFFICULTY });
 },
 
 'js/match/ball.js': ($out) => {
@@ -15844,11 +15955,12 @@ function stepFlight(e, dt) {
   if (f.k.held && !goal) return null; // GKが収めた（contact の中で処理済み）
   if (frame) {
     e.emit('post', { x: b.x, bar: frame === 'bar' });
-    if (!f.framed) { f.framed = true; e.mark(s.by, 'onTarget'); }
+    f.framed = true;
+    e.markOn(s);
   }
   if (goal) return 'goal';
   // 枠やGKに当たって跳ね返り、ゴールから離れ始めたら、ふつうのボールに戻す
-  if ((f.framed || f.touched) && f.k.vz < 0.5) { b.flight = null; b.curl = 0; e.shot = null; if (f.keeper) f.keeper.rest(); }
+  if ((f.framed || f.touched) && f.k.vz < 0.5) { e.markPkMiss(s); b.flight = null; b.curl = 0; e.shot = null; if (f.keeper) f.keeper.rest(); }
   return null;
 }
 
@@ -15975,10 +16087,12 @@ class KeeperRead {
     if (stretch > 0.76 && v > 23 && e.rng.chance(0.4)) {
       // 指先をはじいて、そのままゴールへ
       k.vx *= 0.9; k.vz *= 0.86; k.vy += e.rng.range(-0.4, 0.8); k.spin *= 0.4;
+      e.last = gk; // 枠を外れたら、コーナーキックになる
       e.emit('tip', { by: gk, from: s.by });
       return;
     }
-    if (on) { e.mark(s.by, 'onTarget'); e.mark(gk, 'save'); if (s.pk) e.mark(s.by, 'penaltyMiss'); }
+    if (on) { e.markOn(s); e.mark(gk, 'save'); }
+    e.markPkMiss(s);
     const hold = v < this.grip && stretch < 0.72 && e.rng.chance(clamp(1.1 - v * 0.016 - stretch * 0.35, 0.2, 0.95));
     e.last = gk;
     e.emit('save', { by: gk, from: s.by, hold, on, kami: true });
@@ -16104,12 +16218,17 @@ function withBall(e, p, a) {
   }
 }
 
-/** シュートの構えに入る。遠すぎるときは大きく蹴る */
+/** ゴールの目の前で、もう角度をつけて狙えない所か。ここでは、構えるより先に足もとから押しこむ */
+const pokesIn = (e, p) => !e.restart && !canAim(e, p) && e.goalDist(p) < 7;
+const pokeIn = (e, p, first) => kickShot(e, p, { x: openCorner(e, p), z: 0.4, power: 0.45, first, header: e.ball.z > 1.15, assist: e.difficulty.assist });
+
+/** シュートの構えに入る。遠すぎるときは大きく蹴り、近すぎて構えられないときは、そのまま打つ */
 function startAim(e, p) {
   if (e.aim) return;
   const kind = e.restart?.type;
   if (kind && kind !== 'fk' && kind !== 'pk') return;
   if (!canAim(e, p)) {
+    if (pokesIn(e, p)) { pokeIn(e, p, false); return; }
     if (!kind) kickPass(e, p, { x: clamp(p.x + Math.cos(p.face) * 34, -P.HW + 2, P.HW - 2), y: clamp(p.y + Math.sin(p.face) * 34, -P.HL + 2, P.HL - 2), loft: true, kind: 'clear' });
     return;
   }
@@ -16130,6 +16249,7 @@ function techFirst(e, p, a) {
 
 function techKick(e, p, a, first) {
   if (e.restart && !['fk', 'pk'].includes(e.restart.type)) return;
+  if (pokesIn(e, p)) { e.aim = null; pokeIn(e, p, first); return; }
   if (!canAim(e, p)) return;
   const foot = first ? null : e.aim?.foot ?? null;
   e.aim = null;
@@ -16346,11 +16466,12 @@ function userStep(e, p, dt) {
       p.ty = p.y + Math.sin(a) * 6;
       p.pace = l > 0.86 ? 1 : 0.35 + l * 0.6;
     } else { p.tx = p.x; p.ty = p.y; p.pace = 0; }
-    // ピッチの外へは運び出さない
+    // ピッチの外へは運び出さない。相手のゴールの口だけは、ラインを越えて運びこめる
     if (e.owner === p) {
       e.close = e.tech && l > 0.12 && l < 0.62;
+      const mouth = Math.abs(p.x) < P.GOAL_HW && p.y * p.dir > 0;
       if (Math.abs(p.x) > P.HW - 1.1) p.tx = Math.sign(p.x) * Math.min(Math.abs(p.tx), P.HW - 1);
-      if (Math.abs(p.y) > P.HL - 1.1) p.ty = Math.sign(p.y) * Math.min(Math.abs(p.ty), P.HL - 1);
+      if (Math.abs(p.y) > P.HL - 1.1 && !mouth) p.ty = Math.sign(p.y) * Math.min(Math.abs(p.ty), P.HL - 1);
     }
   } else if (e.owner === p && e.idleMove !== 'auto') {
     // 自分だけで動かす設定：指を離したら止まり、ボールを足もとに収めて次の指示を待つ
@@ -16460,7 +16581,7 @@ function doTap(e, p, first) {
   if (e.pass) e.pass.wall = true; // ワンツー：受けた味方はこちらを優先して探す
 }
 
-/** はじいた方向から、シュートかパスかを読み取る */
+/** はじいた方向から、シュートかパスかを読み取る。PKは必ずシュートで、後ろへはじいたときだけ何もしない（none） */
 function readFlick(e, p, a) {
   const b = e.ball;
   const l = hypot(a.x, a.y) || 1;
@@ -16472,16 +16593,17 @@ function readFlick(e, p, a) {
   const gy = e.goalY(p);
   const goal = e.goalDist(p);
 
+  if (kind === 'pk' && uy * p.dir <= 0.05) return { type: 'none' };
   if (kind !== 'throw' && kind !== 'goalkick' && kind !== 'corner' && uy * p.dir > 0.05 && goal < 38) {
     const x = b.x + (ux / uy) * (gy - b.y);
     const slack = 2.2 + goal * 0.075;
-    if (Math.abs(x) < P.GOAL_HW + slack) {
+    if (kind === 'pk' || Math.abs(x) < P.GOAL_HW + slack) {
       const inPath = e.mates(p).some((q) => {
         const d = dist(p, q);
         return d > 4 && d < goal - 6 && Math.abs(angDiff(Math.atan2(q.y - b.y, q.x - b.x), ang)) < 0.12;
       });
       if (kind === 'pk' || goal < 23 || power > 0.5 || !inPath) {
-        const over = Math.max(0, Math.abs(x) - P.GOAL_HW);
+        const over = clamp(Math.abs(x) - P.GOAL_HW, 0, 30);
         const aim = over > 0 ? Math.sign(x) * (P.GOAL_HW - 0.35 + over * 0.1) : x;
         return { type: 'shot', x: aim, power };
       }
@@ -16509,6 +16631,7 @@ function readFlick(e, p, a) {
 function doFlick(e, p, a, first) {
   const assist = e.difficulty.assist;
   const r = readFlick(e, p, a);
+  if (r.type === 'none') return;
   const curl = clamp(a.curl ?? 0, -1, 1);
   const air = e.ball.z > 1.25;
   if (r.type === 'shot') {
@@ -16651,12 +16774,13 @@ function gain(e, p) {
   e.rebound = null;
   e.deflect = null;
   p.hold = 0;
+  if (p.pos === 'GK') p.grip = e.inOwnBox(p) && !(p.recv && p.recv.t > 4.5); // エリアの中なら手で持つ。味方のパスを受けたときは、手を使えない
   p.run = null;
   p.beaten.clear();
   e.aim = null;
   e.knock = null;
   e.ball.flight = null;
-  for (const q of e.players) { q.front = false; q.dive = null; }
+  for (const q of e.players) { q.front = false; q.dive = null; if (q.team !== p.team) q.recv = null; } // 相手に渡ったら、その前のパスはもうアシストにならない
   if (e.pass?.done) e.pass = null;
   if (p === e.user) e.emit('userBall', { from: p.recv?.from ?? null });
   else if (p.pos === 'GK') e.emit('gkBall', { by: p });
@@ -16756,7 +16880,8 @@ function shotContact(e) {
   if (sv.saved) {
     const gk = sv.gk;
     const v = b.speed;
-    if (sv.on) { e.mark(s.by, 'onTarget'); e.mark(gk, 'save'); if (s.pk) e.mark(s.by, 'penaltyMiss'); }
+    if (sv.on) { e.markOn(s); e.mark(gk, 'save'); }
+    e.markPkMiss(s);
     const hold = e.rng.chance(clamp(1.1 - v * 0.024 - Math.abs(gk.dive?.x - b.x || 0) * 0.1 - (gk.dive?.big ? 0.24 : 0), 0.12, 0.92));
     e.last = gk;
     e.emit('save', { by: gk, from: s.by, hold, on: sv.on });
@@ -17063,9 +17188,10 @@ const helpOf = (e) => clamp(1 + (e.difficulty.assist - 1) * 0.5 + (e.tech ? 0.17
 function goalieStep(e, p, dt) {
   const acts = e.input.actions;
   // クロスの処理と、手を離れたあとの振り切り（見た目のための時間）
+  if (p.dive?.kami && !e.shot?.save?.read) { if (p.dive.big) p.down = 0.5; p.dive = null; } // 枠に当たるなどして、そのシュートが終わった。跳んだ姿勢のまま固まらない
   if (p.claim && (p.claim.t += dt) >= p.claim.dur) p.claim = null;
   if (p.sent && (p.sent.t += dt) >= p.sent.dur) p.sent = null;
-  if (e.auto) { acts.length = 0; p.grip = false; p.toss = null; e.rush = null; return; }
+  if (e.auto) { acts.length = 0; p.toss = null; e.rush = null; return; }
   while (acts.length) command(e, p, acts.shift());
   e.close = false;
   e.idle = 0;
@@ -17235,8 +17361,6 @@ function guess(e, a) {
 
 /** ボールを持っている間。手で持っているか、足もとか（味方のパスを受けたときは、手を使えない） */
 function hands(e, p, dt) {
-  if (p.hold < 0.05) p.grip = e.inOwnBox(p) && !(p.recv && p.recv.t > 4.5);
-  if (p.grip && !e.inOwnBox(p)) p.grip = false;
   const m = e.input.move;
   const l = m ? hypot(m.x, m.y) : 0;
   if (l > 0.12) {
@@ -17524,9 +17648,9 @@ class SaveRead {
 
   #count(kind) {
     const { e, gk, shot } = this;
+    e.markPkMiss(shot);
     if (!this.on) return;
-    e.mark(shot.by, 'onTarget');
-    if (this.pk) e.mark(shot.by, 'penaltyMiss');
+    e.markOn(shot);
     e.mark(gk, this.hard > 0.6 || this.pk || this.solo ? 'bigSave' : 'save', this.hard);
     if (kind === 'catch') e.mark(gk, 'catch');
   }
@@ -17553,6 +17677,7 @@ class SaveRead {
     const dir = -gk.dir;
     if (tip && this.on && e.rng.chance(0.4)) { // 触ったが、勢いに負けてそのまま入る
       b.vx *= 0.94; b.vy *= 0.88; b.vz += e.rng.range(-0.3, 0.6);
+      e.last = gk; // 枠を外れたら、コーナーキックになる
       e.emit('tip', { by: gk, from: shot.by });
       return false;
     }
@@ -18533,7 +18658,7 @@ const { strideRate } = $use('js/core/gait.js');
 const { clamp, hypot, dist, angDiff } = $use('js/core/util.js');
 const { POSITIONS } = $use('js/data/positions.js');
 const { plainWeak } = $use('js/data/feet.js');
-const { P, STEP } = $use('js/match/constants.js');
+const { BALL_R, P, STEP } = $use('js/match/constants.js');
 const { Ball } = $use('js/match/ball.js');
 const { Rater, freshStats } = $use('js/match/rating.js');
 const { teamTick, think, restartKick } = $use('js/match/ai.js');
@@ -18670,6 +18795,20 @@ class Engine {
     return r.d;
   }
 
+  /** シュートを枠内に数える。ポストに当たってから入った球などを、1本で2回数えない */
+  markOn(shot) {
+    if (shot.counted) return;
+    shot.counted = true;
+    this.mark(shot.by, 'onTarget');
+  }
+
+  /** PKを外した。止められても、枠に当たっても、枠の外でも、1本につき1回だけ採点に入れる */
+  markPkMiss(shot) {
+    if (!shot.pk || shot.missed) return;
+    shot.missed = true;
+    this.mark(shot.by, 'penaltyMiss');
+  }
+
   // ---- 進行 -------------------------------------------------------------
 
   start() {
@@ -18732,6 +18871,7 @@ class Engine {
     if (p.recv && (p.recv.t -= dt) <= 0) p.recv = null;
     if (p.slide > 0 && (p.slide -= dt) <= 0) { p.slide = 0; p.down = 0.55; }
     p.hold = this.owner === p ? p.hold + dt : 0;
+    if (p.grip && (this.owner !== p || !this.inOwnBox(p))) p.grip = false; // 手を離したか、エリアの外へ出た
   }
 
   topSpeed(p) {
@@ -18840,14 +18980,16 @@ class Engine {
       if (this.restart.type === 'throw') b.z = 1.9;
       restartKick(this, dt);
     } else if (o) {
-      const reach = o.pos === 'GK' && (o.grip || o.hold < 1.4) && this.inOwnBox(o) ? 0.35 : (o === this.user && this.close ? 0.5 : 0.62) + hypot(o.vx, o.vy) * 0.055;
+      const reach = o.grip ? 0.35 : (o === this.user && this.close ? 0.5 : 0.62) + hypot(o.vx, o.vy) * 0.055;
       const k = Math.min(1, 16 * dt);
       carrySide(this, o, dt);
       const wide = o.side * 0.16; // 持っている足の側へ、少しだけずらして置く
       b.x += (o.x + Math.cos(o.face) * reach + Math.sin(o.face) * wide - b.x) * k + o.vx * dt * (1 - k);
       b.y += (o.y + Math.sin(o.face) * reach - Math.cos(o.face) * wide - b.y) * k + o.vy * dt * (1 - k);
+      if (o.pos === 'GK' && this.inOwnBox(o)) b.y = clamp(b.y, -P.HL + 0.12, P.HL - 0.12); // GKの球は、ラインの上に立っていても外へは出ない
       b.z = 0;
       b.vx = o.vx; b.vy = o.vy; b.vz = 0;
+      if (Math.abs(b.y) > P.HL + BALL_R && Math.abs(b.x) < P.GOAL_HW) { this.#goal(b.y > 0 ? 0 : 1); return; } // 運んだまま、ゴールへ入った
     } else {
       const px = b.x;
       const py = b.y;
@@ -18875,6 +19017,7 @@ class Engine {
   #checkGoalLine(px, py, pz) {
     const b = this.ball;
     if (Math.abs(b.y) <= P.HL || Math.abs(py) > P.HL) return false;
+    if (this.pass?.set === 'throw' && this.last === this.pass.from) return false; // スローインは、直接入っても得点にならない。外へ出たのと同じに扱う
     const side = Math.sign(b.y);
     const t = (side * P.HL - py) / (b.y - py || 1e-6);
     const x = px + (b.x - px) * t;
@@ -18884,7 +19027,7 @@ class Engine {
     if (inX > -0.14 && inZ > -0.14 && (inX < 0.1 || inZ < 0.1)) {
       b.x = x; b.y = side * (P.HL - 0.2); b.vy = -b.vy * 0.45; b.vx = b.vx * 0.6 + this.rng.range(-3, 3); b.vz *= 0.3;
       this.emit('post', { x, bar: inZ < 0.1 && inX > 0.1 });
-      if (this.shot) { this.mark(this.shot.by, 'onTarget'); this.shot = null; }
+      if (this.shot) { this.markOn(this.shot); this.markPkMiss(this.shot); this.shot = null; }
       return false;
     }
     if (inX > 0 && inZ > 0) {
@@ -18909,7 +19052,7 @@ class Engine {
     this.goals.push({ team, sid: own ? null : by.sid, name: own ? `オウンゴール（${by.name}）` : by.name, assist: from?.sid ?? null, assistName: from?.name ?? null, min: this.minute, label: this.minuteLabel, user: !own && by === this.user, userAssist: Boolean(from) && from === this.user, pk: Boolean(this.shot?.pk), weak: !own && this.shot?.by === by && Boolean(this.shot.weak) });
     if (!own) {
       if (!turned && this.shot?.by !== by) this.mark(by, 'shot'); // クロスなどがそのまま入った場合も1本と数える
-      if (!turned?.marked) this.mark(by, 'onTarget');
+      if (this.shot?.by === by) this.markOn(this.shot); else if (!turned?.marked) this.mark(by, 'onTarget');
       this.mark(by, 'goal');
     }
     if (from) this.mark(from, 'assist');
@@ -18941,15 +19084,15 @@ class Engine {
   #checkOut() {
     const b = this.ball;
     const lastTeam = this.last ? this.last.team : 0;
-    if (Math.abs(b.x) > P.HW + 0.11) {
+    if (Math.abs(b.x) > P.HW + BALL_R) {
       this.#passOut();
       this.setDead('throw', 1 - lastTeam, Math.sign(b.x) * P.HW, clamp(b.y, -P.HL + 0.5, P.HL - 0.5));
-    } else if (Math.abs(b.y) > P.HL + 0.11) {
+    } else if (Math.abs(b.y) > P.HL + BALL_R) {
       this.#passOut();
       const side = Math.sign(b.y);
       const defending = side > 0 ? 1 : 0;
       if (this.shot && this.shot.by.team !== defending) this.mark(this.shot.by, 'offTarget');
-      if (this.shot) this.emit('miss', { by: this.shot.by });
+      if (this.shot) { this.markPkMiss(this.shot); this.emit('miss', { by: this.shot.by }); }
       if (lastTeam === defending) this.setDead('corner', 1 - defending, Math.sign(b.x || 1) * (P.HW - 0.3), side * (P.HL - 0.3));
       else this.setDead('goalkick', defending, Math.sign(b.x || 1) * 5.5, side * (P.HL - P.SIX_D));
     }
@@ -18962,8 +19105,8 @@ class Engine {
 
   #checkTime() {
     const over = this.clock - this.half * (1 + this.added[this.period - 1] / 45);
-    if (over < 0) return;
-    const danger = this.shot || (this.owner && this.goalDist(this.owner) < 26) || this.restart?.type === 'pk' || this.restart?.type === 'corner';
+    if (over < 0 || this.restart?.type === 'pk' || this.shot?.pk) return; // PKは、時間が過ぎても蹴り終わるまで待つ
+    const danger = this.shot || (this.owner && this.goalDist(this.owner) < 26) || this.restart?.type === 'corner';
     if (danger && over < 7) return;
     this.#endPeriod();
   }
@@ -19290,10 +19433,19 @@ class MatchSession {
     this.events.push({ type: 'called', min: e.minute });
   }
 
+  /** 自分と入れ替わる選手の枠。その選手が退場していたら、近い持ち場の味方と替わる（10人のまま戦う） */
+  get outSlot() {
+    const { players } = this.e.teams[0];
+    const want = players[this.setup.userSlot];
+    if (!want.off) return want.slot;
+    const far = (p) => (p.line === want.line ? 0 : 100) + Math.hypot(p.base.x - want.base.x, p.base.y - want.base.y);
+    return players.filter((p) => !p.off && p.pos !== 'GK').sort((a, b) => far(a) - far(b))[0].slot;
+  }
+
   /** 出番の演出が終わったら呼ぶ */
   enter() {
     if (this.waiting !== 'enter') return;
-    this.e.substitute(0, this.setup.userSlot, this.setup.user);
+    this.e.substitute(0, this.outSlot, this.setup.user);
     this.entered = true;
     this.mode = 'play';
     this.waiting = null;
@@ -19372,6 +19524,7 @@ class MatchSession {
   /** 自分がGKのとき、次の出番（ピンチ・得点・区切り）まで飛ばす。着いたら true */
   skipCalm(steps = 3000) {
     const e = this.e;
+    e.input.move = null; // スティックに指を置いたままでも、その向きへ走り続けさせない
     for (let i = 0; i < steps; i++) {
       if (e.phase === 'full' || e.phase === 'goal' || this.waiting || this.mode !== 'play' || !e.user || this.alert) return true;
       this.#tick();
@@ -19390,7 +19543,7 @@ class MatchSession {
     const e = this.e;
     if (e.phase !== 'full') throw new Error('match is not finished');
     const u = e.userPlayer;
-    const stats = u && (u.isUser) ? { ...u.stats } : { ...freshStats(), rating: 0 };
+    const stats = u && (u.isUser) ? { ...u.stats, rating: Number(u.stats.rating.toFixed(1)) } : { ...freshStats(), rating: 0 }; // 画面に出る採点と同じ値で、課題や成長を決める
     const [mine, opp] = e.score;
     const home = this.setup.isHome;
     const missionOk = Boolean(this.mission && stats.minutes > 0 && this.mission.test(stats));
@@ -19612,9 +19765,8 @@ function weekScreen(app, c, params) {
       const winter = S.winterLeft(c);
       const left = winter ?? ROUNDS - c.round;
       for (const n of [1, 5, left]) if (n <= left && !list.some((x) => x.n === n)) list.push({ n, label: n === left && left > 1 ? (winter ? `冬の中断まで（${n}節）` : `最終節まで（${n}節）`) : n === 1 ? 'この節の試合結果まで' : `${n}節まとめて` });
-    }
-    if (!list.length) { app.toast('この試合は、自分で臨もう'); return; }
-    const i = await app.ask({ title: 'おまかせで進める', body: '練習はコーチが選び、出場する試合はAIが代わりにプレーします。2節以上まとめると、途中の出来事と取材は見送ります。', buttons: [...list.map((x) => ({ label: x.label, kind: '' })), { label: 'やめる', kind: 'ghost' }] });
+    } else list.push({ n: 1, label: 'この試合の結果まで' }); // 昇格プレーオフは1試合ずつ
+    const i = await app.ask({ title: 'おまかせで進める', body: '練習はコーチが選び、出場する試合はAIが代わりにプレーします。2節以上まとめると、途中の出来事と取材は見送り、日本代表の招集だけは受けます。', buttons: [...list.map((x) => ({ label: x.label, kind: '' })), { label: 'やめる', kind: 'ghost' }] });
     const to = list[i];
     if (!to) return;
     if (to.n === 0) {
@@ -20430,23 +20582,31 @@ Object.assign($out, { stayAwake, letSleep });
 // 試合と特訓のあいだ、触っていなくても画面が暗くならないようにする（ベンチから見ているとき、相手のコーナーを待つときなど）。
 // 対応していない端末や、省電力モードで断られたときは、何もしない。
 let lock = null;
+let asking = false; // 頼んで、返事を待っているところか。待つあいだに重ねて頼むと、先に取れたほうを返せなくなる
 let wanted = false;
 
 async function take() {
-  if (!wanted || lock || document.visibilityState !== 'visible') return;
+  if (!wanted || lock || asking || document.visibilityState !== 'visible') return;
+  asking = true;
   try {
     const got = await navigator.wakeLock?.request('screen');
-    if (!got) return;
-    if (!wanted) { got.release().catch(() => {}); return; } // 待っているあいだに画面を離れた
-    lock = got;
-    got.addEventListener('release', () => { if (lock === got) lock = null; });
-  } catch { /* 断られても遊べる */ }
+    if (got && !wanted) got.release().catch(() => {}); // 待っているあいだに画面を離れた
+    else if (got) {
+      lock = got;
+      got.addEventListener('release', () => { if (lock === got) lock = null; });
+    }
+  } catch { /* 断られても遊べる */ } finally { asking = false; }
 }
 // ほかのアプリへ移ると外れるので、戻ったら取り直す
 document.addEventListener('visibilitychange', take);
 
 function stayAwake() { wanted = true; take(); }
 function letSleep() { wanted = false; lock?.release().catch(() => {}); lock = null; }
+
+let turned = null;
+/** スマホが横に倒れていて、画面が「縦にして遊んでね」の案内（css/base.css の #rotate。条件も同じ）で覆われているか。見えないまま進まないよう、試合と特訓はそのあいだ止める */
+const isSideways = () => (turned ??= matchMedia('(orientation: landscape) and (max-height: 500px) and (pointer: coarse)')).matches;
+Object.assign($out, { isSideways });
 },
 
 'js/input/goalie.js': ($out) => {
@@ -20759,7 +20919,8 @@ const { l, ls, lf } = $use('js/ui/life/el.js');
 const { cta, gradeMark } = $use('js/ui/life/parts.js');
 const { nextLabel, showReports } = $use('js/ui/life/reports.js');
 const { drillCast } = $use('js/ui/life/cast.js');
-const { getClub } = $use('js/data/index.js');
+const { getClub, isReal } = $use('js/data/index.js');
+const { preloadCrests } = $use('js/clubpack/kit/crest.js');
 const { DRILLS, REWARDS } = $use('js/data/drills.js');
 const S = $use('js/career/season.js');
 const L = $use('js/career/life.js');
@@ -20768,7 +20929,7 @@ const { accValue, footName, otherFoot } = $use('js/data/feet.js');
 const { DUEL, CurveDrill, DuelDrill, comboMul } = $use('js/drill/rules.js');
 const { SaveDrill } = $use('js/drill/save.js');
 const { part } = $use('js/ui/lazy.js');
-const { letSleep, stayAwake } = $use('js/ui/awake.js');
+const { isSideways, letSleep, stayAwake } = $use('js/ui/awake.js');
 const { GoalieInput } = $use('js/input/goalie.js');
 const { Kick } = $use('js/match/flick-kick.js');
 const { clamp } = $use('js/core/util.js');
@@ -20832,6 +20993,8 @@ function drillScreen(app, params) {
   };
   const fade = () => { const g = [...trail.childNodes]; for (const n of g) n.classList.add(lf('gone')); setTimeout(() => { for (const n of g) n.remove(); }, 450); };
   const release = () => { id = null; origin = null; };
+  /** 途中の指を、何もしなかったことにする */
+  const letGo = () => { if (id === null) return; release(); view.cancel?.(); fade(); };
 
   /** 1対1：指の向きを、揺さぶり（横）と抜き（斜め上）に読み替える */
   function duelMove(p) {
@@ -20882,7 +21045,7 @@ function drillScreen(app, params) {
     }
   });
   if (!goalie) host.addEventListener('pointerup', (e) => { if (e.pointerId !== id) return; if (kind === 'curve') kicked(view.up()); release(); fade(); });
-  if (!goalie) host.addEventListener('pointercancel', (e) => { if (e.pointerId !== id) return; release(); view.cancel?.(); fade(); });
+  if (!goalie) host.addEventListener('pointercancel', (e) => { if (e.pointerId === id) letGo(); });
   for (const t of ['touchstart', 'touchmove']) host.addEventListener(t, (e) => e.preventDefault(), { passive: false });
 
   let hand = null; // GoalieInput
@@ -21044,6 +21207,7 @@ function drillScreen(app, params) {
     if (hint.dataset.text === GPU_WAIT) guideText('');
     slow = Math.max(0, slow - real);
     const dt = Math.min(real, 0.05) * (slow > 0 ? 0.32 : 1);
+    if (started && isSideways()) askQuit();
     const run = started && !paused;
     if (hand) readHand();
     if (run && drill.phase !== 'done') {
@@ -21059,7 +21223,7 @@ function drillScreen(app, params) {
   /** 端末が3Dの描画を止めているあいだは、見えないまま得点を落とさないよう、特訓も止めて待つ */
   function waitGpu() {
     hand?.reset();
-    release();
+    letGo();
     guide.classList.add(lf('off'));
     guideText(GPU_WAIT);
   }
@@ -21084,6 +21248,7 @@ function drillScreen(app, params) {
     if (!started) { sfx.tap(); back(); return; }
     if (paused || ended) return;
     paused = true;
+    letGo(); // 触れたままの指の続きを、中断のシートの裏で読まない
     sfx.tap();
     const resume = () => { sfx.tap(); app.closeModal(); last = 0; paused = false; };
     const stop = () => { sfx.tap(); app.closeModal(); paused = false; drill.quit(); for (const e of drill.drain()) if (e.type === 'done') finish(); };
@@ -21118,7 +21283,7 @@ function drillScreen(app, params) {
   }
 
   const ready = (async () => {
-    const [mod] = await Promise.all([part(kind), document.fonts?.load('italic 800 40px "Barlow Condensed"', '0123456789').catch(() => null)]);
+    const [mod] = await Promise.all([part(kind), preloadCrests([c.clubId].filter(isReal)), document.fonts?.load('italic 800 40px "Barlow Condensed"', '0123456789').catch(() => null)]);
     if (dead) return;
     const setup = L.drillSetup(c, kind, menu);
     const o = { host, club: getClub(c.clubId), div: S.myDiv(c), quality: app.settings.quality, ...drillCast(c) };
@@ -21551,6 +21716,7 @@ Object.assign($out, { KIT_SIDES: $pass0.KIT_SIDES, chooseKits: $pass0.chooseKits
 Object.assign($out, { clubScreen });
 // クラブの画面：クレスト、監督、ユニフォーム、先発の顔ぶれ、名簿。順位表や試合前の画面から開く
 const { h } = $use('js/ui/dom.js');
+const { widthOf } = $use('js/ui/phrase.js');
 const { badge, pitchBoard, shortName, tabs } = $use('js/ui/parts.js');
 const { getClub, isReal } = $use('js/data/index.js');
 const { DIVISIONS } = $use('js/data/leagues.js');
@@ -21635,7 +21801,7 @@ function clubScreen(app, params) {
   draw();
   return {
     el: h('main.screen.club',
-      h('header.bar', h('button.back', { onclick: () => { sfx.tap(); app.go(back.name, back.params ?? {}); }, 'aria-label': '戻る' }), h('h1', club.name), h('span.bar-side', DIVISIONS[div].name)),
+      h('header.bar', h('button.back', { onclick: () => { sfx.tap(); app.go(back.name, back.params ?? {}); }, 'aria-label': '戻る' }), h('h1.club-title', { style: { '--n': widthOf(club.name, 0.68).toFixed(2) } }, club.name.split('・').flatMap((x, i) => (i ? [document.createTextNode('・'), h('wbr'), x] : [x]))), h('span.bar-side', DIVISIONS[div].name)),
       h('section.club-top', badge(id, 72), h('dl',
         h('div', h('dt', '順位'), h('dd', row?.p ? [row.rank, h('small', '位')] : '−')),
         h('div', h('dt', '戦力'), h('dd', Math.round(c.world.str[id]))),
@@ -21963,7 +22129,7 @@ function contractView(c) {
     h('section.block', h('h2', h('span', '契約'), h('span.key', c.loanFrom ? `${getClub(c.loanFrom).short}から期限付き` : club.name)), h('dl.deal',
       h('div', h('dt', '年俸'), h('dd', formatMan(p.salary))), h('div', h('dt', '市場価値'), h('dd', formatMan(p.value))),
       h('div', h('dt', '契約の残り'), h('dd', { class: last ? 'amber' : '' }, last ? '今季かぎり' : `${p.contract}年`))),
-    last ? h('p.muted', 'この夏、更新か移籍かが決まる。') : null),
+    c.loanFrom ? h('p.muted', `この夏、${getClub(c.loanFrom).short}へ戻る。`) : last ? h('p.muted', 'この夏、更新か移籍かが決まる。') : null),
     h('section.block', h('h2', h('span', '評判'), persona >= 5 || persona <= -5 ? h('span.key', persona > 0 ? '強気な発言で知られる' : '謙虚な人柄で知られる') : null),
       l('ul.meters', meter('監督の信頼', p.trust), meter('ファン人気', life.fans), meter('メンタル', life.mood), meter('知名度', p.fame, 300))),
     h('section.block', l('dl.eyes',
@@ -22062,11 +22228,19 @@ function story(text) {
   return box;
 }
 
-/** 片方のチームの得点者。姓だけにして、同じ選手の得点は、時間を並べて1つにまとめる（オウンゴールは、だれのものかを省く） */
+const familyOf = (name) => name.split(/[ 　（]/)[0];
+/**
+ * 得点者の欄での呼び名。姓だけにする（オウンゴールは、だれのものかを省く）。ただし、次の2つは名前をぜんぶ出す
+ *   ・カタカナで始まる名前：前半は姓ではなく名のことが多い（ジェイソン キニョーネス）
+ *   ・同じ欄に、同じ姓の別の人がいるとき（佐藤 碧と佐藤 祐太）
+ */
+const scorerName = (name, others) => (/^[ァ-ヶー・]+[ 　]/.test(name) || others.some((x) => x !== name && !x.startsWith('オウンゴール') && familyOf(x) === familyOf(name)) ? name : familyOf(name));
+
+/** 片方のチームの得点者。同じ選手の得点は、時間を並べて1つにまとめる */
 function scorers(goals, us) {
   const by = new Map();
   for (const g of goals) if ((g.team === 0) === us) by.set(g.name, [...(by.get(g.name) ?? []), `${g.label}'`]);
-  return h('p', [...by].map(([name, at]) => h('span', `${name.split(/[ 　（]/)[0]} `, h('b', at.join(' ')))));
+  return h('p', [...by].map(([name, at]) => h('span', `${scorerName(name, [...by.keys()])} `, h('b', at.join(' ')))));
 }
 
 const LONG_CLUB = 5; // クラブの呼び名がこの文字数からの日（海外）は、スコアの横に入らないので、紋章の下に置く
@@ -22136,7 +22310,7 @@ function clipsView(c) {
       g ? l('span.game', badge(g.opp, 26), h('span', l('b.n', `${g.mine}−${g.theirs}`), h('small', getClub(g.opp).short))) : null);
   }));
 }
-Object.assign($out, { masthead, fansView });
+Object.assign($out, { scorerName, masthead, fansView });
 },
 
 'js/ui/screens/record.js': ($out) => {
@@ -22148,7 +22322,7 @@ const { clipsView } = $use('js/ui/life/press.js');
 const { MOVE, NEED, tallies, tallyLine } = $use('js/ui/labels.js');
 const { milestonesFor } = $use('js/data/milestones.js');
 const { getClub } = $use('js/data/index.js');
-const { DIVISIONS, seasonLabel } = $use('js/data/leagues.js');
+const { DIVISIONS, ROUNDS, seasonLabel } = $use('js/data/leagues.js');
 const S = $use('js/career/season.js');
 
 /** 通算の数字 */
@@ -22175,7 +22349,10 @@ function trophyBlock(c) {
   return h('section.block', h('h2', '獲得タイトル'), h('ul.trophies', [...by].map(([year, list]) => h('li', h('span', seasonLabel(year)), h('p', list.map((x) => h('b', x.label)))))));
 }
 
-const moveBlock = (c) => h('section.block', h('h2', '所属クラブ'), h('ul.moves', [...c.moves].reverse().map((m) => h('li', h('span', seasonLabel(m.year)), badge(m.clubId, 22), h('b', getClub(m.clubId).short), h('small', MOVE[m.type] ?? '')))));
+/** シーズンが終わったあとの移籍は、次のシーズンからの所属として見せる */
+const joinedIn = (m) => (m.round >= ROUNDS ? m.year + 1 : m.year);
+
+const moveBlock = (c) => h('section.block', h('h2', '所属クラブ'), h('ul.moves', [...c.moves].reverse().map((m) => h('li', h('span', seasonLabel(joinedIn(m))), badge(m.clubId, 22), h('b', getClub(m.clubId).short), h('small', MOVE[m.type] ?? '')))));
 
 /** 通算とシーズンごとの記録。引退後のまとめで使う */
 const careerTables = (c) => [totalsRow(c), trophyBlock(c), h('section.block', h('h2', 'シーズン成績'), h('ol.seasons', thisSeason(c), pastSeasons(c))), moveBlock(c)];
@@ -22383,6 +22560,7 @@ function settingsScreen(app, params) {
 Object.assign($out, { prematchScreen });
 const { h } = $use('js/ui/dom.js');
 const { badge, pitchBoard, shortName, tabs } = $use('js/ui/parts.js');
+const { widthOf } = $use('js/ui/phrase.js');
 const { ROLE, chanceLine } = $use('js/ui/labels.js');
 const { prepareDay, closeDay, skipRounds } = $use('js/ui/matchday.js');
 const S = $use('js/career/season.js');
@@ -22401,7 +22579,7 @@ function prematchScreen(app) {
   const team = day.setup.teams[0];
   const rival = [...day.setup.teams[1].players].sort((a, b) => b.ovr - a.ovr)[0];
   const role = ROLE[sel.role][0];
-  const roleLine = sel.why === 'injury' ? '治療に専念する。スタンドから見守る。' : ROLE[sel.role][1];
+  const roleLine = { injury: '治療に専念する。スタンドから見守る。', tired: '疲れを抜くため、スタンドから見守る。' }[sel.why] ?? ROLE[sel.role][1];
   const longMission = day.plays && c.life.mission ? missionDef(c.life.mission.id) : null;
 
   const spots = team.players.map((p, i) => ({ x: team.slots[i].x, y: team.slots[i].y, num: p.num, name: shortName(p.name), me: Boolean(p.isUser) }));
@@ -22421,7 +22599,7 @@ function prematchScreen(app) {
   };
   const watch = () => { sfx.ok(); app.go('result', closeDay(app, day, null)); };
 
-  const side = (club) => h('button', { onclick: () => { sfx.tap(); app.go('club', { id: club.id, back: { name: 'prematch' } }); } }, badge(club.id, 50), h('b', club.short), club.manager ? h('small', club.manager, h('wbr'), '監督') : null);
+  const side = (club) => h('button', { onclick: () => { sfx.tap(); app.go('club', { id: club.id, back: { name: 'prematch' } }); } }, badge(club.id, 50), h('b', { style: { '--n': widthOf(club.short, 0.68).toFixed(2) } }, club.short), club.manager ? h('small', club.manager, h('wbr'), '監督') : null);
 
   const views = {
     compare: () => [
@@ -22496,9 +22674,11 @@ function commentary(ev, ctx) {
   }
 }
 
-/** ハーフタイムの監督の言葉 */
-function halftimeTalk(u, my, op, line) {
+/** ハーフタイムの監督の言葉。gone は、もうピッチを離れているときの理由（LEAVE と同じ。まだ出ていない控えは null） */
+function halftimeTalk(u, my, op, line, gone = null) {
   const r = u?.rating ?? 0;
+  if (gone === 'red') return '終わったことは変えられない。残りの10人を、最後まで見届けろ。';
+  if (gone) return 'よく走った。あとは仲間に任せて、体を冷やすな。';
   if (!u) return my > op ? 'このまま締めるぞ。準備しておけ。' : '流れを変える。いつでも行けるようにしておけ。';
   if (line === 'GK') {
     if (u.bigSaves) return 'おまえのセーブで試合が壊れずに済んでいる。続けろ。';
@@ -22845,7 +23025,7 @@ class TechInput {
     this.held.delete(ev.pointerId);
     this.pads[h.key].classList.remove('down');
     this.pass = null;
-    if (cancelled || !this.enabled) { if (h.key === 'shot') this.trail = null; return; }
+    if (cancelled || !this.enabled) { if (this.trail?.pts === h.pts) this.trail = null; return; }
     const now = this.scene();
     if (h.key === 'shot') { if (!h.done && (h.scene === 'ball' || h.scene === 'coming')) this.#shoot(h); return; }
     if (h.key === 'feint') {
@@ -22937,6 +23117,7 @@ Object.assign($out, { rolesOf, TechInput });
 // 状態は持たず、渡された値が前と変わったときだけ書き換える。
 const { h, s, setText } = $use('js/ui/dom.js');
 const { ratingClass } = $use('js/ui/parts.js');
+const { widthOf } = $use('js/ui/phrase.js');
 const { P } = $use('js/match/constants.js');
 const { Kick } = $use('js/match/kamiashi.js');
 const { rolesOf } = $use('js/input/technical.js');
@@ -22947,9 +23128,11 @@ const H = P.HL * 2 + PAD * 2;
 const CONE = 'M0 0L-17 -30Q0 -38 17 -30Z'; // いま画面に映っている方向
 const TRAIL = 36; // 軌跡を描く線の数
 
-/** 押した瞬間に反応するボタン。別の指が画面に触れていても効く */
-function quickButton(cls, label, onTap, ...kids) {
-  const b = h(`button.hud-btn.${cls}`, { 'aria-label': label }, kids);
+/** 右上の小さなボタン */
+const quickButton = (cls, label, onTap, ...kids) => quick(h(`button.hud-btn.${cls}`, { 'aria-label': label }, kids), onTap);
+
+/** 押した瞬間に反応するようにする。別の指が画面に触れていても効く（ふつうの click は、2本目の指では起きない） */
+function quick(b, onTap) {
   let id = null;
   b.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (id == null) id = e.pointerId; });
   b.addEventListener('pointerup', (e) => { if (e.pointerId !== id) return; id = null; const r = b.getBoundingClientRect(); if (e.clientX >= r.left - 8 && e.clientX <= r.right + 8 && e.clientY >= r.top - 8 && e.clientY <= r.bottom + 8) onTap(); });
@@ -22999,7 +23182,7 @@ class Hud {
     this.rateEl = h('span.my-rate', '6.0');
     this.stamEl = h('i');
     const name = o.player.name.length > 6 ? o.player.name.split(/[ 　]/)[0] : o.player.name; // 長い名前は名字だけ
-    this.me = h('div.plate', h('span.plate-num', String(o.player.number)), h('span.plate-name', { class: name.length > 6 ? 'long' : '' }, document.createTextNode(name)),
+    this.me = h('div.plate', h('span.plate-num', String(o.player.number)), h('span.plate-name', { style: { '--n': widthOf(name).toFixed(2) } }, document.createTextNode(name)),
       h('div.plate-low', h('div.stam', { role: 'img', 'aria-label': 'スタミナ' }, this.stamEl), this.rateEl));
 
     this.hintEl = h('p.hint');
@@ -23020,7 +23203,7 @@ class Hud {
     // 自分がGKのとき：ピンチの知らせと、出番のない間の早送り
     this.alarmText = h('b');
     this.alarmEl = h('div.alarm', { 'aria-live': 'assertive' }, h('i', { 'aria-hidden': 'true' }), this.alarmText);
-    this.skipBtn = h('button.btn.calm-skip', { onclick: () => o.on.skip?.() }, 'ピンチまで飛ばす');
+    this.skipBtn = quick(h('button.btn.calm-skip', 'ピンチまで飛ばす'), () => o.on.skip?.());
     this.calmEl = h('div.calm', h('p', h('b', { 'aria-hidden': 'true' }, '»'), h('span', '早送り')), this.skipBtn);
     this.el.append(this.alarmEl, this.calmEl);
     this.knob = h('i');
@@ -23357,7 +23540,7 @@ const { controlChoice, cameraChoices, idleChoice, resetCamera } = $use('js/ui/op
 const { Hud } = $use('js/ui/hud.js');
 const { Impact, shotForce } = $use('js/ui/impact.js');
 const { part } = $use('js/ui/lazy.js');
-const { letSleep, stayAwake } = $use('js/ui/awake.js');
+const { isSideways, letSleep, stayAwake } = $use('js/ui/awake.js');
 const { clamp, inkOn } = $use('js/core/util.js');
 const { DIVISIONS } = $use('js/data/leagues.js');
 const { shotFor } = $use('js/career/life.js');
@@ -23423,6 +23606,7 @@ function matchScreen(app, { day }) {
   let ro = null;
   let calmT = 0; // GKの出番がない時間
   let leaping = false; // 次のピンチまで飛ばしている途中
+  let gone = null; // 自分がピッチを離れた理由（LEAVE の名前）。出ている間と、出番の前は null
   const impact = new Impact();
 
   const user = () => e.userPlayer;
@@ -23506,10 +23690,11 @@ function matchScreen(app, { day }) {
     const before = session.mode === 'watch' && day.sel.role === 'bench' && !session.entered;
     if (watch.dataset.key === String(before)) return;
     watch.dataset.key = String(before);
-    replace(watch, h('p', before ? 'ベンチで出番を待っている' : 'ベンチから試合を見守る'), h('button.btn', { onclick: skip }, before ? '出番まで飛ばす' : '試合終了まで飛ばす'));
+    replace(watch, h('p', before ? 'ベンチで出番を待っている' : `${gone === 'red' ? 'スタンド' : 'ベンチ'}から試合を見守る`), h('button.btn', { onclick: skip }, before ? '出番まで飛ばす' : '試合終了まで飛ばす'));
   }
 
   async function skip() {
+    if (e.phase === 'ready') return; // 3Dの用意を待っている間。まだ始まっていないので、飛ばすものがない
     hold = true;
     sfx.tap();
     await app.busy('試合を進めています', () => ({ done: session.skipWatch(2400), ratio: e.elapsed / 90 }));
@@ -23548,7 +23733,7 @@ function matchScreen(app, { day }) {
   async function called() {
     sfx.heart();
     buzz([30, 120, 30], st.vibrate);
-    const out = e.teams[0].players[day.setup.userSlot];
+    const out = e.teams[0].players[session.outSlot];
     const left = Math.max(1, 90 - Math.round(e.elapsed));
     await curtain('subboard', [h('p.over', `${e.minuteLabel}分　${scoreLine()}`),
       h('div.sub-led', h('div.out', h('b', String(out.num)), h('span', out.name)), h('div.in', h('b', String(c.player.number)), h('span', c.player.name))),
@@ -23568,7 +23753,7 @@ function matchScreen(app, { day }) {
     const u = e.user && session.entered ? user() : null;
     const [my, op] = e.score;
     await curtain('half', [h('p.over', 'ハーフタイム'), versus(), h('p.big-score', scoreLine()),
-      u ? h('p.role-call', ratingChip(u.stats.rating), h('span', c.player.name)) : null, h('p.say', halftimeTalk(u ? u.stats : null, my, op, u?.line))], '後半へ');
+      u ? h('p.role-call', ratingChip(u.stats.rating), h('span', c.player.name)) : null, h('p.say', halftimeTalk(u ? u.stats : null, my, op, u?.line, gone))], '後半へ');
     if (!alive) return;
     session.resumeHalf();
     view.clearRecord();
@@ -23681,7 +23866,7 @@ function matchScreen(app, { day }) {
         if (live && ev.label && Math.abs(ev.d) >= 0.05) hud.pop(ev.label, `${ev.d > 0 ? '+' : '−'}${Math.abs(ev.d).toFixed(1)}`, '', ev.d > 0 ? 'plus' : 'minus');
         break;
       case 'goal': goal(ev); break;
-      case 'leave': app.toast(LEAVE[ev.why], 3200); syncMode(); break;
+      case 'leave': gone = ev.why; app.toast(LEAVE[ev.why], 3200); syncMode(); break;
       default: break;
     }
     const line = commentary(ev, { user: u });
@@ -23723,6 +23908,7 @@ function matchScreen(app, { day }) {
         if (!view.replay) endReplay();
         return;
       }
+      if (isSideways()) stopHere();
       const world = hold || paused ? dt : impact.step(dt);
       if (!hold && !paused && world > 0) {
         if (leaping) {
@@ -23879,7 +24065,8 @@ function matchScreen(app, { day }) {
     if (before < 2.5 && lostT >= 2.5 && !closed) no3d('端末が3Dの描画を止めました。しばらく待つと戻ることがあります。');
   }
 
-  const onHide = () => { last = 0; if (document.visibilityState === 'hidden' && !hold) pause().catch(app.crash); };
+  const stopHere = () => { if (!hold) pause().catch(app.crash); };
+  const onHide = () => { last = 0; if (document.visibilityState === 'hidden') stopHere(); };
   const skipReplay = () => { if (view?.replay) endReplay(); };
 
   return {
@@ -24019,7 +24206,7 @@ Object.assign($out, { legacyScore, bestSeason, clubSpells, legendOf, farewellSce
 // キャリアの締めくくり。引退会見の問いと答え、選手としての格、歴代の選手に残す記録を作る。
 // キャリアの状態を読むだけで、書き換えない。
 const { getClub } = $use('js/data/index.js');
-const { DIV, DIVISIONS } = $use('js/data/leagues.js');
+const { DIV, DIVISIONS, ROUNDS } = $use('js/data/leagues.js');
 const { Rng, hash32 } = $use('js/core/rng.js');
 
 const BIG = ['champion', 'topscorer', 'mvp', 'national', 'bestgk'];
@@ -24050,12 +24237,22 @@ function bestSeason(c) {
   return c.history.filter((h) => h.apps > 0).reduce((a, b) => (!a || worth(b) > worth(a) ? b : a), null);
 }
 
-/** 在籍したクラブごとの成績。続けて在籍したシーズンはひとつにまとめる */
+/** そのシーズンの途中（冬）に離れたクラブ。離れていなければ空 */
+const leftInWinter = (c, year) => c.moves.flatMap((m, i) => (i > 0 && m.year === year && m.round > 0 && m.round < ROUNDS ? [c.moves[i - 1].clubId] : []));
+
+/**
+ * 在籍したクラブごとの成績。続けて在籍したシーズンはひとつにまとめる。
+ * シーズンの成績はクラブごとに分けて残していないので、冬に移った年の成績は、移った先のクラブに入れる。そのために成績が1つもないクラブは half を true にする
+ */
 function clubSpells(c) {
   const out = [];
   for (const h of c.history) {
+    for (const clubId of leftInWinter(c, h.year)) {
+      if (out.at(-1)?.clubId === clubId) out.at(-1).to = h.year;
+      else out.push({ clubId, from: h.year, to: h.year, apps: 0, goals: 0, assists: 0, cleans: 0, half: true });
+    }
     const last = out.at(-1);
-    if (last?.clubId === h.clubId) { last.to = h.year; last.apps += h.apps; last.goals += h.goals; last.assists += h.assists; last.cleans += h.cleans ?? 0; } else out.push({ clubId: h.clubId, from: h.year, to: h.year, apps: h.apps, goals: h.goals, assists: h.assists, cleans: h.cleans ?? 0 });
+    if (last?.clubId === h.clubId) { delete last.half; last.to = h.year; last.apps += h.apps; last.goals += h.goals; last.assists += h.assists; last.cleans += h.cleans ?? 0; } else out.push({ clubId: h.clubId, from: h.year, to: h.year, apps: h.apps, goals: h.goals, assists: h.assists, cleans: h.cleans ?? 0 });
   }
   return out;
 }
@@ -24186,7 +24383,7 @@ function legendDetail(r) {
     h('section.totals', [...tallies(r.pos, t), ['MOM', t.mom]].map(([k, v]) => h('div', h('b', v), h('span', k)))),
     legendPeak(r),
     r.titles.length ? h('section.block', h('h2', '獲得タイトル'), h('ul.trophies', [...r.titles].reverse().map((x) => h('li', { class: x.key.replace(/[^a-z]/g, '') }, h('span', seasonLabel(x.year)), h('b', x.label))))) : null,
-    r.clubs.length ? h('section.block', h('h2', '所属したクラブ'), l('ul.spells', [...r.clubs].reverse().map((x) => h('li', badge(x.clubId, 32), h('div', h('b', getClub(x.clubId).short), h('small', spanLabel(x.from, x.to))), h('span', isKeeper(r.pos) ? `${x.apps}試合　無失点${x.cleans ?? 0}` : `${x.apps}試合　${x.goals}得点`))))) : null,
+    r.clubs.length ? h('section.block', h('h2', '所属したクラブ'), l('ul.spells', [...r.clubs].reverse().map((x) => h('li', badge(x.clubId, 32), h('div', h('b', getClub(x.clubId).short), h('small', spanLabel(x.from, x.to))), h('span', x.half ? 'シーズン途中まで' : isKeeper(r.pos) ? `${x.apps}試合　無失点${x.cleans ?? 0}` : `${x.apps}試合　${x.goals}得点`))))) : null,
   ];
 }
 Object.assign($out, { spanLabel });
@@ -24639,7 +24836,7 @@ function $use(path) {
 }
 /** 3Dの部品を借りる。はじめてのときに、3Dの分をまとめて読む */
 async function $far(path) {
-  const stage = await import('./stage-b338e02b1d.js');
+  const stage = await import('./stage-a17bb8d1b9.js');
   if (!$made.has(path) && !$parts[path]) {
     for (const [name, it] of Object.entries(stage.outside)) $made.set(name, it);
     Object.assign($parts, stage.parts($use));

@@ -163,7 +163,7 @@ function readPlayer(e, p, m, lead, dt, joy, real) {
   const set = mine ? e.restart?.type : null;
   s.ball = mine && !set;
   if (p.pos === 'GK' && !set && (s.act || keeperState(e, p, m, s, dt))) return s;
-  if (p.pos === 'GK' && mine && !set && (p === e.user && !e.auto ? p.grip : e.inOwnBox(p) && p.hold < 1.5)) { s.act = { kind: 'hold', t: 0, side: 1 }; s.holds = 'hands'; }
+  if (p.pos === 'GK' && mine && !set && p.grip) { s.act = { kind: 'hold', t: 0, side: 1 }; s.holds = 'hands'; }
   else if (set === 'throw') { s.act = { kind: 'throw', t: 0, side: 1 }; s.holds = 'over'; }
   else if (mine && e.aim && p === e.user) s.act = { kind: 'aim', t: m.wind, side: 1, foot: e.aim.foot };
   else if (set) s.act = { kind: 'ready', t: 0, side: 1 };
@@ -274,7 +274,9 @@ function blob() {
   return new CanvasTexture(c);
 }
 
-const TRAIL = 26;
+const TRAIL = 26; // 軌跡の点の数
+const TICK = 1 / 60; // 点を打つ間隔（実時間の秒）。描くたびに打つと、1秒に120回描く端末で半分、30回の端末で倍の長さになる
+const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 /** 体の裏に入った所を、どれだけの濃さで透かして見せるか */
 const BEHIND = Object.freeze({ ball: 0.92, streak: 0.6 });
 
@@ -317,6 +319,8 @@ class Ball3D {
     this.streak.visible = false;
     this.through = 0;
     this.path = [];
+    this.from = null; // 前のコマのボールの場所
+    this.wait = 0; // 前の点を打ってからの時間
     this.hot = 0;
     scene.add(this.mesh, this.shadow, this.trail, this.front, this.streak);
   }
@@ -324,8 +328,9 @@ class Ball3D {
   /**
    * @param b {x,y,z,vx,vy,spin} 試合の座標。@param dt 試合の中で進んだ秒数  @param camera 見かけの大きさをそろえるため
    * @param pxPerRad 画面の1ラジアンが何pxか  @param min 画面上でこの直径（px）を下回らないように大きくする  @param bold GKへ向かってくる球か。軌跡を太く濃く描き、体の裏に入った所も、ボールと軌跡を透かして見せる
+   * @param real 実際に過ぎた秒数（スロー中は dt より長い）
    */
-  update(b, dt, camera, pxPerRad, min = 7, bold = false) {
+  update(b, dt, camera, pxPerRad, min = 7, bold = false, real = dt) {
     const m = this.mesh;
     const X = b.x;
     const Y = b.z + BALL_R;
@@ -348,7 +353,7 @@ class Ball3D {
     this.shadow.scale.set(r, r, 1);
     this.shadow.material.opacity = clamp(0.78 - b.z * 0.07, 0.28, 0.78);
     this.shadow.visible = Math.abs(b.y) < P.HL + 6;
-    this.#drawTrail(b, dt, camera, k, bold);
+    this.#drawTrail(b, dt > 0 ? real : 0, camera, k, bold);
     this.through = bold ? 1 : dt > 0 ? Math.max(0, this.through - dt * 4) : this.through; // 打たれた最初の1コマから出し、終わったらすっと消す
     this.ghost.visible = this.through > 0;
     this.streak.visible = this.through > 0 && this.trail.visible;
@@ -357,28 +362,52 @@ class Ball3D {
     this.ghost.position.copy(m.position); this.ghost.quaternion.copy(m.quaternion); this.ghost.scale.copy(m.scale);
   }
 
-  cut() { this.path.length = 0; this.through = 0; }
+  cut() { this.path.length = 0; this.from = null; this.through = 0; }
 
-  #drawTrail(b, dt, camera, k, bold) {
-    const v = Math.hypot(b.vx, b.vy, b.vz ?? 0);
-    const last = this.path[this.path.length - 1];
-    const p = [b.x, b.z + BALL_R, -b.y];
-    if (last && Math.hypot(p[0] - last[0], p[1] - last[1], p[2] - last[2]) > 4) this.path.length = 0; // 再開などで移ったときは切る
-    if (dt > 0) {
-      if (v > 13) { if (!last || Math.hypot(p[0] - last[0], p[1] - last[1], p[2] - last[2]) > 0.12) this.path.push(p); } else if (this.path.length) this.path.splice(0, 2);
-      if (this.path.length > TRAIL) this.path.shift();
+  /** 軌跡の点を打つ。1コマのあいだに打つ時刻が何度も来たら、そのあいだの場所を順にうめる。遅い球では、古いほうから消していく */
+  #mark(p, real, fast) {
+    const { path } = this;
+    const from = this.from ?? p;
+    this.from = p;
+    this.wait += real;
+    const n = Math.floor(this.wait / TICK + 1e-6);
+    this.wait = Math.max(0, this.wait - n * TICK);
+    for (let i = Math.max(1, n - TRAIL + 1); i <= n; i++) {
+      if (!fast) { path.splice(0, 2); continue; }
+      const k = clamp(1 - (this.wait + (n - i) * TICK) / real, 0, 1);
+      const at = p.map((x, j) => from[j] + (x - from[j]) * k);
+      const last = path[path.length - 1];
+      if (!last || apart(at, last) > 0.12) path.push(at);
+      if (path.length > TRAIL) path.shift();
     }
-    const n = this.path.length;
+  }
+
+  #drawTrail(b, real, camera, k, bold) {
+    const fast = Math.hypot(b.vx, b.vy, b.vz ?? 0) > 13;
+    const p = [b.x, b.z + BALL_R, -b.y];
+    if (this.from && apart(p, this.from) > 4) { this.path.length = 0; this.from = null; } // 再開などで移ったときは切る
+    if (real > 0) this.#mark(p, real, fast);
+    if (fast && this.path.length) { // 軌跡の先は、点を打つ時刻でなくても、いつもボールに付ける
+      const last = this.path[this.path.length - 1];
+      if (apart(p, last) > 0.01) { this.path.push(p); this.#ribbon(b, camera, k, bold); this.path.pop(); return; }
+    }
+    this.#ribbon(b, camera, k, bold);
+  }
+
+  /** 点をつないで、カメラに正対する帯にする */
+  #ribbon(b, camera, k, bold) {
+    const first = Math.max(0, this.path.length - TRAIL);
+    const path = first ? this.path.slice(first) : this.path;
+    const n = path.length;
     this.trail.visible = n > 2;
     if (n < 3) return;
     const c = camera.position;
     const spin = Math.abs(b.spin ?? 0);
     for (let i = 0; i < TRAIL; i++) {
       const j = Math.min(i, n - 1);
-      const a = this.path[j];
-      const q = this.path[Math.min(j + 1, n - 1)];
-      const o = this.path[Math.max(j - 1, 0)];
-      // カメラに正対する帯にする
+      const a = path[j];
+      const q = path[Math.min(j + 1, n - 1)];
+      const o = path[Math.max(j - 1, 0)];
       const dx = q[0] - o[0]; const dy = q[1] - o[1]; const dz = q[2] - o[2];
       const ex = c.x - a[0]; const ey = c.y - a[1]; const ez = c.z - a[2];
       let nx = dy * ez - dz * ey; let ny = dz * ex - dx * ez; let nz = dx * ey - dy * ex;
@@ -3464,7 +3493,21 @@ Object.assign($out, { borrow, borrowSteps });
 // 使う人がいなくなったら GPU の分は手放し、作った形そのものは少しのあいだ残して、次の試合で作り直さずに済ませる。
 
 const KEEP = 90; // 使われていない部品を残しておく数の上限
+const KEEP_PIXELS = 6 * 1024 * 1024; // 使われていない絵を残しておく大きさの合計の上限（画素。1024×1024 で6枚ぶん）。選手作成で顔を何十回も変えると、数の上限だけでは何百MBにもなる
+const pixels = (v) => (v?.image?.width ?? 0) * (v?.image?.height ?? 0);
 const store = new Map();
+
+/** 残しすぎたぶんを、空いたのが古いものから捨てる */
+function trim() {
+  let spare = 0;
+  for (const x of store.values()) if (x.users === 0) spare += pixels(x.value);
+  for (const [k, x] of store) {
+    if (store.size <= KEEP && spare <= KEEP_PIXELS) return;
+    if (x.users > 0 || (store.size <= KEEP && !pixels(x.value))) continue;
+    store.delete(k);
+    spare -= pixels(x.value);
+  }
+}
 
 /** key の部品を借りる。無ければ make() で作る。返す値は {value, free()}。free は一度だけ呼ぶ */
 function borrow(key, make) {
@@ -3482,7 +3525,7 @@ function borrow(key, make) {
       e.value?.dispose?.(); // GPU の分だけ。もう一度使うときは、自動で送り直される
       store.delete(key);
       store.set(key, e); // 新しく空いた順に並べ直す
-      if (store.size > KEEP) for (const [k, x] of store) { if (store.size <= KEEP) break; if (x.users === 0) store.delete(k); }
+      trim();
     },
   };
 }
@@ -5934,8 +5977,9 @@ const act = (kind, t = 0, side = 1, more) => ({ act: { kind, t, side }, ...more 
  * 場面の表。
  *   spot  立つ所 [x, y] と、カメラが向くほう（度。0=敵のゴール裏、90=右のスタンド、180=自陣のゴール裏、-90=左のスタンド）
  *   cam   d=主役までの距離 z=カメラの高さ fov=画角（縦） top=髪のてっぺんが写る高さ（写真の上から、高さに対する割合） left=主役が写る横の場所
- *   me / mates / foes  {x, y, z, face, seed: 喜び方や落ちこみ方の型, ...motion.js の状態}　ball [x, y, z]、または 'hands'（手の中）
+ *   me / mates / foes  {x, y, z, face, seed: 喜び方や落ちこみ方の型, ...motion.js の状態}　ball [x, y, z]、または 'hands'（手の中）。z を 'brow' にすると、背の高さに合わせて、主役の額の前に置く
  */
+const BROW = 0.28; // 髪のてっぺんから、額で当てるボールの下のはしまで（m）
 const SHOTS = Object.freeze({
   // ---- 得点と勝利
   roar: { spot: [16, 22, 68], cam: { d: 6.4, z: 0.8, fov: 17, top: 0.21, left: 0.37 }, me: { face: 14, seed: 2, ...joy(5.4, 0.9) }, mates: [{ x: 1.05, y: 2.7, face: -8, seed: 1, ...joy(5, 2.4) }, { x: -1.15, y: 3.6, face: 20, seed: 2, ...joy(5.6, 4) }], foes: [{ x: 2.1, y: 8.5, face: 60, seed: 1, ...sad() }] },
@@ -5948,7 +5992,7 @@ const SHOTS = Object.freeze({
   pass: { spot: [-8, 4, -58], cam: { d: 7, z: 0.55, fov: 17, top: 0.17, left: 0.34 }, me: { face: 24, ...kick('curve', 0.85, 0.2) }, foes: [{ x: 1.15, y: 2.6, face: -20, ...run(4.6, 1.2) }], ball: [0.5, -2.2, 0.12] },
   // ---- 守る
   tackle: { spot: [-12, -18, -66], cam: { d: 7, z: 0.46, fov: 15.8, top: 0.44, left: 0.33 }, me: { face: 52, slide: 0.2 }, foes: [{ x: 0.5, y: 1.1, face: 34, ...run(6, 0.9, { stun: 0.1 }) }], ball: [0.5, -0.8, 0.05] },
-  header: { spot: [6, -26, 160], cam: { d: 6.4, z: 0.7, fov: 19, top: 0.24, left: 0.36 }, me: { face: 26, z: 0.3, ...act('head', 0.06) }, foes: [{ x: 0.7, y: 0.75, z: 0.05, face: 20, ...act('leap', 0.8) }], ball: [0.3, -0.45, 2.12] },
+  header: { spot: [6, -26, 160], cam: { d: 6.4, z: 0.7, fov: 19, top: 0.24, left: 0.36 }, me: { face: 26, z: 0.3, ...act('head', 0.06) }, foes: [{ x: 0.7, y: 0.75, z: 0.05, face: 20, ...act('leap', 0.8) }], ball: [0.3, -0.45, 'brow'] },
   // ---- GK
   dive: { spot: [0.4, -49.6, 180], cam: { d: 7.2, z: 0.5, fov: 20, top: 0.33, left: 0.47 }, me: { face: 0, dive: { k: 0.94, side: 1, z: 1.3, big: true } }, foes: [], ball: 'hands' },
   claim: { spot: [1.2, -48.8, 172], cam: { d: 6.6, z: 0.6, fov: 21, top: 0.3, left: 0.37 }, me: { face: 8, ...act('claim', 0.5) }, foes: [{ x: 0.85, y: 0.9, face: -14, ...act('leap', 0.7) }], mates: [{ x: -1, y: 1.5, face: 16, ...run(3, 1) }], ball: 'hands' },
@@ -6035,7 +6079,7 @@ function takePress(set, name, { down = false } = {}) {
   if (shot.ball) {
     const m = ball.mesh;
     if (shot.ball === 'hands') me.grab(m.position, 'hands');
-    else { const [bx, by, bz] = shot.ball; const at = place(bx, by); m.position.set(at.x, bz + 0.11, -at.y); ball.shadow.position.set(at.x, 0.018, -at.y); }
+    else { const [bx, by, bz] = shot.ball; const at = place(bx, by); m.position.set(at.x, (bz === 'brow' ? crown - BROW : bz) + 0.11, -at.y); ball.shadow.position.set(at.x, 0.018, -at.y); }
     m.scale.setScalar(1);
     m.rotation.set(0.5, 0.9, 0.2);
     ball.shadow.visible = shot.ball !== 'hands';
@@ -7618,7 +7662,8 @@ class MatchView {
   constructor(canvas, o) {
     this.canvas = canvas;
     this.pace = new Pace(o.quality !== 'high' && o.quality !== 'light');
-    this.base = this.q = QUALITY[o.quality === 'light' ? 'light' : 'high'];
+    this.base = QUALITY[o.quality === 'light' ? 'light' : 'high'];
+    this.q = this.pace.heavy ? QUALITY.light : this.base; // 前の試合で重いとわかっている端末は、はじめから軽い画質にする
     this.gl = openRenderer({ canvas });
     this.lens = new Lens(this.gl);
     this.veil = new SeeThrough();
@@ -7677,7 +7722,7 @@ class MatchView {
     const w = Math.max(1, Math.round(r.width));
     const h = Math.max(1, Math.round(r.height));
     this.w = w; this.h = h;
-    this.top = Math.min(globalThis.devicePixelRatio || 1, this.q.ratio);
+    this.top = Math.min(globalThis.devicePixelRatio || 1, this.base.ratio); // 重い端末の画素の粗さは pace.ratio が受け持つ。ここでも下げると、二重に粗くなる
     this.#size();
     this.rig.resize(w, h);
   }
@@ -7798,7 +7843,7 @@ class MatchView {
     const grip = held && this.actors.get(held.i)?.body;
     if (grip?.group.visible) { grip.grab(this.hold, held.holds); b = { ...b, x: this.hold.x, y: -this.hold.z, z: Math.max(0, this.hold.y - 0.11) }; }
     this.at = b;
-    this.ball.update(b, gdt, cam, this.rig.px, this.rig.kind === 'fix' ? 9.5 : this.coming ? 12 : 7, this.coming);
+    this.ball.update(b, gdt, cam, this.rig.px, this.rig.kind === 'fix' ? 9.5 : this.coming ? 12 : 7, this.coming, dt);
     if (gdt > 0) this.bits.ball(b);
     this.bits.update(gdt);
     for (const g of this.goals) { g.update(dt); g.thin(this.rig.kind === 'keep' && g.side < 0 ? 1 : 0); }
@@ -9051,7 +9096,7 @@ function makeTrophy(kind) {
 },
 
 'js/view3d/ceremony-stage.js': ($out) => {
-Object.assign($out, { joinShot });
+Object.assign($out, { joinShot, underWords });
 // 節目の見せ場の3D舞台。試合と同じスタジアムと選手を使い、短い場面を見せる。
 //   trophy  … 優勝。仲間に囲まれて、紙吹雪の中でトロフィーをかかげる
 //   promote … 昇格。肩を組んで跳ねる　stay … 残留。安堵の輪（紙吹雪なし）
@@ -9060,7 +9105,7 @@ Object.assign($out, { joinShot });
 //   join    … 入団・移籍のお披露目。クラブカラーの照明と紙吹雪の中、新しいユニフォームでボールを抱えて立つ
 //   farewell… 引退。仲間の花道を通って、満員のゴール裏へ手を振る
 // 座標は試合のもの（x=右、y=奥、z=高さ）。ホームのゴール裏と大型ビジョンが奥（＋y）にある。
-const { Scene, Fog, Color, InstancedMesh, PlaneGeometry, MeshBasicMaterial, DoubleSide, Object3D, Vector3 } = $use('vendor/three/three.module.min.js');
+const { Scene, Fog, Color, InstancedMesh, PlaneGeometry, MeshBasicMaterial, DoubleSide, Object3D, Vector3, Box3 } = $use('vendor/three/three.module.min.js');
 const { Rng, hash32 } = $use('js/core/rng.js');
 const { strideRate } = $use('js/core/gait.js');
 const { clamp, lerp } = $use('js/core/util.js');
@@ -9109,6 +9154,23 @@ function joinShot(t, crown, room) {
   const first = top + (space - crown / JOIN_VIEW / far) / 2; // はじめは、全身が言葉と言葉のまんなかに入る
   const natural = 0.5 - Math.tan(Math.atan2(crown - z, d) + Math.atan2(z - at, d)) / JOIN_VIEW; // レンズをずらさないときの、髪の高さ
   return { x: Math.sin(a) * d, y: -Math.cos(a) * d, z, at: [0, 0, at], fov: JOIN.fov, shift: natural - lerp(first, top, k) };
+}
+
+const LIFT = 0.04; // ふだん、絵を上へずらす量（画面の高さに対する割合）
+
+/**
+ * かかげた物（トロフィーや金のボール）が、上の言葉の裏に隠れない構図に直す。言葉の間がせまいときは離れ（かかげた物から、もものあたりまでを収める）、
+ * それでも重なるぶんだけ絵を下げる。背の高さも、言葉の行数も、画面の形も、ここで吸収する
+ * @param s #shot が決めた構図  @param cup かかげた物の場所 {x, y（奥行き）, top（てっぺんの高さ。m）}  @param room joinShot と同じ
+ */
+function underWords(s, cup, room) {
+  const view = 2 * Math.tan((s.fov * Math.PI) / 360);
+  const top = room.top + JOIN.gap;
+  const need = (cup.top * (1 - JOIN.knee)) / view / Math.max(0.12, room.bottom - top);
+  const k = Math.max(1, need / Math.hypot(s.x - cup.x, s.y - cup.y));
+  const [x, y] = [s.x * k, s.y * k];
+  const natural = 0.5 - Math.tan(Math.atan2(cup.top - s.z, Math.hypot(x - cup.x, y - cup.y)) + Math.atan2(s.z - s.at[2], Math.hypot(s.at[0] - x, s.at[1] - y))) / view;
+  return { ...s, x, y, shift: Math.min(LIFT, natural - top) };
 }
 
 /** 場面ごとの舞台。time=時間帯 fill=客入り excite=盛り上がり flash=写真のフラッシュ */
@@ -9334,6 +9396,14 @@ class CeremonyStage {
     return { x: lerp(0, 0.9, k), y: this.me.y - lerp(3.6, 6.4, k), z: lerp(1.75, 2.5, k), at: [0, this.me.y + 4, lerp(1.6, 2.9, k)], fov: 48 };
   }
 
+  /** かかげた物の場所と、てっぺんの高さ。腕を上げきるまでは、いちばん高かったところで考える（腕の揺れに合わせて、絵が上下しないように） */
+  #raised() {
+    const { group } = this.cup;
+    this.cupTall ??= new Box3().setFromObject(group).max.y - group.position.y;
+    this.peak = Math.max(this.peak ?? 0, group.position.y + this.cupTall);
+    return { x: group.position.x, y: -group.position.z, top: this.peak };
+  }
+
   /** お披露目の姿勢：腰に手を当てて立ち、ひと呼吸おいて、胸のエンブレムに手を当てる。しばらくしたら腰に戻す */
   #heart() {
     const t = (this.t % 12) - 2.4;
@@ -9365,9 +9435,9 @@ class CeremonyStage {
     if (this.ball) { me.body.group.updateMatrixWorld(true); this.ball.mesh.position.copy(me.body.tuck(this.v)); this.ball.shadow.visible = false; this.ball.trail.visible = false; }
     const pop = this.lights?.update(t, dt) ?? 0;
     if (this.bits) this.#flutter(dt);
-    const s = this.#shot();
+    const s = this.cup ? underWords(this.#shot(), this.#raised(), this.room) : this.#shot();
     const flatD = Math.hypot(s.at[0] - s.x, s.at[1] - s.y);
-    this.rig.pose({ x: s.x, y: s.z, z: -s.y, yaw: Math.atan2(s.at[0] - s.x, s.at[1] - s.y), pitch: Math.atan2(s.z - s.at[2], flatD), fov: s.fov, shift: s.shift ?? (kind === 'farewell' ? 0 : 0.04) });
+    this.rig.pose({ x: s.x, y: s.z, z: -s.y, yaw: Math.atan2(s.at[0] - s.x, s.at[1] - s.y), pitch: Math.atan2(s.z - s.at[2], flatD), fov: s.fov, shift: s.shift ?? (kind === 'farewell' ? 0 : LIFT) });
     const { cam } = this.rig;
     this.stadium.update(dt, plan.excite, clamp(plan.flash * (0.55 + 0.45 * Math.sin(t * 1.7)) + pop * 0.6, 0, 1), cam);
     this.sun.follow(0, -(kind === 'farewell' ? me.y + 2 : 0.8));
