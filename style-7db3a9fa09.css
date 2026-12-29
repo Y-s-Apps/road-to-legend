@@ -770,22 +770,24 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 }
 @keyframes drift { from { transform: scale(1.1) translateY(1.6%); } to { transform: scale(1.001); } }
 
-/* 選手の頭にかからないように、ロゴの幅の上限（--fit）を、髪の上に空いている高さから決める。28px は、帯の上下の余白9・見出しの上8・下の線の上6と太さ5。パソコンの低い窓などで空きがまったくないときも、80px は残す */
+/* ロゴは夜空の上のほうに小さめに置き、選手の頭との間に、空とスタジアムの屋根と照明が見える高さ（--sky。髪の上の2割）をいつも残す。
+   幅の上限（--fit）は、髪の上の高さから --sky を引いた残りで決まる。24px は、帯の上下の余白8・見出しの上7・下の線の上5と太さ4。パソコンの低い窓などで空きがまったくないときも、80px は残す */
 .logo {
-  --head: calc(clamp(18px, 4.6dvh, 44px) + var(--top)); --small: clamp(13px, 2dvh, 17px);
-  --fit: max(80px, (var(--hair) - var(--air) - var(--head) - var(--small) - 28px) / (.86 * var(--rows, .6)));
+  --head: calc(clamp(12px, 3dvh, 28px) + var(--top)); --small: clamp(13px, 1.65dvh, 14px); --sky: calc(.2 * var(--hair));
+  --fit: max(80px, (var(--hair) - var(--sky) - var(--head) - var(--small) - 24px) / (.86 * var(--rows, .6)));
+  --logo-w: min(64vw, 320px, 38dvh, var(--fit));
   position: relative; padding: var(--head) 14px 0; pointer-events: none; text-align: center;
 }
-.logo-sub { display: block; width: fit-content; margin: 0 auto; font: italic 800 var(--small)/1 var(--num); letter-spacing: .3em; padding: 5px 14px 4px 18px; background: var(--mark); color: var(--on); clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); animation: wipe .5s .25s cubic-bezier(.2, .8, .2, 1) backwards; }
+.logo-sub { display: block; width: fit-content; margin: 0 auto; font: italic 800 var(--small)/1 var(--num); letter-spacing: .18em; padding: 4px 13px 4px 15px; background: var(--mark); color: var(--on); clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); animation: wipe .5s .25s cubic-bezier(.2, .8, .2, 1) backwards; }
 /* 1行ごとの文字数（--n）から大きさを決め、どの行も同じ幅にそろえて重ねる。--rows は、幅を1としたときの、全部の行の文字の大きさの合計（title.js） */
-.logo h1 { --logo-w: min(80vw, 400px, 47dvh, var(--fit)); display: grid; justify-items: center; margin-top: 8px; animation: logoin .55s cubic-bezier(.16, .9, .2, 1) backwards; }
+.logo h1 { display: grid; justify-items: center; margin-top: 7px; animation: logoin .55s cubic-bezier(.16, .9, .2, 1) backwards; }
 .logo h1 span {
   display: block; font: italic 800 calc(var(--logo-w) / var(--n, 4))/.86 var(--display); white-space: nowrap; letter-spacing: -.01em;
   color: #fff; -webkit-text-stroke: .012em #fff; text-shadow: 0 .03em 0 #0b1c4a, 0 .06em .34em rgba(0, 0, 0, .75);
 }
-.logo-line { position: relative; height: 5px; margin: 6px auto 0; width: min(72vw, 390px, .9 * var(--fit)); background: linear-gradient(100deg, transparent 0 8%, var(--mark) 8% 78%, transparent 78% 81%, #fff 81% 92%, transparent 92%); animation: wipe .6s .35s cubic-bezier(.2, .8, .2, 1) backwards; }
+.logo-line { position: relative; height: 4px; margin: 5px auto 0; width: calc(.9 * var(--logo-w)); background: linear-gradient(100deg, transparent 0 8%, var(--mark) 8% 78%, transparent 78% 81%, #fff 81% 92%, transparent 92%); animation: wipe .6s .35s cubic-bezier(.2, .8, .2, 1) backwards; }
 @keyframes logoin { from { transform: translateX(-34px) skewX(-14deg) scale(1.12); opacity: 0; } }
-@media (min-aspect-ratio: 9/14) { .logo h1 { --logo-w: min(66vw, 300px, 38dvh, var(--fit)); } }
+@media (min-aspect-ratio: 9/14) { .logo { --logo-w: min(53vw, 240px, 30dvh, var(--fit)); } }
 
 .title-foot { position: relative; padding: 0 16px calc(4px + var(--bottom)); display: grid; gap: 4px; }
 .title-menu { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
