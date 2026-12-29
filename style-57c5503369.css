@@ -1277,7 +1277,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .tuner .muted { font-size: 13px; }
 .tuner-end { display: grid; grid-template-columns: 1fr 1.25fr; gap: 6px; }
 .tuner-end .btn { min-height: 48px; padding: 0 12px; white-space: nowrap; }
-.tuning :is(.radar, .plate, .hud-low, .pads, .pad-cancel, .hud-btns, .watch) { display: none; }
+.tuning :is(.radar, .plate, .hud-low, .pads, .pad-cancel, .ez-keys, .hud-btns, .watch) { display: none; }
 
 /* フリックの軌跡 */
 .trail { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -1297,6 +1297,32 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .pad-cancel { display: none; position: absolute; left: calc(12px + var(--left)); bottom: calc(18px + var(--bottom)); width: 92px; height: 48px; border-radius: 0; clip-path: var(--slant); box-shadow: none; background: rgba(8, 15, 31, .82); }
 .tech.aiming.can-cancel .pad-cancel { display: grid; }
 .aiming :is(.radar, .plate) { opacity: 0; }
+
+/* 簡単操作のボタン。親指1本で走る指と行き来できるよう、右下に寄せる。役目が替わっても、場所と大きさは変えない */
+.ez-keys { display: none; }
+.easy .ez-keys { display: block; }
+.ez { position: absolute; display: grid; place-content: center; justify-items: center; gap: 1px; border-radius: 50%; pointer-events: auto; touch-action: none; color: #fff; background: rgba(8, 15, 31, .8); box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .9); transition: transform .08s, opacity .12s; }
+.ez b { font: italic 800 25px/1.1 var(--display); }
+.ez small { font: 700 13px/1.25 var(--text); white-space: nowrap; }
+.ez small:empty { display: none; }
+.ez.none { opacity: 0; pointer-events: none; }
+.ez.pass { background: rgba(255, 255, 255, .95); color: #0b1325; box-shadow: inset 0 0 0 3px #0b1325; }
+.ez.shot { background: rgba(255, 230, 0, .95); color: #0b1325; box-shadow: inset 0 0 0 3px #0b1325; }
+.ez.take { background: rgba(207, 20, 32, .9); }
+.ez.dim { background: rgba(8, 15, 31, .6); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .45); }
+.ez.dim b { color: rgba(255, 255, 255, .72); }
+.ez.down { transform: scale(.93); }
+.ez.down:is(.ask, .take) { background: #fff; color: #0b1325; }
+.ez-main { right: calc(14px + var(--right)); bottom: calc(82px + var(--bottom)); width: 112px; height: 112px; }
+.ez-sub { right: calc(134px + var(--right)); bottom: calc(102px + var(--bottom)); width: 78px; height: 78px; }
+.ez-sub b { font-size: 20px; }
+.ez-main.shot b { font-size: 22px; }
+/* 呼んでいる残りと、ダイレクトの予約：ふちの輪 */
+.ez-ring { display: none; position: absolute; inset: -7px; place-self: stretch; border-radius: 50%; background: conic-gradient(#fff calc(var(--k, 0) * 1turn), rgba(8, 15, 31, .5) 0turn); -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 7px), #000 calc(100% - 6px)); mask: radial-gradient(closest-side, transparent calc(100% - 7px), #000 calc(100% - 6px)); }
+.ez.on .ez-ring { display: block; }
+/* 案内は、ボタンの左上へ。ボールと自分の足もとにかからない高さに置く */
+.easy .hud-low { right: auto; bottom: calc(206px + var(--bottom)); justify-items: start; padding: 0 0 0 calc(10px + var(--left)); max-width: calc(100% - 20px); }
+.easy .hint { text-align: left; }
 
 /* 自分がGKのとき：ピンチの知らせ。スコアの下を、斜めの帯が横切って止まる */
 .alarm { position: absolute; left: 0; right: 0; top: 21%; height: 58px; overflow: hidden; display: grid; place-items: center; visibility: hidden; opacity: 0; }
@@ -1324,7 +1350,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .match[data-mode="watch"] .watch, .match[data-mode="after"] .watch { display: grid; gap: 8px; justify-items: center; text-align: center; text-shadow: 0 1px 3px #000; }
 .match.holding .watch { display: none; }
 .watch .btn { max-width: 340px; text-shadow: none; }
-.match:is([data-mode="watch"], [data-mode="after"]) :is(.plate, .mission-line, .pads, .hud-btn.fast) { visibility: hidden; }
+.match:is([data-mode="watch"], [data-mode="after"]) :is(.plate, .mission-line, .pads, .ez-keys, .hud-btn.fast) { visibility: hidden; }
 
 .replay-tag { display: none; position: absolute; left: 0; bottom: calc(11% + 14px); padding: 6px 26px 6px 16px; background: #b3222f; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); font: italic 800 20px/1.3 var(--display); pointer-events: none; z-index: 2; }
 .replay-tag small { font: 700 13px/1.3 var(--text); margin-left: 10px; }
