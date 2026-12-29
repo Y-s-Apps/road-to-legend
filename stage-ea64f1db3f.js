@@ -5323,6 +5323,17 @@ class Guides {
     this.#strip(t.line, ax + ((bx - ax) / l) * 0.9, ay + ((by - ay) / l) * 0.9, bx - ((bx - ax) / l) * 0.95, by - ((by - ay) / l) * 0.95, hit ? 0.2 : 0.09);
   }
 
+  /** 味方のボールから自分への線。ok: 呼べば来る  asking: 呼んでいる（線が濃くなり、足もとの輪が脈を打つ） */
+  call(ax, ay, bx, by, ok, asking) {
+    const t = this.targets[this.used++];
+    if (!t) return;
+    const l = hypot(bx - ax, by - ay) || 1;
+    t.line.material.color.copy(this.white);
+    t.line.material.opacity = !ok ? 0.12 : asking ? 0.6 + 0.2 * Math.sin(this.t * 9) : 0.24;
+    this.#strip(t.line, ax + ((bx - ax) / l) * 0.9, ay + ((by - ay) / l) * 0.9, bx - ((bx - ax) / l) * 0.8, by - ((by - ay) / l) * 0.8, asking && ok ? 0.17 : 0.09);
+    if (asking) this.landing(bx, by);
+  }
+
   /** はじく向きと強さ */
   flick(x, y, ux, uy, r) {
     const bx = x + ux * r;
@@ -7744,7 +7755,7 @@ class MatchView {
   // ---- 1コマ ---------------------------------------------------------------
 
   /**
-   * @param s MatchSession  @param dt 実時間  @param ui {preview, tech, aimPreview} 指の状態（なければ null）
+   * @param s MatchSession  @param dt 実時間  @param ui {preview, pass, aim, hold, pull} 指の状態（なければ null）
    * @param opt {guide:補助表示を出すか, tour:試合前の場内を見せるか, still:止まっているか, bare:輪や矢印を出さないか}
    */
   draw(s, dt, ui, opt) {
@@ -7930,7 +7941,7 @@ class MatchView {
     const mine = e.owner ? e.owner.team === me?.team : e.pass?.from?.team === me?.team || e.shot?.by.team === me?.team;
     const near = me ? clamp((52 - hypot(u.x, me.dir * P.HL - u.y)) / 12, 0, 1) : 0; // 40mから内側は1（シュートになるのは38mまで。打つ前に、もうゴールが映っている）
     const attack = me && mine && set !== 'throw' ? near * (has ? 1 : clamp((34 - hypot(b.x, me.dir * P.HL - b.y)) / 9, 0, 1) * clamp((27 - hypot(u.x - b.x, u.y - b.y)) / 9, 0, 1)) : 0;
-    const aims = has && (ui?.aim != null || ui?.preview != null) && near > 0.6; // 指をはじきはじめた
+    const aims = has && (ui?.aim != null || ui?.preview != null || ui?.hold === 'shot') && near > 0.6; // 指をはじきはじめた、シュートのボタンを押した
     // 奪い合いの近さ：相手がボールを運んでいて、自分がその足もとへ迫るほど1に近い
     const duel = me && e.owner && !mine && !e.restart ? clamp((6 - hypot(u.x - b.x, u.y - b.y)) / 3, 0, 1) : 0;
     if (rig.mode === 'tv' || !u) { rig.update('tv', { u, b, has, attack, duel, shot, ready: aims ? 1 : 0, strike: this.#still() ? 0 : Math.min(1, (this.struck ?? 0) * 2), goal: me ? me.dir * P.HL : 0, wide: !u }, dt); return; }
@@ -8013,32 +8024,66 @@ class MatchView {
     const far = rig.kind === 'fix' ? 1.75 : rig.kind === 'tv' ? 1.2 : 1.1;
     if (rig.kind === 'kick' || rig.kind === 'spot' || rig.kind === 'goal') { if (rig.kind === 'spot') g.self(me.x, me.y, me.face, cam, rig.px, far); } else {
       g.self(me.x, me.y, me.face, cam, rig.px, far, me.slide > 0 || me.down > 0 || me.kicked > 0);
-      this.#pointTo(b, me);
+      const { plan } = e;
+      this.#pointTo(b, me, opt.guide && plan?.pass?.q && (ui?.hold ?? plan.main) === 'pass' ? plan.pass.q : null);
     }
     if (!opt.guide) return;
     if (u.pos === 'GK') { this.#guideKeeper(s, u, b, ui); return; }
     const mine = e.owner === u;
     if (!mine && e.phase === 'play' && !e.restart && e.owner) { const z = s.homeSpot(); if (hypot(z.x - u.x, z.y - u.y) > 7) g.homeSpot(z.x, z.y); }
-    if (e.pass?.to === u && !e.owner) g.landing(clamp(e.pass.x, -33, 33), clamp(e.pass.y, -51, 51));
+    if (e.pass?.to === u && !e.owner) { // 自分へ来るボール。簡単操作では、宛て先ではなく、そこへ行けばいちばん早く触れる所を見せる（宛て先で待つと、相手が先に触りやすい）
+      const at = !s.tech && !e.pass.done && u.meet ? u.meet : e.pass;
+      g.landing(clamp(at.x, -33, 33), clamp(at.y, -51, 51));
+    }
+    if (!s.tech) { this.#guideEasy(e, u, b, ui); return; }
+    // ここから下は、テクニカル操作でボールを持っているとき
     if (!mine) return;
     const set = e.restart?.type;
     if (e.aim) { g.frame(clamp(shotQuality(e, u) * 1.4, 0.15, 1)); if (ui?.aim != null) g.reticle(ui.aim, ui.aimZ ?? 1, cam, rig.px); return; }
-    if (s.tech && !set) {
+    if (!set) {
       // パスのボタンに触れている間だけ、通る相手を見せる
       if (ui?.pass) { const t = passTarget(e, u, ui.pass, ui.pass.through); if (t) g.target(u.x, u.y, ui.pass.through ? t.lp.x : t.q.x, ui.pass.through ? t.lp.y : t.q.y, true, true); }
       return;
     }
-    if (!(s.scale < 0.6 || set)) return;
+    // 再開のキック
     const p = ui?.preview ? readFlick(e, u, ui.preview) : null;
     if (e.goalDist(u) < 34 && set !== 'throw' && set !== 'corner' && set !== 'goalkick') {
       g.frame(clamp(shotQuality(e, u) * 1.5, 0.15, 1));
       if (p?.type === 'shot') g.reticle(p.x, 0.9, cam, rig.px);
     }
-    if (set !== 'pk') {
-      const list = e.mates(u).filter((q) => q.pos !== 'GK').map((q) => ({ q, d: dist(u, q) })).filter((x) => x.d < 34).sort((x, y) => x.d - y.d).slice(0, 7);
-      for (const { q } of list) g.target(u.x, u.y, q.x, q.y, laneSafety(e, u, q.x, q.y) > 0.45, p?.type === 'pass' && p.to === q);
-    }
+    if (set !== 'pk') this.#mates(e, u, p?.type === 'pass' ? p.to : null);
     if (ui?.preview) { const l = hypot(ui.preview.x, ui.preview.y) || 1; g.flick(b.x, b.y, ui.preview.x / l, ui.preview.y / l, 2.4 + ui.preview.power * 6); }
+  }
+
+  /** パスを選べる近くの味方。hit: いま狙っている相手 */
+  #mates(e, u, hit) {
+    const list = e.mates(u).filter((q) => q.pos !== 'GK').map((q) => ({ q, d: dist(u, q) })).filter((x) => x.d < 34).sort((x, y) => x.d - y.d).slice(0, 7);
+    for (const { q } of list) this.guides.target(u.x, u.y, q.x, q.y, laneSafety(e, u, q.x, q.y) > 0.45, q === hit);
+  }
+
+  /** 簡単操作：いまボタンを押すと何が起きるか（assist.js の refreshPlan）を、そのままピッチの上に見せる */
+  #guideEasy(e, u, b, ui) {
+    const { plan } = e;
+    if (!plan?.main) return;
+    const g = this.guides;
+    const { cam, px } = this.rig;
+    const hold = ui?.hold ?? null;
+    const pull = ui?.pull ?? null;
+    const arrow = (x, y, r) => { const l = hypot(pull.x, pull.y) || 1; g.flick(x, y, pull.x / l, pull.y / l, r); };
+    if (plan.main === 'ask') {
+      const { from, ok } = plan.ask;
+      if (pull) arrow(u.x, u.y, 4);
+      else if (from && (ok || e.wants?.ask)) g.call(from.x, from.y, u.x, u.y, ok, Boolean(e.wants?.ask)); // 呼べば来る所にいる間だけ、線がつながる
+      return;
+    }
+    if (plan.main === 'take') { if (pull) arrow(u.x, u.y, 3); return; }
+    const pick = hold && plan[hold] ? hold : plan.main;
+    const { shot, pass } = plan;
+    if (shot) { g.frame(pick === 'shot' && shot.type === 'shot' ? clamp(0.35 + shotQuality(e, u) * 1.5, 0.35, 1) : 0.1); if (pick === 'shot' && shot.type === 'shot') g.reticle(shot.x, 0.9, cam, px); }
+    if (!pass || hold === 'shot') return;
+    if (pull && pick === 'pass') { this.#mates(e, u, pass.q ?? null); arrow(b.x, b.y, 2.6); if (pass.q) return; }
+    if (pass.q) g.target(u.x, u.y, pass.x, pass.y, true, pick === 'pass');
+    else if (!pull && pick === 'pass') { const l = hypot(pass.x - b.x, pass.y - b.y) || 1; g.flick(b.x, b.y, (pass.x - b.x) / l, (pass.y - b.y) / l, 4); }
   }
 
   /** 自分がGKのとき：打たれた球の通り道、手の届く先、配球の相手 */
@@ -8074,9 +8119,9 @@ class MatchView {
   }
 
   /** ボールが画面の外なら、縁に矢印を出すための位置と角度。ボールは見えていて自分の選手が外なら、自分を指す */
-  #pointTo(b, me) {
+  #pointTo(b, me, mate) {
     const inside = (x, y, z) => { const q = this.rig.project(x, y, z); return Boolean(q) && q.x > 6 && q.x < this.w - 6 && q.y > 40 && q.y < this.h - 10; };
-    const lost = !inside(b.x, b.y, b.z) ? b : inside(me.x, me.y, 0.9) ? null : me;
+    const lost = !inside(b.x, b.y, b.z) ? b : !inside(me.x, me.y, 0.9) ? me : mate && !inside(mate.x, mate.y, 0.9) ? mate : null;
     if (!lost) return;
     const m = 26;
     const top = 92;
@@ -8091,7 +8136,7 @@ class MatchView {
     const ox = this.w / 2;
     const oy = this.h * 0.56;
     const k = Math.min((ox - m) / Math.max(1e-3, Math.abs(sx / l)), (sy > 0 ? oy - top : low - oy) / Math.max(1e-3, Math.abs(sy / l)));
-    this.pointer = { x: ox + (sx / l) * k, y: oy - (sy / l) * k, a: Math.atan2(sx, sy), d: hypot(dx, dy), me: lost === me };
+    this.pointer = { x: ox + (sx / l) * k, y: oy - (sy / l) * k, a: Math.atan2(sx, sy), d: hypot(dx, dy), me: lost === me, mate: lost === mate && mate ? mate.num : 0 };
   }
 
   // ---- 演出 ----------------------------------------------------------------
