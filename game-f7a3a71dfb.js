@@ -7348,7 +7348,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.10',
+  version: '2.10.1',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -8727,12 +8727,13 @@ const acceptCareer = (save, version) => validateCareer(migrate(structuredClone(s
 const DEFAULTS = Object.freeze({
   length: 'normal', difficulty: 'normal', focus: true, sound: true, chant: true, volume: 0.7, vibrate: true, guide: true,
   control: 'easy', quality: 'auto', // 操作：easy|tech　画質：auto|high|light
+  hand: 'right', // 簡単操作のボタンを置く側：right（右下）|left（左下）
   idleMove: 'semi', // 操作していない間の動き：manual（完全マニュアル）|semi（ポジショニング補助）|auto（オート追従）
   camera: 'fix', follow: 'me', zoom: 100, // 視点：fix（縦固定）|pro（背後）|tv（中継）　追い方：me（選手を中心）|ball（ボールを追う）　倍率：%
   tutorial: false, tutorialTech: false, tutorialKeeper: false, tutorialKeeperTech: false, // 操作ごとに、最初の案内を見たか（Keeper はGKのとき）
   rev: 3, // 設定の版。2で標準の視点を背後から縦固定に変えた。3で簡単操作をボタン式に変えた
 });
-const CHOICES = Object.freeze({ length: ['short', 'normal', 'long'], difficulty: ['easy', 'normal', 'hard'], control: ['easy', 'tech'], idleMove: ['manual', 'semi', 'auto'], camera: ['fix', 'pro', 'tv'], follow: ['me', 'ball'], quality: ['auto', 'high', 'light'] });
+const CHOICES = Object.freeze({ length: ['short', 'normal', 'long'], difficulty: ['easy', 'normal', 'hard'], control: ['easy', 'tech'], hand: ['right', 'left'], idleMove: ['manual', 'semi', 'auto'], camera: ['fix', 'pro', 'tv'], follow: ['me', 'ball'], quality: ['auto', 'high', 'light'] });
 
 /** カメラの倍率（%）で選べる範囲 */
 const ZOOM = Object.freeze({ min: 60, max: 180, step: 10, base: DEFAULTS.zoom });
@@ -22745,7 +22746,7 @@ Object.assign($out, { careerTables });
 },
 
 'js/ui/options.js': ($out) => {
-Object.assign($out, { choice, stepper });
+Object.assign($out, { choice, stepper, controlChoices });
 // 操作とカメラの選択。設定画面と試合中で同じものを使い、変えた内容は次の試合からも使う
 const { h, setText } = $use('js/ui/dom.js');
 const { sfx } = $use('js/audio/sound.js');
@@ -22803,12 +22804,12 @@ function stepper(app, key, label, range, unit, onPick = null) {
 }
 
 const CONTROL_NOTE = Object.freeze({
-  easy: '親指1本で遊べます。なぞって走り、右下のボタンでパスとシュート。蹴る相手や狙いは、押す前から光ります。',
+  easy: '親指1本で走り、ボタンで蹴ります。相手や狙いは、押す前から光ります。',
   tech: '左手で走り、右手のボタンとフリックで、フェイントや曲がるシュートを使い分けます。フェイントは相手が寄せてきた瞬間が狙い目で、続けて出すと読まれます。',
 });
 const IDLE_NOTE = Object.freeze({
   manual: '自分が入力したときだけ動きます。指を離すと、その場でボールを向いて構えます。',
-  semi: 'ボールを持っていないとき、しばらく触れずにいると、ゆっくり持ち場へ戻ります。自分へのパスには寄って受けます。触れた瞬間から、すべて自分の操作です。',
+  semi: 'ボールがないとき、触れずにいると持ち場へ戻り、自分へのパスには寄って受けます。触れた瞬間から、自分の操作です。',
   auto: '指を離している間は、AIが代わりに動いて攻守に加わります。',
 });
 const CAMERA_NOTE = Object.freeze({
@@ -22822,11 +22823,21 @@ const FOLLOW_NOTE = Object.freeze({
 });
 
 const CONTROLS = Object.freeze([['easy', '簡単操作'], ['tech', 'テクニカル操作']]);
+const HANDS = Object.freeze([['left', '左下'], ['right', '右下']]);
 const IDLES = Object.freeze([['manual', '完全\u200bマニュアル'], ['semi', 'ポジショニング\u200b補助'], ['auto', 'オート\u200b追従']]); // \u200b は、幅が足りないときに折り返してよい場所
 const CAMERAS = Object.freeze([['fix', '縦固定'], ['pro', '背後から'], ['tv', 'TV中継']]);
 const FOLLOWS = Object.freeze([['me', '選手を中心'], ['ball', 'ボールを追う']]);
 
-const controlChoice = (app, onPick) => choice(app, 'control', '操作方法', CONTROLS, (v) => CONTROL_NOTE[v], onPick);
+/**
+ * 操作方法と、簡単操作のボタンを置く側。側を選ぶ欄は、そのボタンを使うときだけ出す（GKの簡単操作には、ボタンがない）
+ * @param o {keeper: 自分がGKか, onControl, onHand: 変えたときに呼ぶ}
+ */
+function controlChoices(app, { keeper = false, onControl = null, onHand = null } = {}) {
+  const hand = choice(app, 'hand', 'ボタンの位置', HANDS, null, onHand, 'toggle');
+  const sync = () => { hand.hidden = keeper || app.settings.control !== 'easy'; };
+  sync();
+  return [choice(app, 'control', '操作方法', CONTROLS, (v) => CONTROL_NOTE[v], (v) => { sync(); onControl?.(v); }), hand];
+}
 
 /** 操作していない間の動き。操作方法（簡単・テクニカル）とは別に選べる */
 const idleChoice = (app, onPick) => choice(app, 'idleMove', '非操作時のアシスト（自動移動）', IDLES, (v) => IDLE_NOTE[v], onPick);
@@ -22840,7 +22851,7 @@ const cameraChoices = (app, onPick = null, notes = true) => [
 
 /** カメラの3項目を標準に戻す */
 const resetCamera = (app) => app.updateSettings({ camera: 'fix', follow: 'me', zoom: ZOOM.base });
-Object.assign($out, { toggle, controlChoice, idleChoice, cameraChoices, resetCamera });
+Object.assign($out, { toggle, idleChoice, cameraChoices, resetCamera });
 },
 
 'js/ui/screens/settings.js': ($out) => {
@@ -22848,7 +22859,7 @@ Object.assign($out, { settingsScreen });
 const { h, replace } = $use('js/ui/dom.js');
 const { nav, tabs } = $use('js/ui/parts.js');
 const { safeKeep, shouldBackup } = $use('js/ui/safe-keep.js');
-const { choice, controlChoice, cameraChoices, idleChoice, toggle } = $use('js/ui/options.js');
+const { choice, controlChoices, cameraChoices, idleChoice, toggle } = $use('js/ui/options.js');
 const { GAME } = $use('js/config.js');
 const { LENGTHS, DIFFICULTY } = $use('js/match/constants.js');
 const { cloudState } = $use('js/save/cloud.js');
@@ -22877,8 +22888,8 @@ function settingsScreen(app, params) {
   /** 種類ごとに1画面。どれも、開いたらすぐ全部が見えるように分ける */
   const panels = {
     camera: () => h('section.block', cameraChoices(app), h('p.muted', '試合中に右上のカメラボタンを押すと、画面を見ながら変えられます。')),
-    control: () => h('section.block', controlChoice(app), idleChoice(app),
-      flip('ボール保持中のスロー', 'focus', '簡単操作では指を離している間とボタンで狙っている間、テクニカル操作ではシュートを構えている間、時間がゆっくり流れます。'),
+    control: () => h('section.block', controlChoices(app, { keeper: c?.player.pos === 'GK' }), idleChoice(app),
+      flip('ボール保持中のスロー', 'focus', '指を離している間と、狙っている間（テクニカル操作は構えている間）、ゆっくりになります。'),
       flip('操作ガイド', 'guide', '案内の文や、パスの通り道を画面に出します。')),
     match: () => h('section.block',
       seg('試合時間', 'length', Object.values(LENGTHS).map((x) => [x.id, x.name.split('（')[0]]), '先発で出たときの目安は、サクッとが約3分、ふつうが約4分、じっくりが約6分です。'),
@@ -23073,9 +23084,9 @@ const pin = (x, y, r, hot) => s('circle', { cx: x, cy: y, r, class: hot ? 'pin h
 const CARDS = Object.freeze({
   easy: () => ({
     title: '走って、押す',
-    lead: '動かすのは、黄色い輪が付いた自分の選手だけ。画面の好きな所と、右下のボタンを使います。',
+    lead: '動かすのは、黄色い輪が付いた自分の選手だけ。ボタンの位置は、一時停止で左右を選べます。',
     rows: [
-      [pic(ring(32, 32, 22), line('M32 32L44 20'), hand(44, 20)), 'なぞる', '走る。ボールを持っていればドリブル。持ったまま指を離すと、時間がゆっくり流れる。'],
+      [pic(ring(32, 32, 22), line('M32 32L44 20'), hand(44, 20)), '画面をなぞる', '走る。どこを触れてもよい。ボールを持ったまま指を離すと、時間がゆっくり流れる。'],
       [pic(line('M12 18L40 38'), ring(12, 18, 6), pin(46, 44, 14, true)), 'ボタンを押す', '光っている味方へパス。ゴールが近づくとシュートに変わり、光った隅へ飛ぶ。強さは自動。'],
       [pic(pin(46, 46, 11, true), line('M42 40L24 18'), tip('M18 10L32 18L20 26Z'), hand(30, 26)), '押したまま引いて、離す', '引いた向きで、パスの相手やシュートの隅を選べる。選んでいる間も、時間がゆっくり流れる。'],
       [pic(line('M14 50L40 22'), ring(46, 16, 9), hand(14, 50)), '呼ぶ・奪う', 'ボールがないと、ボタンの名前が変わる。白い線がつながっている間に「呼ぶ」と、パスが来る。'],
@@ -23120,11 +23131,11 @@ const KEEPER = Object.freeze({
   }),
 });
 
-/** @param mode 'easy' | 'tech'  @param keeper 自分がGKか */
-function tutorialCard(mode, keeper = false) {
+/** @param mode 'easy' | 'tech'  @param keeper 自分がGKか  @param hand 簡単操作のボタンを置く側 'right' | 'left'。左なら、図も左右を返す */
+function tutorialCard(mode, keeper = false, hand = 'right') {
   const set = keeper ? KEEPER : CARDS;
   const { title, lead, rows } = (set[mode] ?? set.easy)();
-  return h('div.guide-card', h('h2', title), h('p', lead),
+  return h('div.guide-card', { class: hand === 'left' && mode === 'easy' && !keeper ? 'lefty' : '' }, h('h2', title), h('p', lead),
     h('ul', rows.map(([img, name, text]) => h('li', img, h('div', h('b', name), h('span', text))))));
 }
 },
@@ -23644,6 +23655,9 @@ class Hud {
     if (v) { this.stickEl.style.transform = `translate(${v.ox}px, ${v.oy}px)`; this.knob.style.transform = `translate(${v.x - v.ox}px, ${v.y - v.oy}px)`; }
   }
 
+  /** 簡単操作のボタンを置く側 'right' | 'left'。案内は、反対の端へ移る */
+  side(hand) { this.el.classList.toggle('lefty', hand === 'left'); this.cache.busy = null; }
+
   /** 簡単操作で、縁の矢印を重ねたくない所：出ている案内と、いちばん大きなボタン */
   #busy() {
     const shown = [this.cache.hint && this.hintEl, this.keys.main].filter(Boolean);
@@ -23794,7 +23808,7 @@ Object.assign($out, { Impact, shotForce });
 },
 
 'js/input/easy.js': ($out) => {
-// 簡単操作の入力。走るのは画面のなぞり、蹴る・呼ぶ・奪うは右下のボタン。
+// 簡単操作の入力。走るのは画面のなぞり、蹴る・呼ぶ・奪うは大きなボタン（右下。設定で左下にもできる）。
 //
 //   画面のどこか : なぞった向きへ走る（触れた場所がスティックの中心）。はじいても、タップしても、蹴らない
 //   大きなボタン : 押して離すと、光っている相手や隅へ蹴る。ボールがないときは「呼ぶ」「奪う」に変わる
@@ -23977,7 +23991,7 @@ const { badge, ratingChip, ratingClass } = $use('js/ui/parts.js');
 const { commentary, halftimeTalk, LEAVE } = $use('js/ui/text.js');
 const { openSession, closeDay, loadPrints } = $use('js/ui/matchday.js');
 const { tutorialCard } = $use('js/ui/tutorial.js');
-const { controlChoice, cameraChoices, idleChoice, resetCamera } = $use('js/ui/options.js');
+const { controlChoices, cameraChoices, idleChoice, resetCamera } = $use('js/ui/options.js');
 const { Hud } = $use('js/ui/hud.js');
 const { Impact, shotForce } = $use('js/ui/impact.js');
 const { part } = $use('js/ui/lazy.js');
@@ -24028,6 +24042,7 @@ function matchScreen(app, { day }) {
     league: DIVISIONS[homeDiv].short, left: side(L), right: side(R), teams, player: c.player, mission: day.mission?.text ?? '',
     on: { camera: () => { tuneCamera().catch(app.crash); }, fast: () => toggleFast(), pause: () => { pause().catch(app.crash); }, skip: () => skipCalm() },
   });
+  hud.side(st.hand);
   const watch = h('div.watch');
   const goalSlot = h('div.goal-slot');
   const cut = h('div.cut', { 'aria-hidden': 'true' });
@@ -24173,7 +24188,7 @@ function matchScreen(app, { day }) {
   async function guideOnce() {
     const key = session.keeper ? (st.control === 'tech' ? 'tutorialKeeperTech' : 'tutorialKeeper') : st.control === 'tech' ? 'tutorialTech' : 'tutorial';
     if (st[key]) return;
-    await curtain('guide', tutorialCard(st.control, session.keeper), 'わかった');
+    await curtain('guide', tutorialCard(st.control, session.keeper, st.hand), 'わかった');
     app.updateSettings({ [key]: true });
   }
 
@@ -24242,12 +24257,12 @@ function matchScreen(app, { day }) {
     for (;;) {
       const i = await app.ask({
         title: '一時停止',
-        body: h('div.controls', day.mission ? h('p.muted', `課題：${day.mission.text}`) : null, controlChoice(app, () => setInput()), idleChoice(app, (v) => session.setIdle(v))),
+        body: h('div.controls', day.mission ? h('p.muted', `課題：${day.mission.text}`) : null, controlChoices(app, { keeper: session.keeper, onControl: () => setInput(), onHand: () => hud.side(st.hand) }), idleChoice(app, (v) => session.setIdle(v))),
         buttons: [{ label: '再開する' }, { label: 'カメラを調整する', kind: '' }, { label: '操作を確かめる', kind: '' }, { label: '残りをおまかせにする', kind: '' }, { label: '試合をやめる', kind: 'danger-text' }],
       });
       if (!alive) return;
       if (i === 1) { await tunePanel(); if (!alive) return; break; }
-      if (i === 2) { await app.ask({ title: '操作', body: tutorialCard(st.control, session.keeper), buttons: [{ label: '戻る' }] }); if (!alive) return; continue; }
+      if (i === 2) { await app.ask({ title: '操作', body: tutorialCard(st.control, session.keeper, st.hand), buttons: [{ label: '戻る' }] }); if (!alive) return; continue; }
       if (i === 3) { await finishByAi(); break; }
       if (i === 4) {
         const k = await app.ask({ title: '試合をやめますか', body: 'この試合は記録されず、試合前からやり直しになります。', buttons: [{ label: 'やめてホームへ', kind: 'danger' }, { label: '試合に戻る' }] });
