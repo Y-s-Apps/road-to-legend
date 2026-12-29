@@ -7270,7 +7270,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.9',
+  version: '2.9.1',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -15596,6 +15596,127 @@ function useFoot(p, shoe, type, pow) {
 Object.assign($out, { sideOf });
 },
 
+'js/core/leap.js': ($out) => {
+Object.assign($out, { planLeap, leapPose, bodyGap, inDepth });
+// GKが跳んだときの体の線。3Dの姿勢（player/motion.js）と、止めたかどうかの判定（特訓の drill/rules.js、試合の match/kamiashi.js）が、同じこの式を使う。
+// 別々に持つと、絵の手が届いていない球まで止まって見える。姿勢を直すときは、ここを直す。直したら reach.test.mjs を通す。
+//
+//   横の位置は「体の原点から、跳ぶ側へ何m」、高さは芝からのm。身長178cmのときの寸法
+const { clamp, lerp, segDist } = $use('js/core/util.js');
+
+const ease = (t) => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); };
+
+/** 腰から、伸ばした両手の先まで（m） */
+const SPAN = 1.02;
+/** 飛びついて、体が伸びきったあと、横倒しになるまでの秒数 */
+const TOPPLE = 0.34;
+const FLAT = 1.46; // 横倒しの傾き（rad）
+/** 横へ大きく跳んだとき、手の先が体の原点からいちばん遠くへ届く距離（m） */
+const LEAP_MAX = 1.1;
+const NEAR = 0.55; // これより近い球は、横へ跳ばず、立ったままその場で手を出す（m）
+const LEAP_MIN = 0.7; // 横へ跳ぶときの、いちばん短い手の伸ばし方（m）
+const LEAN = 0.22; // その場で手を出すとき、体を傾けて手が横へ寄る量（m）
+
+/**
+ * 跳び方を決める。@param off 止めたい所が、体の原点から横へ何m（右がプラス） @param z その高さ
+ * @returns {{side, big, lean, reach, z}} big=横へ大きく跳ぶか lean=その場で手を出すときの傾き（0=まっすぐ立ったまま） reach=手が体の原点から横へ届く距離（体は、残りの距離を進めばよい）
+ */
+function planLeap(off, z) {
+  const far = Math.abs(off);
+  const big = far > NEAR;
+  const lean = big ? 1 : clamp(far / 0.3, 0, 1);
+  return { side: Math.sign(off) || 1, big, lean, reach: big ? clamp(far, LEAP_MIN, LEAP_MAX) : LEAN * lean, z };
+}
+
+/**
+ * 横へ大きく跳んだときの、腰の位置と体の傾き。
+ * @param d {k: 伸びきるまで0〜1, z: 手を伸ばす高さ, reach: 体の原点から手の先までの横の距離}  @param air 伸びきってからの秒数
+ * @returns {{e:number, fall:number, turn:number, x:number, y:number}} e=伸びの進み、fall=倒れこみの進み、turn=縦からの傾き（rad）、x・y=腰の位置
+ */
+function leapPose({ k, z, reach }, air) {
+  const e = ease(Math.min(1, k * 1.15));
+  const tilt = lerp(FLAT, 0.82, clamp((z - 0.3) / 1.9, 0, 1) ** 1.3);
+  const fall = clamp(air / TOPPLE, 0, 1);
+  // 腰の高さ：伸ばした手の先が、ボールの高さに来るように。そのあとは重力で落ちる
+  const hip = Math.max(0, z - SPAN * Math.cos(tilt));
+  return {
+    e, fall, turn: lerp(0.2, lerp(tilt, FLAT, fall), e),
+    x: lerp(0, reach - SPAN * Math.sin(tilt), ease(k)),
+    y: Math.max(0, lerp(0.6, hip, ease(k * 1.2)) - 4.9 * air * air),
+  };
+}
+
+/** 立ったまま手を出すとき、手がどれだけ頭の上にあるか（0=胸の前、1=真上に伸ばした） */
+const overhead = (z) => clamp((clamp(z / 2.2, 0, 1) - 0.55) / 0.4, 0, 1);
+
+/** 高い球へ手を伸ばすとき、その場で跳び上がる高さ（m） */
+const jumpUp = (k, z) => overhead(z) * Math.sin(k * Math.PI) * 0.34;
+
+// 判定に使う、体の線の長さと太さ。絵の体を正面から見た影に、いちばんよく重なる値（重なり85%、はみ出しはふつう数cm）
+const ARM = Object.freeze({ long: 0.92, lift: 0.1 }); // 腰から手までの線。long=伸びきったとき、lift=両手のぶん上へずらす量
+const TRUNK = 0.53; // 腰から頭まで。腕が伸びる前は、ここまで
+const LEG = 0.87; // 足が芝に着いているときの、足もとから腰まで
+const SHIN = 0.78; // 腰から足の先まで
+const GROUND = 0.26; // 横倒しで芝に着いているときの、腰の高さ
+const LAG = 0.16; // 絵の体は、姿勢の指示へなめらかに追いつく。その遅れ（k で）
+const RAISE = 2; // 立ったまま手を上げきる速さ（k が 1/RAISE のとき、上がりきる）
+const LANDED = 0.25; // その場で跳び上がったあと、着地しきるまで（秒）
+// 太さは、ボールの半径（0.11m）を足した、ボールの中心までの距離（m）
+const THICK = Object.freeze({ arms: 0.29, legs: 0.24, trunk: 0.295, shoulder: 0.115 });
+const SHOULDER = 0.215; // 立っているときの、肩幅の半分
+const FINGERS = 1.5; // 体の原点から横へこれだけ離れた球には、指先しか届かない（m）
+const DEPTH = 0.12; // 体の厚みの半分。ボールがここを過ぎたら、もう触れない
+const HEAD = 1.9; // 立っているとき、これより高いボールには手しか届かない（m）
+const HANDS = 0.1; // 頭の上へ伸ばした手が、体の置き場所からどれだけ前にあるか（m）
+
+/**
+ * ボールの中心が、GKの体にどれだけ近いか。0以下なら、手か体に触れている。
+ * @param d planLeap の結果に、k（跳びはじめ0〜伸びきり1）を足したもの  @param air 伸びきってからの秒数
+ * @param x 体の原点から、跳ぶ側へ何m  @param y ボールの中心の高さ
+ * @returns {{gap:number, far:number}} gap=すき間（m）、far=体の正面（0）から指先（1）までの、どこで触れるか
+ */
+function bodyGap(d, air, x, y) {
+  const far = clamp(Math.abs(x) / FINGERS, 0, 1);
+  if (!d.big) {
+    const tip = d.k * d.lean;
+    // 手を出す高さで、しゃがむ・構える・上へ伸びるが変わる（motion.js の #dive と同じ境目）
+    const high = overhead(d.z) * ease(d.k * RAISE);
+    const low = d.z / 2.2 < 0.3;
+    y -= jumpUp(clamp(d.k - LAG + air / LANDED, 0, 1), d.z) * 0.85; // 絵の動きはなめらかにつながるので、いちばん高い所は少し低い
+    const lean = (low ? 0.19 : lerp(0.27, 0.36, high)) * tip; // 上体が、手を出す側へ寄る
+    const chest = low ? 0.85 : lerp(1.32, 1.74, high);
+    const body = segDist(x, y, 0.08 * tip, 0.2, lean, low ? 0.97 : lerp(1.44, 1.99, high ** 1.3));
+    const arms = segDist(x, y, lean * 0.9 - SHOULDER, chest, lean * 0.9 + SHOULDER, chest - 0.11 * tip);
+    return { gap: Math.min(body.d - THICK.trunk, arms.d - THICK.shoulder), far };
+  }
+  const k = Math.max(0, d.k - LAG);
+  const p = leapPose({ ...d, k }, air);
+  const s = Math.sin(p.turn);
+  const c = Math.cos(p.turn);
+  // 跳びはじめは、足が芝に着いたまま、足もとを軸に倒れていく。足が離れると、腰が姿勢の式の位置へ移る
+  const hipY = Math.max(GROUND, p.y, LEG * c);
+  const hipX = p.x + s * LEG * (1 - ease(k * 1.4));
+  const out = clamp(d.k * 1.6, 0, 1); // 前に構えた腕が、頭の先へ伸びていく進み
+  const arm = Math.max(TRUNK, ARM.long * out);
+  const upper = segDist(x, y, hipX, hipY, hipX + s * arm, hipY + c * arm + ARM.lift * out);
+  const lower = segDist(x, y, hipX, hipY, hipX - s * SHIN, Math.max(0.12, hipY - c * SHIN));
+  return { gap: Math.min(upper.d - THICK.arms, lower.d - THICK.legs), far };
+}
+
+/**
+ * ボールが、体の前後のどこにあれば触れられるか。構えて出した手は体の前にあり、上や横へ伸ばすと体の真上・真横へ近づく。
+ * @param front 体の置き場所から、前へ何m（後ろはマイナス）  @param y ボールの中心の高さ
+ */
+function inDepth(d, front, y) {
+  // 横へ跳ぶとき：手は、前に構えた所から頭の先へ伸びていく。伸びきる前は、体の横を過ぎた球にはもう届かない
+  if (d.big) return front >= lerp(0.15, -DEPTH, clamp(d.k * 2 - 1, 0, 1)) && front <= lerp(0.6, 0.3, d.k);
+  const high = overhead(d.z) * ease(d.k * RAISE);
+  const back = y > HEAD ? HANDS : -DEPTH; // 頭の上を越えたら、もう手より後ろ。あとから手が上がっても触れない
+  return front >= back && front <= lerp(0.6, 0.25, high);
+}
+Object.assign($out, { overhead, jumpUp });
+},
+
 'js/match/kamiashi.js': ($out) => {
 Object.assign($out, { toKick, fromKick, canAim, kamiShot, stepFlight });
 // 神足キックと試合エンジンの橋渡し。
@@ -15606,7 +15727,8 @@ Object.assign($out, { toKick, fromKick, canAim, kamiShot, stepFlight });
 //   神足 : x=右、y=上（地面のボールの中心が 0.11）、z=ゴールへ向かう向き（ゴールラインが 0、ボールは負）
 //   試合 : x=右、y=自分のチームが攻める向き、z=高さ（地面のボールが 0）
 //   dir  : 蹴る選手の攻める向き（+1 か −1）。−1 のときは左右も反転する
-const { clamp, hypot, lerp } = $use('js/core/util.js');
+const { clamp, hypot } = $use('js/core/util.js');
+const { bodyGap, inDepth, planLeap } = $use('js/core/leap.js');
 const { P, STEP } = $use('js/match/constants.js');
 const { offsidePlayers, pressureOn, strike, wallJump } = $use('js/match/kick.js');
 const { gain } = $use('js/match/contact.js');
@@ -15712,7 +15834,7 @@ function stepFlight(e, dt) {
   let frame = null;
   f.step(b, dt, (prev) => {
     if (goal || f.k.held) return;
-    if (f.keeper && !f.touched) f.keeper.contact(prev);
+    if (f.keeper && !f.touched) f.keeper.contact();
     if (f.k.held) return;
     const hit = Kick.hitFrame(f.k);
     if (hit) frame = hit;
@@ -15732,9 +15854,20 @@ function stepFlight(e, dt) {
 
 // ---- GKの読み ------------------------------------------------------------
 
+// 下の数値は、試合中に出るシュートの決まりやすさが、当たり判定を絵の体に合わせる前（Ver 2.7.1）と同じになるように合わせてある。
+// ひとつ動かすと、近い所と遠い所で逆に効くことがある。直したら kamiashi.test.mjs の表と、control.mjs（tech）の得点数を、前と比べる
+const FLY = 0.25; // 跳んでから、体が伸びきるまで（秒）
+const DIVE_AT = FLY + 0.03; // 横へ跳ぶのは、球が来る何秒前か。伸びきってから、手が落ちはじめるまでの間に球が来る
+const RAISE_AT = 0.136; // その場で手を出すのは、球が来る何秒前か。手が上がりきる少し前に球が来るので、強い球には間に合わないことがある
+const STEP_V = 3.4; // 立ったまま横へ動く速さ（m/s）
+const HANDS_V = 3; // その場で、手を球の高さへ合わせる速さ（m/s）
+const DIVE_V = 3; // 跳びながら、手を球の高さへ合わせる速さ（m/s）
+const GUESS_V = 4; // …先に跳んだとき。高さは当てずっぽうなので、見えてから大きく直す
+const STAND = Object.freeze({ k: 0, t: 0, side: 1, z: 1, big: false, lean: 0, reach: 0 }); // 跳ぶ前の、構えた体
+
 /**
- * 神足のGK。少し前（0.26〜0.42秒前）のボールの位置と速さから、曲がりを入れずに通過点を読んで跳ぶ。
- * だから曲げたシュートほど逆を突ける。止まるかどうかは、体と手が届いたかで決まる。
+ * 神足のGK。少し前（0.2〜0.48秒前）のボールの位置と速さから、曲がりを入れずに通過点を読んで跳ぶ。
+ * だから曲げたシュートほど逆を突ける。止まるかどうかは、絵の体と同じ形（core/leap.js）の手や体が、ボールに届いたかで決まる。
  */
 class KeeperRead {
   constructor(e, f) {
@@ -15749,24 +15882,27 @@ class KeeperRead {
     this.z = Math.min(-0.3, gk.y * this.dir - P.HL);
     const s = gk.a.def;
     const soft = (e.finish - 0.9) * 0.1 + (e.difficulty.assist - 1) * 0.12; // 試合の長さと難しさの分
-    this.delay = clamp(0.475 - s * 0.0023 + soft, 0.24, 0.46);
-    this.push = clamp(2.5 + s * 0.019 - soft * 3, 2.9, 4.5); // 横へ跳ぶ速さ m/s
+    this.delay = clamp(0.485 - s * 0.0023 + soft, 0.2, 0.48); // 何秒前のボールを見て読むか
+    this.push = clamp(0.975 + s * 0.045 - soft * 8, 2.4, 6); // 横へ跳ぶ速さ m/s
     this.grip = 21 + clamp((s - 50) / 40, 0, 1) * 5; // これより速いとつかめない
-    const err = clamp(0.62 - s * 0.0048, 0.16, 0.4);
+    const err = clamp(0.625 - s * 0.007 + soft * 2, 0.04, 0.5); // 読みのずれ（m）
     this.errX = e.rng.gauss(0, err);
-    this.errY = e.rng.gauss(0, err * 0.7);
+    this.errY = e.rng.gauss(0, err * 0.8);
     this.t = 0;
     this.log = [];
     this.dive = null;
     this.guess = null;
     if (e.shot.pk && !this.out) {
-      // PKは距離が近く、見てからでは間に合わない。多くは蹴る瞬間に山を張る
+      // PKは距離が近く、見てからでは間に合わない。多くは蹴る瞬間に山を張る。
+      // 2.7m先は、隅へ蹴った球の通り道（ゴールの隅は中央から3.66m、手の先は体から1.1m先まで届く）
       const r = e.rng.next();
-      if (r < 0.62) this.guess = { side: e.rng.chance(0.5) ? 1 : -1, at: e.rng.range(0.02, 0.1), y: e.rng.range(0.4, 1.3) };
+      if (r < 0.62) this.guess = { x: this.x + (e.rng.chance(0.5) ? 2.7 : -2.7), at: e.rng.range(0.02, 0.1), y: e.rng.range(0.6, 1.35) };
     }
     else if (!this.out && e.shot.d < 14 && e.rng.chance(clamp(0.4 + (s - 50) * 0.008 - soft, 0.12, 0.72))) {
-      // 至近距離は見てからでは遅い。体の向きから、打ってくる側を先に決める
-      this.guess = { side: Math.sign(f.k.vx * -f.k.z / Math.max(1, f.k.vz) + f.k.x - this.x) || 1, at: 0.1, y: e.rng.range(0.4, 1.4) };
+      // 至近距離は見てからでは遅い。蹴る体の向きから、来る所をおおまかに読んで先に動く。
+      // 見えてから読むより、横は2倍、高さは6倍ずれる。一度に動けるのは1.7mまで
+      const p = Kick.predictCrossNoCurl(f.k, this.z);
+      if (p) this.guess = { x: this.x + clamp(p.x + this.errX * 2 - this.x, -1.7, 1.7), at: 0.08, y: p.y + this.errY * 6 };
     }
     if (!this.out) { gk.dive = null; gk.vx = 0; gk.vy = 0; gk.stun = 0; }
   }
@@ -15776,64 +15912,57 @@ class KeeperRead {
     const { gk, f } = this;
     this.t += dt;
     this.log.push({ x: f.k.x, y: f.k.y, z: f.k.z, vx: f.k.vx, vy: f.k.vy, vz: f.k.vz });
-    const seen = this.log[Math.floor((this.t - this.delay) / STEP)];
-    const p = seen ? Kick.predictCrossNoCurl(seen, this.z) : null;
-    const left = p ? Math.max(0, p.t - this.delay) : 9;
+    const i = Math.floor((this.t - this.delay) / STEP);
+    const p = this.log[i] ? Kick.predictCrossNoCurl(this.log[i], this.z) : null;
+    const left = p ? Math.max(0, p.t - (this.log.length - 1 - i) * STEP) : 9; // 球が来るまでの秒数
     const d = this.dive;
+    const blur = clamp(left / 0.35, 0.5, 1); // 読みのずれは、球が近づくほど小さくなる
+    const tx = p ? clamp(p.x + this.errX * blur, -3.75, 3.75) : 0;
+    const ty = p ? clamp(p.y + this.errY * blur, 0.15, 2.4) : 0;
     if (!d) {
-      if (this.guess && this.t > this.guess.at) this.#jump(this.guess.side * 2.6, this.guess.y, 0.34, 1.26);
+      if (this.guess && this.t > this.guess.at) this.#jump(this.guess.x, this.guess.y, 0.34, 1.26);
       else if (p && Math.abs(p.x) > Kick.PHY.goalHW + 0.7) this.x += clamp(Math.sign(p.x) * 2 - this.x, -1.4 * dt, 1.4 * dt); // 枠の外と読んだら跳ばない。曲がって戻ってくる球に遅れる
       else if (p) {
-        const tx = clamp(p.x + this.errX, -3.75, 3.75);
-        const ty = clamp(p.y + this.errY, 0.15, 2.5);
-        const dx = tx - this.x;
-        const need = Math.max(0, Math.abs(dx) - 0.6) / this.push + 0.06;
-        if ((Math.abs(dx) > 0.6 && left <= need + 0.1) || left < 0.17) this.#jump(tx, ty, left);
-        else this.x += clamp(dx, -2.6 * dt, 2.6 * dt);
+        const plan = planLeap(tx - this.x, ty);
+        // 遠い球へは足で寄り、球が来るときにちょうど伸びきるように跳ぶ（早いと、球が来る前に落ちてしまう）。その場で手を出すなら、さらに引きつけてから
+        const lead = plan.big ? DIVE_AT : RAISE_AT;
+        // 決めた時刻を過ぎた分（1コマ未満）は、もう動いたことにする。しないと、コマの切れ目しだいで止まる・止まらないが変わる
+        if (left <= lead) this.#jump(tx, ty, left, 1, Math.min(lead - left, STEP));
+        else this.x += clamp(tx - this.x, -STEP_V * dt, STEP_V * dt);
       }
     } else {
       d.t += dt;
-      d.k = Math.min(1, d.t / 0.27);
-      if (p && this.guess) d.y += clamp(p.y + this.errY - d.y, -2.4 * dt, 2.4 * dt);
-      else if (p) { // 跳んだあとは、わずかしか直せない
-        const tx = clamp(p.x + this.errX, -3.75, 3.75);
-        d.v += clamp((tx - this.x) * d.side - d.v * left, -1, 1) * 1.6 * dt;
-        d.y += clamp(p.y + this.errY - d.y, -0.9 * dt, 0.9 * dt);
+      d.k = Math.min(1, d.t / FLY);
+      if (p && !d.big) { // その場で出した手は、最後まで球に合わせられる
+        d.z += clamp(ty - d.z, -HANDS_V * dt, HANDS_V * dt);
+        this.x += clamp(tx - d.side * d.reach - this.x, -STEP_V * dt, STEP_V * dt);
+      } else if (p) { // 跳んだあとは、わずかしか直せない。伸びきって宙にいる間は、手を下げられても、上へは伸びられない
+        const rate = (this.guess ? GUESS_V : DIVE_V) * dt;
+        if (!this.guess) d.v += clamp((tx - this.x) * d.side - d.reach - d.v * left, -1, 1) * dt;
+        d.z += clamp(ty - d.z, -rate, d.k < 1 ? rate : 0);
       }
-      if (d.t < 0.7) this.x += d.side * Math.max(0, d.v) * dt * (d.t < 0.05 ? 0.5 : 1);
+      if (d.big && d.t < 0.7) this.x += d.side * Math.max(0, d.v) * dt * (d.t < 0.05 ? 0.5 : 1);
     }
     gk.x = this.x * this.dir;
     gk.vx = 0; gk.vy = 0;
-    gk.dive = this.dive ? { kami: true, k: this.dive.k, t: this.dive.t, react: 0, time: 0.27, side: this.dive.side * this.dir, z: this.dive.y, big: this.dive.big, x: gk.x } : { kami: true, k: 0, t: 0, react: 1, time: 1, side: 1, z: 1, big: false, x: gk.x };
+    // lean・reach・face は絵のため。手の伸ばし方と体の傾きを判定と同じにし、跳んでいる間は体を正面（ゴールラインと平行に跳ぶ向き）へ保つ
+    gk.dive = this.dive ? { kami: true, k: this.dive.k, t: this.dive.t, react: 0, time: FLY, side: this.dive.side * this.dir, z: this.dive.z, big: this.dive.big, lean: this.dive.lean, reach: this.dive.reach, face: Math.atan2(-this.dir, 0), x: gk.x } : { kami: true, k: 0, t: 0, react: 1, time: 1, side: 1, z: 1, big: false, x: gk.x };
   }
 
-  #jump(tx, ty, left, boost = 1) {
-    const dx = tx - this.x;
-    const big = Math.abs(dx) > 0.7;
-    this.dive = { side: Math.sign(dx) || 1, y: clamp(ty, 0.15, 2.4), t: 0, k: 0, big, v: big ? Math.min(this.push * boost, Math.max(1.2, (Math.abs(dx) - 0.45) / Math.max(0.1, left))) : Math.min(2.4, Math.abs(dx) / Math.max(0.1, left)) };
+  /** 跳ぶ。読んだ所が近ければその場で手を出し、遠ければ手の先がそこへ行くように横へ跳ぶ */
+  #jump(tx, ty, left, boost = 1, t = 0) {
+    const d = planLeap(tx - this.x, clamp(ty, 0.15, 2.4));
+    this.dive = { ...d, t, k: t / FLY, v: clamp((Math.abs(tx - this.x) - d.reach) / Math.max(0.1, left), 0, this.push * boost) };
   }
 
   /** 物理の1刻みごとに、体と手がボールに届いたかを見る */
-  contact(prev) {
+  contact() {
     if (this.out || this.f.k.vz <= 0) return;
     const k = this.f.k;
-    if (prev.z > this.z + 0.12 || k.z < this.z - 0.12) return;
-    const ex = k.x - this.x;
-    const d = this.dive;
-    let stretch;
-    if (d?.big) {
-      const along = ex * d.side;
-      const reach = 0.5 + 0.66 * d.k;
-      if (along < -0.42 || along > reach) return;
-      stretch = clamp(along / reach, 0, 1);
-      const h = lerp(1.0, d.y, d.k * lerp(0.55, 1, stretch));
-      if (Math.abs(k.y - h) > 0.36 + (1 - stretch) * 0.26) return;
-    } else {
-      const arm = d ? 0.62 : 0.5;
-      if (Math.abs(ex) > arm || k.y > 2.42) return;
-      stretch = Math.abs(ex) / arm * 0.6;
-    }
-    this.#touch(stretch);
+    const d = this.dive ?? STAND;
+    if (!inDepth(d, this.z - k.z, k.y)) return;
+    const hit = bodyGap(d, Math.max(0, d.t - FLY), (k.x - this.x) * d.side, k.y);
+    if (hit.gap <= 0) this.#touch(hit.far);
   }
 
   #touch(stretch) {
@@ -18650,6 +18779,7 @@ class Engine {
     let want = p.face;
     if (this.aim && p === this.owner) want = Math.atan2(this.goalY(p) - p.y, -p.x);
     else if (p.feint || p.dash) want = p.face;
+    else if (p.dive?.face !== undefined) want = p.dive.face; // シュートへ跳んでいるGK。ボールを追って回ると、絵の手が、止める所からずれる
     else if (sp > 1.2) want = Math.atan2(p.vy, p.vx);
     else if (this.owner !== p) want = Math.atan2(this.ball.y - p.y, this.ball.x - p.x);
     const turn = angDiff(want, p.face);
@@ -19580,6 +19710,7 @@ function sceneScreen(app) {
 // どちらも step(dt) で進め、起きたことを events に積む。同じ種なら同じ展開になる。
 const { Rng } = $use('js/core/rng.js');
 const { clamp } = $use('js/core/util.js');
+const { bodyGap, inDepth, planLeap } = $use('js/core/leap.js');
 const { DRILLS, gradeOf } = $use('js/data/drills.js');
 const { weakSkill } = $use('js/data/feet.js');
 const { Kick, NO_FX, planFlick, launchFlick, wobble } = $use('js/match/flick-kick.js');
@@ -19591,9 +19722,15 @@ const comboMul = (n) => Math.min(2, 1 + Math.max(0, n - 1) * 0.15);
 
 const WALL = Object.freeze({ dist: 9.15, gap: 0.62, hw: 0.29, h: 1.84 });
 const GK_Z = -0.45;
-// GKの守備範囲と横の速さ（J3・J2・J1）。まっすぐ隅は半分ほど止め、曲げた隅は多くが入る強さ
-const GK_REACH = Object.freeze([0.45, 0.45, 0.45]);
-const GK_SPEED = Object.freeze([1.7, 1.85, 2.0]);
+// GKの腕前（J3・J2・J1）。手が届く範囲は腕前によらず、絵の体と同じ core/leap.js が決める
+//   step=横へ動く速さ（m/s） sight=何秒前のボールを見て読むか（短いほど、曲がりに気づく） miss=読みのずれ（m）
+const GK_SKILL = Object.freeze([
+  Object.freeze({ step: 1.7, sight: 0.28, miss: 0.36 }),
+  Object.freeze({ step: 2.0, sight: 0.24, miss: 0.32 }),
+  Object.freeze({ step: 2.2, sight: 0.15, miss: 0.27 }),
+]);
+// 跳び方。time=伸びきるまで（秒） ahead=ボールが届く何秒前に跳ぶか push=跳んで横へ進む速さ（m/s） land=着地して止まるまで（秒）
+const GK_LEAP = Object.freeze({ time: 0.32, ahead: 0.34, push: 5, land: 0.3 });
 const MAX_FLIGHT = 3.4;
 const SETTLE = 1.05;
 
@@ -19621,8 +19758,7 @@ class CurveDrill {
     this.ball = Kick.newBall({ x: 0, z: -22 });
     this.plan = null;
     this.t = 0;
-    this.gkReach = GK_REACH[this.level];
-    this.gkTop = GK_SPEED[this.level];
+    this.gkSkill = GK_SKILL[this.level];
     this.deck = this.#deck();
     this.#next();
   }
@@ -19663,7 +19799,7 @@ class CurveDrill {
     this.clock = 0;
     this.history = [];
     this.wall = this.#wall(d);
-    this.gk = d.keeper ? { x: clamp(d.spot.x * 0.12, -0.5, 0.5), v: 0, dive: 0, side: 0, aim: null, err: this.rng.gauss(0, 0.45 - this.level * 0.08), set: false } : null;
+    this.gk = d.keeper ? { x: clamp(d.spot.x * 0.12, -0.5, 0.5), v: 0, k: 0, air: 0, side: 1, big: false, lean: 0, z: 1.05, reach: 0, aim: null, see: 1.05, err: this.rng.gauss(0, this.gkSkill.miss), leap: false } : null;
     this.phase = 'aim';
     this.events.push({ type: 'next', index: this.index });
   }
@@ -19736,18 +19872,18 @@ class CurveDrill {
     }
     const frame = Kick.hitFrame(b);
     if (frame && !this.frame) { this.frame = frame; this.events.push({ type: 'frame', part: frame }); }
-    // GKの手前を通る瞬間
-    if (this.gk && !this.saved && prev.z < GK_Z && b.z >= GK_Z) {
-      const gap = Math.abs(b.x - this.gk.x);
-      const reach = this.gkReach + this.gk.dive * 0.75;
+    // GKの手か体に触れたか
+    const g = this.gk;
+    if (g && !this.saved && b.vz > 0 && inDepth(g, GK_Z - b.z, b.y)) {
+      const hit = bodyGap(g, g.air, (b.x - g.x) * g.side, b.y);
       const inGoal = Math.abs(b.x) < Kick.PHY.goalHW + 0.1 && b.y < Kick.PHY.goalH + 0.05;
-      if (inGoal && gap < reach) {
+      if (inGoal && hit.gap <= 0) {
         this.saved = true;
         const v = Math.hypot(b.vx, b.vy, b.vz);
-        const tip = gap > reach - 0.32;
-        if (tip && v > 23 && this.rng.chance(0.4)) { this.burst = true; b.vx += Math.sign(b.x - this.gk.x) * 1.4; b.vz *= 0.7; this.events.push({ type: 'burst' }); }
+        const tip = hit.far > 0.76; // 指先
+        if (tip && v > 23 && this.rng.chance(0.4)) { this.burst = true; b.vx += Math.sign(b.x - g.x) * 1.4; b.vz *= 0.7; this.events.push({ type: 'burst' }); }
         else {
-          b.vz = -Math.abs(b.vz) * 0.2; b.vx += Math.sign(b.x - this.gk.x || 1) * 5; b.vy = 1.5; b.spin = 0;
+          b.vz = -Math.abs(b.vz) * 0.2; b.vx += Math.sign(b.x - g.x || 1) * 5; b.vy = 1.5; b.spin = 0;
           this.events.push({ type: 'save' });
           this.#finish('save');
           return;
@@ -19776,20 +19912,27 @@ class CurveDrill {
     const g = this.gk;
     const b = this.ball;
     if (this.phase === 'fly') this.history.push({ t: this.t, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz });
-    const delay = 0.4 - this.level * 0.05;
+    const delay = this.gkSkill.sight;
     while (this.history.length > 1 && this.history[1].t <= this.t - delay) this.history.shift();
     const seen = this.history[0];
-    if (this.phase === 'fly' && !g.set && seen && this.t - seen.t >= delay - 0.02) {
+    if (this.phase === 'fly' && !g.leap && seen && this.t - seen.t >= delay - 0.02) {
       const p = Kick.predictCrossNoCurl(seen, GK_Z);
-      if (p) g.aim = clamp(p.x + g.err, -3.3, 3.3);
+      if (p) { g.aim = clamp(p.x + g.err, -3.3, 3.3); g.see = p.y; }
     }
-    const want = g.aim === null ? 0 : g.aim - g.x;
-    const top = this.gkTop;
+    if (this.phase === 'fly' && g.aim !== null && !g.leap && (GK_Z - b.z) / Math.max(1, b.vz) <= GK_LEAP.ahead) this.#leap(g);
+    // 立っている間は、読んだ所へ体を運ぶ。跳んだら、伸ばした手の先がそこへ行くように
+    const want = g.aim === null ? 0 : g.aim - g.side * g.reach - g.x;
+    const top = !(g.leap && g.big) ? this.gkSkill.step : g.air < GK_LEAP.land ? GK_LEAP.push : 0;
     g.v += clamp(clamp(want * 7, -top, top) - g.v, -24 * dt, 24 * dt);
     g.x += g.v * dt;
-    if (g.aim !== null && !g.set && b.z > -9) { g.set = true; // ここで跳ぶ先を決め切る。以後の曲がりには付いていけない
-      g.side = Math.sign(want) || 1; }
-    if (g.set) g.dive = Math.min(1, g.dive + dt * 3.1);
+    if (g.k >= 1) g.air += dt;
+    if (g.leap) g.k = Math.min(1, g.k + dt / GK_LEAP.time);
+  }
+
+  /** 跳ぶ先を決め切って、跳ぶ（以後の曲がりには付いていけない）。読んだ所が近ければその場で手を出し、遠ければ横へ跳んで、手の先をそこへ伸ばす */
+  #leap(g) {
+    Object.assign(g, planLeap(g.aim - g.x, clamp(g.see, 0.3, 2.1)));
+    g.leap = true;
   }
 
   #finish(kind, at = null) {
@@ -24496,7 +24639,7 @@ function $use(path) {
 }
 /** 3Dの部品を借りる。はじめてのときに、3Dの分をまとめて読む */
 async function $far(path) {
-  const stage = await import('./stage-04a4aaa519.js');
+  const stage = await import('./stage-b338e02b1d.js');
   if (!$made.has(path) && !$parts[path]) {
     for (const [name, it] of Object.entries(stage.outside)) $made.set(name, it);
     Object.assign($parts, stage.parts($use));
