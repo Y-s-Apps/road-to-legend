@@ -5279,7 +5279,8 @@ function simScore(rng, strH, strA) {
 /** 得点者とアシスト者を名簿から選び、scorers["clubId:sid"] = [goals, assists] に加算する */
 function creditGoals(rng, scorers, clubId, squad, goals) {
   const field = squad.filter((p) => p.pos !== 'GK');
-  const active = field.filter((p) => p.ovr >= field[0].ovr - 9); // 主力から大きく離れた選手は、まず出番がない
+  const near = field.filter((p) => p.ovr >= field[0].ovr - 9); // 主力から大きく離れた選手は、まず出番がない
+  const active = near.length > 1 ? near : field; // 年を重ねた名簿では、1人だけが飛び抜けることがある。その1人に絞ると、アシストの相手がいなくなる
   for (let i = 0; i < goals; i++) {
     const s = rng.weighted(active, (p) => SCORE_WEIGHT[p.pos] * Math.exp((p.ovr - active[0].ovr) * 0.09));
     bump(scorers, `${clubId}:${s.sid}`, 0);
@@ -5474,12 +5475,12 @@ Object.assign($out, { playerOvr, softCap, matchFatigue, isClean });
 },
 
 'js/career/transfer.js': ($out) => {
-Object.assign($out, { marketLevel, stepUpClubs, abroadRecord, abroadClubs, generateOffers, applyOffer });
+Object.assign($out, { marketLevel, stepUpClubs, leftInWinter, fullYearDiv, abroadRecord, abroadClubs, generateOffers, applyOffer });
 // 移籍・期限付き移籍・契約のオファー生成
 const { Rng } = $use('js/core/rng.js');
 const { clamp } = $use('js/core/util.js');
 const { ALL_CLUBS, getClub } = $use('js/data/index.js');
-const { DIV, DIVISIONS } = $use('js/data/leagues.js');
+const { CLUBS_PER_DIVISION, DIV, DIVISIONS, ROUNDS } = $use('js/data/leagues.js');
 const { playerOvr, salaryFor } = $use('js/career/growth.js');
 const { freeNumber } = $use('js/career/squad.js');
 
@@ -5521,15 +5522,40 @@ function stepUpClubs(c) {
 const PROVEN_APPS = 22;
 const PROVEN_AVG = 6.8;
 
+/** その年の冬に離れたクラブ */
+function leftInWinter(c, year) {
+  return c.moves.flatMap((m, i) => (i > 0 && m.year === year && m.round > 0 && m.round < ROUNDS ? [c.moves[i - 1].clubId] : []));
+}
+
+/** ある年の記録から、そのクラブが翌年にいるカテゴリを出す */
+function divAfterSeason(c, h) {
+  if (c.trophies.some((t) => t.year === h.year && t.key === 'promotion')) return h.div - 1;
+  return h.div < DIV.J3 && h.rank > CLUBS_PER_DIVISION - 3 ? h.div + 1 : h.div;
+}
+
+/**
+ * その年を通して戦ったと言えるカテゴリ。冬に別のカテゴリへ移った年は、前半と後半の低いほうにする（半年ずつの成績を、上のカテゴリの1年分とは数えない）。
+ * 成績はクラブごとに分けて残していないので、前半のカテゴリは、そのクラブで終えた最後の年の結果から出す（前の年もいたなら、必ず合う）。
+ * そのクラブで終えた年がなければ、はじめのカテゴリとみなす（最初の年なら必ず合う。夏に入ったばかりのクラブを冬に離れた年は、記録からは決められない）
+ */
+function fullYearDiv(c, h) {
+  const [left] = leftInWinter(c, h.year);
+  if (!left) return h.div;
+  const last = c.history.filter((x) => x.clubId === left && x.year < h.year).at(-1);
+  const first = last ? divAfterSeason(c, last) : getClub(left).div;
+  if (h.div === DIV.EU) return first === DIV.EU ? DIV.EU : DIV.J1; // 欧州へは、J1のクラブからしか移れない（abroadClubs）
+  return first === DIV.EU ? h.div : Math.max(first, h.div);
+}
+
 /**
  * 海外から見た実績。J1で通用したシーズンは1点（3点まで）、欧州で通用したシーズンは2点、J1の得点王・最優秀選手は1点。
  * シーズンの途中では、いまの成績は数えない
  */
 function abroadRecord(c, season = false) {
-  const rows = c.history.map((h) => ({ year: h.year, div: h.div, apps: h.apps, avg: h.avg }));
+  const rows = [...c.history];
   const s = c.season;
   if (season && !rows.some((h) => h.year === c.year)) rows.push({ year: c.year, div: c.world.div[c.clubId], apps: s.apps, avg: s.ratingN ? s.ratingSum / s.ratingN : 0 });
-  const good = rows.filter((h) => h.apps >= PROVEN_APPS && h.avg >= PROVEN_AVG);
+  const good = rows.filter((h) => h.apps >= PROVEN_APPS && h.avg >= PROVEN_AVG).map((h) => ({ year: h.year, div: fullYearDiv(c, h) }));
   const j1 = good.filter((h) => h.div === DIV.J1);
   const star = c.trophies.some((t) => (t.key === 'topscorer' || t.key === 'mvp') && j1.some((h) => h.year === t.year));
   return Math.min(3, j1.length) + good.filter((h) => h.div === DIV.EU).length * 2 + (star ? 1 : 0);
@@ -7322,7 +7348,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.9.2',
+  version: '2.9.3',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -8602,6 +8628,18 @@ function unpack(env) {
   return { career, at: Number(env.at) || 0 };
 }
 
+/**
+ * この画面より新しい版が書いたセーブか。中身はまだ読めないが、壊れてはいない。
+ * 更新の前から開いたままの画面が、新しい版で進めた続きを「壊れている」とみなして、古い続きで上書きしないようにする
+ */
+function fromNewer(raw) {
+  if (raw == null || raw.length > LIMIT.device) return false;
+  try {
+    const env = JSON.parse(raw);
+    return env?.app === APP && Number.isInteger(env.v) && env.v > SAVE_VERSION && typeof env.body === 'string' && hash32(env.body, env.body.length) === env.sum;
+  } catch { return false; }
+}
+
 let mine; // この画面が最後に読んだ、または書いた「最新」のセーブ。まだどちらもしていなければ undefined
 
 function read(key) {
@@ -8617,11 +8655,12 @@ function savedAt() {
   try { return Number(JSON.parse(shelf.get(KEY) ?? '{}').at) || 0; } catch { return 0; }
 }
 
-/** @returns {{status:'none'|'ok'|'recovered'|'broken', career?, at?}} */
+/** @returns {{status:'none'|'ok'|'recovered'|'broken'|'newer', career?, at?}} newer は、新しい版が書いた続きがあって、この画面では読めないとき */
 function load() {
   let had = false;
   for (const [key, status] of [[KEY, 'ok'], [KEY_PREV, 'recovered']]) {
     try {
+      if (fromNewer(store.getItem(key))) { mine = store.getItem(KEY); return { status: 'newer' }; }
       had ||= store.getItem(key) != null;
       const r = read(key);
       if (r) return { status, ...r };
@@ -8650,10 +8689,11 @@ function superseded() {
 /**
  * 保存。書く前に、読み直せる中身かを自分で検査し、壊れた状態で前のセーブを上書きしない。直前の正常なデータは1世代残す。
  * @param take 別のタブで進んだセーブがあっても、こちらを正しいものとして書く（続きを選んだ・新しく始めた・引き継いだとき）
- * @returns {{ok: boolean, damaged?: boolean, stale?: boolean, env: object}} damaged は中身がおかしくて、stale は別のタブの新しいセーブがあって、書かなかったとき
+ * @returns {{ok: boolean, damaged?: boolean, stale?: boolean, newer?: boolean, env: object}} damaged は中身がおかしくて、stale は別のタブの新しいセーブがあって、newer は新しい版が書いた続きがあって、書かなかったとき。newer は take でも書かない
  */
 function save(career, { take = false } = {}) {
   const env = pack(career);
+  if (fromNewer(shelf.get(KEY))) return { ok: false, newer: true, env };
   if (!take && superseded()) return { ok: false, stale: true, env };
   try { validateCareer(JSON.parse(env.body)); } catch (err) {
     console.warn('[save] refused:', err.message);
@@ -9341,6 +9381,137 @@ function buzz(pattern, enabled) {
 Object.assign($out, { sfx });
 },
 
+'js/ui/offline.js': ($out) => {
+Object.assign($out, { onOffline, startOffline, reopen, applyUpdate });
+// オフラインで遊べるようにする係（出荷版のいちばん上にある sw.js）を呼び、いまの状態を画面に伝える。
+// 働くのは出荷版だけ。claude.ai のページや、手もとで開いたソースには sw.js がないので、何もしない。
+const { shelf } = $use('js/save/storage.js');
+
+/** この版の名前（2.2-xxxxxxxx）。tools/build.mjs が、出荷版の index.html の <html data-app> に書く。出荷版でなければ null */
+const HERE = document.documentElement.dataset.app ?? null;
+const SCRIPT = HERE && new URL('./sw.js', document.baseURI).href; // ページと同じフォルダ。受け持つのも、そのフォルダの中だけ
+const SEEN = 'juichi.offline'; // 「電波がなくても遊べる」と一度知らせたか
+const AGAIN = 3_600_000; // 開いたままのとき、新しい版を調べ直す間隔（ms）
+const CALM = 1500; // 控えた係に「替わって」と頼むまでの間（ms）。用意が済んだ直後に頼むと、前の係の手がふさがっていて、いつまでも替わらないことがある（Chromium で確認）
+const RETRY = 30_000; // 用意に失敗したあと、やり直すまでの間（ms）
+
+/** state：off=ここでは使えない／wait=用意している／ready=電波がなくても遊べる／failed=用意できなかった  update：新しい版が控えているか */
+const now = { state: HERE && 'serviceWorker' in navigator ? 'wait' : 'off', ratio: 0, update: false };
+const watchers = new Set();
+let registration = null;
+let checked = 0;
+let onReady = null;
+let mended = false;
+let script = null;
+
+const offline = () => now;
+
+/** 状態が変わるたびに呼ぶ。返り値を呼ぶと、やめる */
+function onOffline(fn) { watchers.add(fn); return () => watchers.delete(fn); }
+
+function set(patch) {
+  Object.assign(now, patch);
+  for (const fn of watchers) fn(now);
+}
+
+/** 自分の sw.js の場所だけを通す札。CSP（require-trusted-types-for）のもとでは、これがないと登録できない */
+function address() {
+  const policy = globalThis.trustedTypes?.createPolicy('offline', { createScriptURL: (url) => { if (url !== SCRIPT) throw new TypeError(url); return url; } });
+  return policy ? policy.createScriptURL(SCRIPT) : SCRIPT;
+}
+
+function heard({ data }) {
+  if (data?.type !== 'offline') return;
+  if (data.app !== HERE) { // 別の版の係。控えていれば、更新できる
+    if (registration?.waiting && data.have >= data.total) setTimeout(() => set({ update: Boolean(registration.waiting) }), CALM);
+    return;
+  }
+  const full = data.have >= data.total;
+  if (full && registration?.waiting) setTimeout(() => registration.waiting?.postMessage({ type: 'take', app: HERE }), CALM); // この画面がもう新しい版で動いているなら、係も替わる
+  else if (!mended && registration?.active && !registration.installing && !registration.waiting) { mended = true; registration.active.postMessage({ type: 'fill' }); } // 端末の空きが減って、一部が消えていた
+  if (!full && now.state === 'failed') return; // 転んだあとに届いた、途中の知らせ
+  const first = full && now.state !== 'ready';
+  set({ state: full ? 'ready' : 'wait', ratio: data.have / data.total });
+  if (first && shelf.get(SEEN) !== '1') { shelf.set(SEEN, '1'); onReady?.(); }
+}
+
+const ask = (worker) => worker?.postMessage({ type: 'report' });
+
+/** 用意しているところ、控えているところ、働いているところに、いまの様子を聞く */
+function follow() {
+  const worker = registration.installing;
+  if (worker) {
+    worker.addEventListener('statechange', () => {
+      if (worker.state === 'installed' || worker.state === 'activated') ask(worker);
+      if (worker.state === 'redundant' && now.state === 'wait' && !registration.active) set({ state: 'failed' });
+    });
+  }
+  ask(registration.waiting);
+  ask(registration.active);
+}
+
+async function begin() {
+  checked = Date.now();
+  try {
+    registration = await navigator.serviceWorker.register(script, { updateViaCache: 'none' });
+  } catch (err) {
+    console.warn('[offline]', err?.message);
+    registration = await navigator.serviceWorker.getRegistration().catch(() => null) ?? null; // 電波がなくても、前に用意したものは働いている
+  }
+  if (!registration) { set({ state: 'failed' }); return; }
+  if (now.state === 'failed') set({ state: 'wait' });
+  registration.addEventListener('updatefound', follow);
+  follow();
+}
+
+/** 開いたまま置いてあった画面に戻ってきたとき。用意に失敗していたらやり直し、そうでなければ新しい版が出ていないかを見る */
+async function check() {
+  const failed = now.state === 'failed';
+  if (!checked || document.visibilityState !== 'visible' || Date.now() - checked < (failed ? RETRY : AGAIN)) return;
+  if (failed) { await begin(); return; }
+  checked = Date.now();
+  await registration?.update().catch(() => {}); // 電波がない、配信の側の不調、など。いまの版のまま遊べる
+}
+
+/**
+ * はじめてのときは、after のあとに用意を始める（同じものを二重に取りに行かず、起動も邪魔しない）。
+ * 2回目からは、すぐに声をかける。ブラウザが自分で新しい版を見つけるより先に頼まないと、前の係が居残ることがある（Chromium で確認）
+ * @param after 部品の先読み（lazy.js の warmUp）が終わる約束  @param ready はじめて全部そろったときに1回だけ呼ぶ
+ */
+async function startOffline(after, ready) {
+  if (now.state === 'off') return;
+  onReady = ready;
+  try {
+    script = address();
+    navigator.serviceWorker.addEventListener('message', heard);
+    document.addEventListener('visibilitychange', () => { check(); });
+    globalThis.addEventListener('online', () => { check(); });
+    ask(navigator.serviceWorker.controller);
+    if (!navigator.serviceWorker.controller) await after;
+    await begin();
+  } catch (err) { // オフラインの用意は、できなくても遊べる。ここで何が起きても、ゲームは止めない
+    console.warn('[offline]', err?.message);
+    set({ state: 'failed' });
+  }
+}
+
+/** 新しい版で開き直す。替える用意ができていなければ、ページを読み直す（電波があれば、新しい版が開く） */
+function reopen() {
+  if (now.update) applyUpdate(); else globalThis.location.reload();
+}
+
+/** 控えている新しい版に替えて、開き直す */
+function applyUpdate() {
+  if (!now.update) return;
+  const next = registration?.waiting;
+  if (!next) { globalThis.location.reload(); return; } // もう替わっていて、この画面だけが前の版のとき
+  navigator.serviceWorker.addEventListener('controllerchange', () => globalThis.location.reload(), { once: true });
+  next.postMessage({ type: 'take' });
+  setTimeout(() => globalThis.location.reload(), 5000); // 係が替わらなくても、電波があれば新しい版が開く
+}
+Object.assign($out, { offline });
+},
+
 'js/ui/app.js': ($out) => {
 // アプリ全体の状態と画面の切り替え、保存、配色、ダイアログ
 const { h, replace, setText, lockTaps, releaseTaps, wait } = $use('js/ui/dom.js');
@@ -9353,6 +9524,7 @@ const { addLegend, clearHall, loadHall } = $use('js/save/hall.js');
 const { forgetBackup } = $use('js/save/backup-log.js');
 const { connectCloud, pushCloud, clearCloud, clearCloudHall, cloudFound, settleCloud, syncHall } = $use('js/save/cloud.js');
 const { configure, sfx, unlock } = $use('js/audio/sound.js');
+const { reopen } = $use('js/ui/offline.js');
 
 /**
  * 面の外側（暗い幕）を押したら閉じる。幕の上で押し始めた指だけを数える。
@@ -9416,10 +9588,22 @@ class App {
     if (this.crashed || this.telling || !store.superseded()) return;
     if (this.current?.name === 'title') { this.go('title'); return; }
     if (!this.career) return;
+    await this.#standDown(store.load().status === 'newer');
+  }
+
+  /** こちらの画面を止めて、タイトルへ戻す。newer は、新しい版が続きを進めていて、この画面では読めないとき */
+  async #standDown(newer) {
+    if (this.crashed || this.telling) return;
     this.career = null;
     this.telling = true;
     this.go('title');
     await wait(0); // 開いていた面を待っていた処理が、先に終わるのを待つ
+    if (newer) {
+      await this.ask({ title: '新しい版で続きが進みました', body: 'こちらの画面は前の版のままなので、続きを読めません。電波のよい所で開き直すと、進んだほうの続きから始められます。', buttons: [{ label: '開き直す' }], closable: false });
+      this.telling = false;
+      reopen();
+      return;
+    }
     await this.ask({ title: '別のタブで続きが進みました', body: 'こちらの画面は古い内容だったので、タイトルへ戻りました。「CONTINUE」で、進んだほうの続きから始められます。', buttons: [{ label: 'わかった' }] });
     this.telling = false;
     this.go('title'); // 読んでいるあいだに、さらに進んでいるかもしれない
@@ -9459,7 +9643,8 @@ class App {
   /** @param take 別のタブで進んだセーブがあっても上書きする（続きを選んだ・新しく始めた・引き継いだとき） */
   save({ take = false } = {}) {
     if (!this.career) return;
-    const { ok, damaged, stale, env } = store.save(this.career, { take });
+    const { ok, damaged, stale, newer, env } = store.save(this.career, { take });
+    if (newer) { wait(0).then(() => this.#standDown(true)).catch(this.crash); return; } // 呼んだ側の続きが終わってから
     if (stale) { this.toast('別のタブで続きが進んでいるため、こちらの内容は保存しませんでした', 5200); return; }
     if (damaged) { this.toast('おかしな値が見つかったので、保存せずに前のセーブを残しました。続きから開き直してください', 5200); return; }
     if (!ok) this.toast('端末に保存できませんでした。引き継ぎコードを控えてください');
@@ -9573,132 +9758,6 @@ class App {
   }
 }
 Object.assign($out, { App });
-},
-
-'js/ui/offline.js': ($out) => {
-Object.assign($out, { onOffline, startOffline, applyUpdate });
-// オフラインで遊べるようにする係（出荷版のいちばん上にある sw.js）を呼び、いまの状態を画面に伝える。
-// 働くのは出荷版だけ。claude.ai のページや、手もとで開いたソースには sw.js がないので、何もしない。
-const { shelf } = $use('js/save/storage.js');
-
-/** この版の名前（2.2-xxxxxxxx）。tools/build.mjs が、出荷版の index.html の <html data-app> に書く。出荷版でなければ null */
-const HERE = document.documentElement.dataset.app ?? null;
-const SCRIPT = HERE && new URL('./sw.js', document.baseURI).href; // ページと同じフォルダ。受け持つのも、そのフォルダの中だけ
-const SEEN = 'juichi.offline'; // 「電波がなくても遊べる」と一度知らせたか
-const AGAIN = 3_600_000; // 開いたままのとき、新しい版を調べ直す間隔（ms）
-const CALM = 1500; // 控えた係に「替わって」と頼むまでの間（ms）。用意が済んだ直後に頼むと、前の係の手がふさがっていて、いつまでも替わらないことがある（Chromium で確認）
-const RETRY = 30_000; // 用意に失敗したあと、やり直すまでの間（ms）
-
-/** state：off=ここでは使えない／wait=用意している／ready=電波がなくても遊べる／failed=用意できなかった  update：新しい版が控えているか */
-const now = { state: HERE && 'serviceWorker' in navigator ? 'wait' : 'off', ratio: 0, update: false };
-const watchers = new Set();
-let registration = null;
-let checked = 0;
-let onReady = null;
-let mended = false;
-let script = null;
-
-const offline = () => now;
-
-/** 状態が変わるたびに呼ぶ。返り値を呼ぶと、やめる */
-function onOffline(fn) { watchers.add(fn); return () => watchers.delete(fn); }
-
-function set(patch) {
-  Object.assign(now, patch);
-  for (const fn of watchers) fn(now);
-}
-
-/** 自分の sw.js の場所だけを通す札。CSP（require-trusted-types-for）のもとでは、これがないと登録できない */
-function address() {
-  const policy = globalThis.trustedTypes?.createPolicy('offline', { createScriptURL: (url) => { if (url !== SCRIPT) throw new TypeError(url); return url; } });
-  return policy ? policy.createScriptURL(SCRIPT) : SCRIPT;
-}
-
-function heard({ data }) {
-  if (data?.type !== 'offline') return;
-  if (data.app !== HERE) { // 別の版の係。控えていれば、更新できる
-    if (registration?.waiting && data.have >= data.total) setTimeout(() => set({ update: Boolean(registration.waiting) }), CALM);
-    return;
-  }
-  const full = data.have >= data.total;
-  if (full && registration?.waiting) setTimeout(() => registration.waiting?.postMessage({ type: 'take', app: HERE }), CALM); // この画面がもう新しい版で動いているなら、係も替わる
-  else if (!mended && registration?.active && !registration.installing && !registration.waiting) { mended = true; registration.active.postMessage({ type: 'fill' }); } // 端末の空きが減って、一部が消えていた
-  if (!full && now.state === 'failed') return; // 転んだあとに届いた、途中の知らせ
-  const first = full && now.state !== 'ready';
-  set({ state: full ? 'ready' : 'wait', ratio: data.have / data.total });
-  if (first && shelf.get(SEEN) !== '1') { shelf.set(SEEN, '1'); onReady?.(); }
-}
-
-const ask = (worker) => worker?.postMessage({ type: 'report' });
-
-/** 用意しているところ、控えているところ、働いているところに、いまの様子を聞く */
-function follow() {
-  const worker = registration.installing;
-  if (worker) {
-    worker.addEventListener('statechange', () => {
-      if (worker.state === 'installed' || worker.state === 'activated') ask(worker);
-      if (worker.state === 'redundant' && now.state === 'wait' && !registration.active) set({ state: 'failed' });
-    });
-  }
-  ask(registration.waiting);
-  ask(registration.active);
-}
-
-async function begin() {
-  checked = Date.now();
-  try {
-    registration = await navigator.serviceWorker.register(script, { updateViaCache: 'none' });
-  } catch (err) {
-    console.warn('[offline]', err?.message);
-    registration = await navigator.serviceWorker.getRegistration().catch(() => null) ?? null; // 電波がなくても、前に用意したものは働いている
-  }
-  if (!registration) { set({ state: 'failed' }); return; }
-  if (now.state === 'failed') set({ state: 'wait' });
-  registration.addEventListener('updatefound', follow);
-  follow();
-}
-
-/** 開いたまま置いてあった画面に戻ってきたとき。用意に失敗していたらやり直し、そうでなければ新しい版が出ていないかを見る */
-async function check() {
-  const failed = now.state === 'failed';
-  if (!checked || document.visibilityState !== 'visible' || Date.now() - checked < (failed ? RETRY : AGAIN)) return;
-  if (failed) { await begin(); return; }
-  checked = Date.now();
-  await registration?.update().catch(() => {}); // 電波がない、配信の側の不調、など。いまの版のまま遊べる
-}
-
-/**
- * はじめてのときは、after のあとに用意を始める（同じものを二重に取りに行かず、起動も邪魔しない）。
- * 2回目からは、すぐに声をかける。ブラウザが自分で新しい版を見つけるより先に頼まないと、前の係が居残ることがある（Chromium で確認）
- * @param after 部品の先読み（lazy.js の warmUp）が終わる約束  @param ready はじめて全部そろったときに1回だけ呼ぶ
- */
-async function startOffline(after, ready) {
-  if (now.state === 'off') return;
-  onReady = ready;
-  try {
-    script = address();
-    navigator.serviceWorker.addEventListener('message', heard);
-    document.addEventListener('visibilitychange', () => { check(); });
-    globalThis.addEventListener('online', () => { check(); });
-    ask(navigator.serviceWorker.controller);
-    if (!navigator.serviceWorker.controller) await after;
-    await begin();
-  } catch (err) { // オフラインの用意は、できなくても遊べる。ここで何が起きても、ゲームは止めない
-    console.warn('[offline]', err?.message);
-    set({ state: 'failed' });
-  }
-}
-
-/** 控えている新しい版に替えて、開き直す */
-function applyUpdate() {
-  if (!now.update) return;
-  const next = registration?.waiting;
-  if (!next) { globalThis.location.reload(); return; } // もう替わっていて、この画面だけが前の版のとき
-  navigator.serviceWorker.addEventListener('controllerchange', () => globalThis.location.reload(), { once: true });
-  next.postMessage({ type: 'take' });
-  setTimeout(() => globalThis.location.reload(), 5000); // 係が替わらなくても、電波があれば新しい版が開く
-}
-Object.assign($out, { offline });
 },
 
 'js/clubpack/kit/glyphs.js': ($out) => {
@@ -12630,10 +12689,11 @@ const contentCheck = (save) => {
 };
 
 /** 書くときも読むときも通る本体。byRule=false は、形の合わないデータ用の予備 */
-function body(io, src, saveVersion, byRule, format) {
+function body(io, src, saveVersion, byRule, format, known = 99) {
   const f = new Fields(io, format);
   const version = f.uint('version', saveVersion);
   if (version < 1 || version > 99) throw new Error('bad version');
+  if (version > known) throw new TransferError('newer');
   if (!f.bit('rule', byRule)) return { save: f.json('root', src), saveVersion: version };
   let save = career(f, src, format !== LONG, format >= FIELD_ONLY);
   const ops = f.list('patch', io.reading ? null : diff(save, src), (op) => patchOp(f, op));
@@ -12648,8 +12708,8 @@ function body(io, src, saveVersion, byRule, format) {
 /** 版ごとの上限。版B（長いコード）だけ大きい */
 const cap = (pair, format) => pair[format === LONG ? 1 : 0];
 
-function read(text, format) {
-  return body(new Decoder(fromBase64Url(text), cap(LIMIT.steps, format)), undefined, undefined, undefined, format);
+function read(text, format, known) {
+  return body(new Decoder(fromBase64Url(text), cap(LIMIT.steps, format)), undefined, undefined, undefined, format, known);
 }
 
 function write(src, saveVersion) {
@@ -12740,10 +12800,11 @@ function openAt(text, from) {
 
 /**
  * 引き継ぎコードを読み込む。前の版の長いコード（JC B と JUICHI1:）も読める。
+ * @param {{known?: number}} [options] 読み込む側が知っているセーブの版。これより新しい版のコードは、読まずに断る
  * @returns {{save: object, saveVersion: number, legacy: boolean}}
  * @throws {TransferError}
  */
-function decodeTransferCode(input) {
+function decodeTransferCode(input, { known = 99 } = {}) {
   const pass = gate(input); // 長さと文字の種類だけの検査。ここを通ったものだけを読む
   if (pass.error) throw new TransferError(pass.error);
   if (pass.kind === 'legacy') return decodeLegacy(pass.text);
@@ -12754,7 +12815,7 @@ function decodeTransferCode(input) {
   }
   if (!found) throw first;
   let out;
-  try { out = read(found.text, found.format); } catch (err) { throw new TransferError('broken', { cause: String(err?.message) }); }
+  try { out = read(found.text, found.format, known); } catch (err) { throw err instanceof TransferError ? err : new TransferError('broken', { cause: String(err?.message) }); }
   if (!isObj(out.save)) throw new TransferError('broken');
   return { ...out, legacy: false };
 }
@@ -13254,7 +13315,7 @@ function mountTransferPanel(root, { getSave, saveVersion = 1, check = (save) => 
       if (text.length < BIG) return false;
       let fault = null;
       if (gate(text).error === 'toolong') fault = new TransferError('toolong');
-      else if (!area.value) try { decodeTransferCode(text); } catch (err) { fault = err; }
+      else if (!area.value) try { decodeTransferCode(text, { known: saveVersion }); } catch (err) { fault = err; }
       if (!fault) return false;
       if (area.value) { area.value = ''; fit(area); }
       attempt(() => { throw fault; });
@@ -13263,6 +13324,7 @@ function mountTransferPanel(root, { getSave, saveVersion = 1, check = (save) => 
 
     const accept = ({ save, saveVersion: v }) => {
       let career;
+      if (v > saveVersion) throw new TransferError('newer');
       try { career = check(save, v); } catch (err) { console.warn('[transfer] check:', err?.message); throw new TransferError('broken'); }
       found = career;
       tell(note, 'good', [h('b', career.player?.name ?? ''), h('span', summarize(career))]);
@@ -13278,7 +13340,7 @@ function mountTransferPanel(root, { getSave, saveVersion = 1, check = (save) => 
     function look(text) {
       fit(area);
       if (!text.trim()) { found = null; tell(note, '', ''); ready(); return; }
-      attempt(() => decodeTransferCode(text));
+      attempt(() => decodeTransferCode(text, { known: saveVersion }));
     }
     function ready() {
       actions.replaceChildren(h('button.bc-cta', { type: 'button', disabled: !found, onclick: confirm }, h('span', '復元する')));
@@ -13374,7 +13436,7 @@ const { stageLine } = $use('js/ui/screens/carry.js');
 const { widthOf } = $use('js/ui/phrase.js');
 const { isPersistent } = $use('js/save/storage.js');
 const { losesProgress } = $use('js/save/cloud.js');
-const { applyUpdate, offline, onOffline } = $use('js/ui/offline.js');
+const { applyUpdate, offline, onOffline, reopen } = $use('js/ui/offline.js');
 const { sfx } = $use('js/audio/sound.js');
 
 const when = (at) => { const d = new Date(at); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -13387,6 +13449,7 @@ function titleScreen(app) {
   const fresher = h('button.btn.title-new', { hidden: !offline().update, onclick: () => { sfx.ok(); applyUpdate(); } }, '新しい版があります。更新する');
   let unwatch = null;
   let alive = true;
+  let stuck = false; // 新しい版で進めた続きがあって、開き直すのを待っているか。このときは「開き直す」が更新も兼ねる
 
   const resume = (c) => { app.settleCloud(); app.career = c; app.save({ take: true }); sfx.ok(); app.go(c.phase === 'retired' ? 'ending' : 'hub'); };
 
@@ -13403,6 +13466,13 @@ function titleScreen(app) {
   const draw = (local, cloud) => {
     if (!alive) return;
     legends.hidden = app.hall().length === 0;
+    stuck = local.status === 'newer';
+    fresher.hidden = stuck || !offline().update;
+    if (stuck) { // 開き直すまでは、何も始めさせない。新しい版で進めた続きを、消してしまわないように
+      replace(menu, h('button.btn.wide.primary.resume', { onclick: () => { sfx.ok(); reopen(); } }, h('span.t', h('span', '開き直す'), h('small', '新しい版で進めた続きがあります'))),
+        h('button.btn', { disabled: true }, 'NEW GAME'), h('button.btn', { disabled: true }, '引き継ぎ'));
+      return;
+    }
     const mine = local.career ?? null;
     const other = cloud && (!mine || cloud.at > local.at + 1000 || losesProgress(cloud.career, mine)) && !same(cloud.career, mine) ? cloud : null;
     const main = mine ?? other?.career ?? null;
@@ -13429,7 +13499,7 @@ function titleScreen(app) {
   return {
     el,
     enter() {
-      unwatch = onOffline((o) => { fresher.hidden = !o.update; });
+      unwatch = onOffline((o) => { fresher.hidden = stuck || !o.update; });
       const local = app.loadLocal();
       draw(local, null);
       app.cloudOnce ??= app.connectCloud();
@@ -24206,8 +24276,9 @@ Object.assign($out, { legacyScore, bestSeason, clubSpells, legendOf, farewellSce
 // キャリアの締めくくり。引退会見の問いと答え、選手としての格、歴代の選手に残す記録を作る。
 // キャリアの状態を読むだけで、書き換えない。
 const { getClub } = $use('js/data/index.js');
-const { DIV, DIVISIONS, ROUNDS } = $use('js/data/leagues.js');
+const { DIV, DIVISIONS } = $use('js/data/leagues.js');
 const { Rng, hash32 } = $use('js/core/rng.js');
+const { leftInWinter } = $use('js/career/transfer.js');
 
 const BIG = ['champion', 'topscorer', 'mvp', 'national', 'bestgk'];
 const MAX_CLUBS = 20;
@@ -24238,7 +24309,6 @@ function bestSeason(c) {
 }
 
 /** そのシーズンの途中（冬）に離れたクラブ。離れていなければ空 */
-const leftInWinter = (c, year) => c.moves.flatMap((m, i) => (i > 0 && m.year === year && m.round > 0 && m.round < ROUNDS ? [c.moves[i - 1].clubId] : []));
 
 /**
  * 在籍したクラブごとの成績。続けて在籍したシーズンはひとつにまとめる。
