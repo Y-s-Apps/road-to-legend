@@ -1298,7 +1298,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .tech.aiming.can-cancel .pad-cancel { display: grid; }
 .aiming :is(.radar, .plate) { opacity: 0; }
 
-/* 簡単操作のボタン。親指1本で走る指と行き来できるよう、右下に寄せる。役目が替わっても、場所と大きさは変えない */
+/* 簡単操作のボタン。親指1本で走る指と行き来できるよう、右下（左手用なら左下）に寄せる。役目が替わっても、場所と大きさは変えない */
 .ez-keys { display: none; }
 .easy .ez-keys { display: block; }
 .ez { position: absolute; display: grid; place-content: center; justify-items: center; gap: 1px; border-radius: 50%; pointer-events: auto; touch-action: none; color: #fff; background: rgba(8, 15, 31, .8); box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .9); transition: transform .08s, opacity .12s; }
@@ -1323,6 +1323,10 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 /* 案内は、ボタンの左上へ。ボールと自分の足もとにかからない高さに置く */
 .easy .hud-low { right: auto; bottom: calc(206px + var(--bottom)); justify-items: start; padding: 0 0 0 calc(10px + var(--left)); max-width: calc(100% - 20px); }
 .easy .hint { text-align: left; }
+/* 左手用：ボタンと案内の左右を入れ替える */
+.lefty .ez-main { right: auto; left: calc(14px + var(--left)); }
+.lefty .ez-sub { right: auto; left: calc(134px + var(--left)); }
+.easy .lefty .hud-low { left: auto; right: 0; justify-items: end; padding: 0 calc(10px + var(--right)) 0 0; }
 
 /* 自分がGKのとき：ピンチの知らせ。スコアの下を、斜めの帯が横切って止まる */
 .alarm { position: absolute; left: 0; right: 0; top: 21%; height: 58px; overflow: hidden; display: grid; place-items: center; visibility: hidden; opacity: 0; }
@@ -1416,6 +1420,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .guide-card li b { display: block; font-size: 17px; line-height: 1.4; }
 .guide-card li div { font-size: 14px; line-height: 1.6; }
 .how { background: #2c6324; }
+.lefty .how { transform: scaleX(-1); }
 .how .finger { fill: var(--mark); stroke: #111; stroke-width: 2; }
 .how .ring { fill: none; stroke: rgba(255, 255, 255, .8); stroke-width: 2.5; }
 .how .dash { stroke-dasharray: 5 5; }
@@ -2255,9 +2260,12 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .np-tags:has(+ h1.two) { width: 58.5%; }
 .np-kicker { padding: 3px 14px 4px 12px; background: #14171c; color: #fff; font: 900 16px/1.4 var(--text); clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
 .np-deck { writing-mode: vertical-rl; padding: 9px 5px; background: #c4141f; color: #fff; font: 900 17px/1.2 var(--text); letter-spacing: .02em; white-space: nowrap; }
-.np-me { position: absolute; left: 0; bottom: 8px; display: flex; align-items: center; gap: 8px; padding-right: 14px; background: rgba(8, 12, 20, .78); color: #fff; font-size: 16px; line-height: 1.3; }
+/* 採点と名前も、大見出しの左の空きに収める（幅は .np-tags と同じ考え方）。名前が入りきらないときは、姓と名の間で2段にする */
+.np-me { position: absolute; left: 0; bottom: 8px; max-width: 66%; display: flex; align-items: center; gap: 8px; padding-right: 14px; background: rgba(8, 12, 20, .78); color: #fff; font-size: 16px; line-height: 1.3; }
 .np-me small { align-self: stretch; display: grid; place-items: center; padding: 0 3px 0 6px; margin-right: -8px; background: #c4141f; font-size: 13px; line-height: 1.1; writing-mode: vertical-rl; letter-spacing: .06em; }
-.np-me b { min-width: 58px; padding: 3px 9px 1px 5px; background: #c4141f; font: italic 900 38px/1 var(--num); text-align: center; }
+h1.two + .np-me { max-width: 58.5%; }
+.np-me span { min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.np-me b { flex: none; align-self: stretch; display: grid; place-items: center; min-width: 58px; padding: 3px 9px 1px 5px; background: #c4141f; font: italic 900 38px/1 var(--num); }
 
 /* ---- スコア ---- */
 .np-score { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 10px; padding: 8px 14px 6px; border-bottom: 1px solid var(--ink); }
@@ -2302,6 +2310,7 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .np-local h1 span::before, .np-local h1 span::after { content: none; }
 .np-local .np-tags { width: 73%; }
 .np-local .np-deck { background: var(--paper); color: var(--ink); align-self: flex-end; border-left: 1px solid var(--ink); font-size: 16px; }
+.np-local h1 + .np-me { max-width: 72%; }
 .np-local .np-me :is(small, b) { background: #14171c; }
 .np-local .np-body { font-size: 15px; }
 
