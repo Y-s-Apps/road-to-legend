@@ -9,24 +9,24 @@
 //   ・同じ「ユーザー名.github.io」に置いた、ほかのページの入れ物には触らない（入れ物の名前に、置いてあるフォルダを入れて見分ける）
 'use strict';
 
-const APP = '2.9.2-8894e1ee'; // 版の名前。ページの側も同じ名前を知っている（index.html の data-app）
+const APP = '2.9.3-fb9c790c'; // 版の名前。ページの側も同じ名前を知っている（index.html の data-app）
 const HOME = new URL('./', self.location).href;
 const MINE = `road-to-legend ${new URL(HOME).pathname} `; // この場所に置いた、このゲームの入れ物の名前の先頭
-const CACHE = `${MINE}2.9.2-8894e1eecb00`; // 出荷版の全ファイルの中身から決めた名前。1つでも変われば、別の入れ物になる
+const CACHE = `${MINE}2.9.3-fb9c790c4e19`; // 出荷版の全ファイルの中身から決めた名前。1つでも変われば、別の入れ物になる
 const FILES = new Map(Object.entries({
- "./": "72459559f6c0639d597e9a4b60430d9e70ce165a0ae43a8782978d38c5b9df47",
- "./manifest.webmanifest?v=2.9.2": "46a49f53495f3bacf42710fb6f8d3fbcc4f53f273bfc73d6f6326a9ca0008b33",
- "./apple-touch-icon.png?v=2.9.2": "9d30c448f15560692c57578a06eb9d8b7b50cf4607e7ecdd51f65f66f3765788",
- "./favicon.png?v=2.9.2": "9416ee983e284da8caab3cd42aa19c76b5fa57ede34144e929da399517abb849",
+ "./": "b0345c93b02f7c55a4ca772126404e5008615a3b661b0f7de5a4d88e5aa8adec",
+ "./manifest.webmanifest?v=2.9.3": "d3b83d7dd0ad5b9b0c100c9dfc1d2a913310c4431009dfd15760fe104113c089",
+ "./apple-touch-icon.png?v=2.9.3": "9d30c448f15560692c57578a06eb9d8b7b50cf4607e7ecdd51f65f66f3765788",
+ "./favicon.png?v=2.9.3": "9416ee983e284da8caab3cd42aa19c76b5fa57ede34144e929da399517abb849",
  "./title-251599de2e.jpg": "251599de2e7fc21565311d01b8592b7f1b141e293a500535a35aad0771e60dc6",
  "./style-7b5f27ae57.css": "7b5f27ae57d3e2791c628f59d01ffc5cd90b7c31c73549a0e8f756d33724f4b4",
  "./zen-900-latin.woff2": "9b7779306c604c1c056261847ce5f7dda666f8ac6f7de0ff8105cf88bcce450f",
  "./zen-900-k01.woff2": "fc1111a03f96db4894684e2566a46350f33cf6c777a66e489bc9665b9b196296",
  "./barlow-800i-latin.woff2": "59b48100622b2dea5b10bbf9e98d02eecf20ea8ae000821877f2d470ec16ee55",
- "./game-a8ae370eb4.js": "a8ae370eb458d0b5a8b6f2cd18f0dc3c3a3ea50a86f70337ea69c58e64c7c5c5",
+ "./game-598b145b20.js": "598b145b20398addf2109e6b9df23f835b5fdb1054e7443a10c2e16addb139bb",
  "./boot.js": "a6fb398ac28626455c97fca61f26722015bc4da5beff62eac3ccd739cd60adf2",
- "./icon-192.png?v=2.9.2": "e4e66a738f4f7dd5c8abab55e211b7d743bea50757f2cc9f44b14a12ca0f476c",
- "./icon-512.png?v=2.9.2": "59337eaee7a0a1e22c95529d691a4a53b9d29e96dd168f92e6471cedc401e4be",
+ "./icon-192.png?v=2.9.3": "e4e66a738f4f7dd5c8abab55e211b7d743bea50757f2cc9f44b14a12ca0f476c",
+ "./icon-512.png?v=2.9.3": "59337eaee7a0a1e22c95529d691a4a53b9d29e96dd168f92e6471cedc401e4be",
  "./three.module.min.js": "979c1ae4b0579c9901eacf797602c0b46df129d87102c6443d14be4a1f790b70",
  "./three.core.min.js": "295a28f4a9786dd24a2a357a4ce90921eb041127e53a508335b9a0556c1e0875",
  "./stage-a17bb8d1b9.js": "a17bb8d1b9fb683763cd4999cbce03f93d3f8a6423f974d39d723e0a7a5daca7",
