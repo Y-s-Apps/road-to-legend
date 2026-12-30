@@ -8722,124 +8722,216 @@ class CurveView {
 Object.assign($out, { CurveView });
 },
 
-'js/view3d/drill-duel.js': ($out) => {
-// 1対1ドリブル特訓の3D表示。ルールは drill/rules.js の DuelDrill が持つ。
-const { clamp, lerp } = $use('js/core/util.js');
+'js/view3d/drill-field.js': ($out) => {
+// 試合と同じ操作で行う特訓の3D表示。試合の表示（view.js）に、課題の目印だけを足す。
+//   gate  くぐる門：2本のポールと、あいだの光（次にくぐる門だけが光る）
+//   line  運びこむ線（赤は、越えさせてはいけない線）
+//   beam  光の柱：パスを出す相手
+//   panel ゴールの光る側
+//   spot  立つ場所
+// どの目印を出すかは drill/tasks/ の marks が決める。ここは、受け取った並びをそのまま描く。
+const { AdditiveBlending, BoxGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending, PlaneGeometry, RingGeometry, SRGBColorSpace } = $use('vendor/three/three.module.min.js');
 const { P } = $use('js/match/constants.js');
-const { DrillStage } = $use('js/view3d/drill-stage.js');
+const { easeK } = $use('js/view3d/space.js');
+const { memory } = $use('js/view3d/actor.js');
+const { keepColors } = $use('js/view3d/render-kit.js');
+const { MatchView } = $use('js/view3d/view.js');
 
-const START_Y = -14; // 最初の自分の位置
-const FACE_ME = Math.PI / 2;
-const FACE_DF = -Math.PI / 2;
-const NEXT = 9.6; // 次の相手までの距離
+const GLOW = '#6fd3ff'; // 目印の光。自分の印（黄色）や、パスの相手の輪（白）と見分ける色
+const BAD = '#ff5a4a';
+const POLE = '#ff6a13';
+const UP = 0.028;
+const HIGH = Object.freeze({ gate: 1.5, line: 0.75, beam: 7 }); // 光が立ちのぼる高さ（m）
 
-class DuelView {
-  /** @param o {host, drill, club, div, quality, me, foes:[4人], tricks: 使えるフェイント}  me・foes は DrillStage.person の引数 */
-  constructor({ host, drill, club, div, quality, me, foes, tricks }) {
-    this.drill = drill;
-    const stage = this.stage = new DrillStage({ host, club, div, quality });
-    this.rig = stage.rig;
-    this.foot = me.foot === 'L' ? -1 : 1;
-    this.tricks = tricks ?? [];
-    this.me = stage.person(me);
-    this.foes = foes.map((f) => { const p = stage.person(f); p.face = FACE_DF; p.visible = false; return p; });
-    this.x = 0; this.y = START_Y; this.baseX = 0;
-    this.sc = { t: 1, side: 1 };
-    this.ball = { x: 0.2, y: START_Y + 0.6, z: 0, vx: 0, vy: 0, vz: 0, spin: 0 };
-    this.camX = 0; this.camY = START_Y - 4;
-    this.clock = 0;
-    this.shake = 0;
-    this.out = null;
-  }
-
-  get df() { return this.foes[Math.min(this.drill.index, this.drill.total - 1) % this.foes.length]; }
-
-  react(e) {
-    if (e.type === 'feint') this.sc = { t: 0, side: e.side };
-    if (e.type === 'result') { this.out = e; this.from = { x: this.x, y: this.y, foe: this.y + this.drill.gap }; if (!e.win) this.shake = 1; }
-    if (e.type === 'next' && this.out) {
-      this.out = null;
-      this.baseX = this.x = clamp(this.x, -8, 8);
-    }
-  }
-
-  update(dt) {
-    const d = this.drill;
-    const { stage } = this;
-    this.clock += dt;
-    this.sc.t = Math.min(1, this.sc.t + dt * 3.4);
-    let foeY = this.y + 7;
-    let foeX = this.baseX;
-    let mine = { speed: 2.6 };
-    let his = { speed: 1.2, ready: 0.55 };
-    if (d.phase === 'face') {
-      this.y += 1.75 * dt;
-      foeY = this.y + d.gap;
-      foeX += d.lean * 0.3; // 揺さぶられると、重心ごと横へ流れる
-      if (this.sc.t < 1) mine = { speed: 1.4, act: { kind: 'scissors', t: this.sc.t, side: -this.sc.side } };
-      his = { speed: Math.abs(d.lean) > 0.3 ? 0.2 : 1.2, ready: 0.6, tilt: d.lean * 0.3 };
-    } else if (d.phase === 'out' && this.out) {
-      const r = this.out;
-      const u = clamp(d.t / 0.8, 0, 1);
-      foeY = this.from.foe;
-      if (r.win) {
-        const ease = u * u * (3 - 2 * u);
-        const kind = r.kind === 'perfect' && this.tricks.includes('elastico') ? 'elastico' : 'doubletouch';
-        this.x = this.from.x + r.side * Math.sin(Math.min(1, u * 1.5) * Math.PI / 2) * 1.5 * (1 - ease * 0.25);
-        this.y = lerp(this.from.y, this.from.y + d.gap + 2.6, ease);
-        mine = { speed: d.t < 0.26 ? 4 : 8, lean: 0, act: d.t < 0.26 ? { kind, t: d.t / 0.26, side: -r.side } : null };
-        foeX += -r.side * 0.3;
-        his = r.kind === 'perfect' && d.t > 0.3 ? { speed: 0, down: 0.6 } : { speed: 0, act: { kind: 'fooled', t: clamp(d.t / 0.75, 0, 1), side: -r.side } };
-      } else {
-        this.y = this.from.y + Math.min(d.t, 0.25) * 1.5;
-        foeY = lerp(this.from.foe, this.from.y + 1, Math.min(1, d.t * 5));
-        mine = { speed: 0, stun: 0.4, sad: d.t > 0.45 };
-        his = { speed: d.t < 0.2 ? 3 : 0, kicked: clamp(0.3 - d.t * 0.6, 0, 0.3) };
-      }
-    }
-    Object.assign(this.me, { x: this.x, y: this.y, face: FACE_ME, state: mine });
-
-    for (const f of this.foes) f.visible = false;
-    const df = this.df;
-    Object.assign(df, { x: foeX, y: foeY, state: his, visible: true });
-    this.foeAt = { x: foeX, y: foeY };
-    if (d.phase !== 'done' && d.index < d.total - 1) { // 次の相手を奥に見せておく
-      const next = this.foes[(d.index + 1) % this.foes.length];
-      Object.assign(next, { x: this.baseX * 0.6, y: Math.min(P.HL - 2, foeY + NEXT), state: { speed: 0, ready: 0.45 }, visible: true });
-    }
-
-    this.#roll(d, dt);
-    this.shake = Math.max(0, this.shake - dt * 2.4);
-    this.camX += (this.x * 0.82 + this.baseX * 0.18 - this.camX) * Math.min(1, dt * 6);
-    this.camY += (this.y - 4.1 - this.camY) * Math.min(1, dt * 7);
-    const wide = stage.w / stage.h > 0.62;
-    this.rig.pose({ x: this.camX + Math.sin(this.clock * 50) * 0.05 * this.shake, y: 3.3, z: -this.camY, yaw: Math.atan2((this.baseX - this.camX) * 0.4, 8), pitch: 0.3, fov: wide ? 50 : 58, shift: 0 });
-    stage.film = { from: 20, to: 44, blur: 1, radius: 7, edge: 0.36 };
-    stage.guides.begin(dt);
-    stage.guides.self(this.x, this.y, FACE_ME, this.rig.cam, this.rig.px, 1);
-    stage.render(this.ball, { x: this.x, y: this.y + 4 }, dt);
-  }
-
-  /** ボールは利き足の前で小さく転がす。奪われたら横へこぼれる */
-  #roll(d, dt) {
-    const b = this.ball;
-    const { x: px, y: py } = b;
-    const side = this.foot * 0.26;
-    const lost = this.out && !this.out.win;
-    if (lost) { b.x = this.x + side + 1.6 * clamp(d.t * 1.6, 0, 1); b.y = this.y + 0.6 - clamp(d.t, 0, 1) * 1.8; } else {
-      b.x = this.x + side + (this.sc.t < 1 ? 0 : Math.sin(this.clock * 5) * 0.05);
-      b.y = this.y + 0.62 + (this.out ? 0.8 * Math.sin(clamp(d.t / 0.8, 0, 1) * Math.PI) : Math.abs(Math.sin(this.clock * 4.2)) * 0.16);
-    }
-    const h = Math.max(dt, 1e-3);
-    b.vx = (b.x - px) / h; b.vy = (b.y - py) / h;
-  }
-
-  /** DFの足もとの画面位置（重心の目盛りを重ねる） */
-  feetOnScreen() { return this.rig.project(this.baseX, this.foeAt.y - 0.35, 0) ?? { x: this.stage.w / 2, y: this.stage.h / 2 }; }
-
-  dispose() { this.stage.dispose(); }
+/** 端へ向かって消えていく光の絵。dir: 'up' 下から上へ、'side' 左から右へ濃くなる */
+function fadeArt(dir) {
+  const c = document.createElement('canvas');
+  const [w, h] = dir === 'up' ? [4, 128] : [128, 4];
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  const f = dir === 'up' ? g.createLinearGradient(0, h, 0, 0) : g.createLinearGradient(0, 0, w, 0);
+  for (const [at, a] of dir === 'up' ? [[0, 1], [0.25, 0.55], [0.6, 0.16], [1, 0]] : [[0, 0], [0.35, 0.2], [1, 1]]) f.addColorStop(at, `rgba(255,255,255,${a})`);
+  g.fillStyle = f;
+  g.fillRect(0, 0, w, h);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  return t;
 }
-Object.assign($out, { DuelView });
+
+/** 門・線・柱・ゴールの光・立つ場所。足りなくなったら作り足し、使わないものは隠しておく */
+class Marks {
+  constructor(scene) {
+    this.g = new Group();
+    this.g.renderOrder = 4;
+    scene.add(this.g);
+    this.t = 0;
+    this.up = fadeArt('up');
+    this.side = fadeArt('side');
+    this.pool = { gate: [], line: [], beam: [], panel: [], spot: [] };
+    this.make = { gate: () => this.#gate(), line: () => this.#line(), beam: () => this.#beam(), panel: () => this.#panel(), spot: () => this.#spot() };
+  }
+
+  #light(geo, extra = {}) {
+    const m = new Mesh(geo, new MeshBasicMaterial({ color: GLOW, transparent: true, depthWrite: false, side: DoubleSide, fog: false, blending: AdditiveBlending, ...extra }));
+    m.renderOrder = 4;
+    m.frustumCulled = false;
+    return m;
+  }
+
+  /** 地面に引く帯。長さ1を、使うときに伸ばす */
+  #strip(depth) { const m = this.#light(new PlaneGeometry(1, depth).rotateX(-Math.PI / 2), { blending: NormalBlending }); m.position.y = UP; return m; }
+  /** 帯から立ちのぼる光 */
+  #curtain(high) { const m = this.#light(new PlaneGeometry(1, high), { map: this.up }); m.position.y = high / 2; return m; }
+
+  #gate() {
+    const g = new Group();
+    const pole = new MeshStandardMaterial({ color: POLE, roughness: 0.55 });
+    const white = new MeshStandardMaterial({ color: '#f4f4f0', roughness: 0.55 });
+    const base = new MeshStandardMaterial({ color: '#23262b', roughness: 0.9 });
+    const poles = [-1, 1].map((k) => {
+      const q = new Group();
+      const part = (geo, mat, y) => { const m = new Mesh(geo, mat); m.position.y = y; m.castShadow = true; q.add(m); };
+      part(new CylinderGeometry(0.16, 0.19, 0.06, 20), base, 0.03);
+      for (let i = 0; i < 5; i++) part(new CylinderGeometry(0.034, 0.034, 0.32, 12), i % 2 ? white : pole, 0.2 + i * 0.32);
+      q.userData.k = k;
+      g.add(q);
+      return q;
+    });
+    const strip = this.#strip(0.26);
+    const curtain = this.#curtain(HIGH.gate);
+    g.add(strip, curtain);
+    return { g, poles, strip, curtain, glow: 0, set: (o, dt) => {
+      g.position.set(o.x, 0, -o.y);
+      g.rotation.y = o.a;
+      for (const q of poles) q.position.x = (q.userData.k * o.w) / 2;
+      const now = o.state === 'now';
+      const it = this.#lit(curtain, strip, o.w, now, dt);
+      strip.material.opacity = now ? 0.75 : o.state === 'done' ? 0.12 : 0.3;
+      curtain.material.opacity = it * (0.8 + 0.16 * Math.sin(this.t * 5));
+    } };
+  }
+
+  /** 光の幅と濃さをそろえる。次の門へ移るときは、なめらかに切り替える */
+  #lit(curtain, strip, w, on, dt) {
+    curtain.scale.x = w; strip.scale.x = w;
+    curtain.userData.k = (curtain.userData.k ?? 0) + ((on ? 1 : 0) - (curtain.userData.k ?? 0)) * easeK(9, dt);
+    curtain.visible = curtain.userData.k > 0.01;
+    return curtain.userData.k;
+  }
+
+  #line() {
+    const g = new Group();
+    const strip = this.#strip(0.3);
+    const curtain = this.#curtain(HIGH.line);
+    g.add(strip, curtain);
+    const [calm, bad] = [new Color(GLOW), new Color(BAD)];
+    return { g, set: (o, dt) => {
+      g.position.set(o.x, 0, -o.y);
+      const c = o.state === 'bad' ? bad : calm;
+      strip.material.color.copy(c); curtain.material.color.copy(c);
+      const it = this.#lit(curtain, strip, o.w, o.state !== 'done', dt);
+      strip.material.opacity = o.state === 'done' ? 0.25 : 0.8;
+      curtain.material.opacity = it * (0.5 + 0.1 * Math.sin(this.t * 4));
+    } };
+  }
+
+  #beam() {
+    const g = new Group();
+    const shaft = this.#light(new CylinderGeometry(0.72, 0.72, HIGH.beam, 28, 1, true), { map: this.up });
+    shaft.position.y = HIGH.beam / 2;
+    const disc = this.#light(new RingGeometry(0.6, 1.02, 40).rotateX(-Math.PI / 2), { blending: NormalBlending });
+    const wave = this.#light(new RingGeometry(0.92, 1, 40).rotateX(-Math.PI / 2), { blending: NormalBlending });
+    disc.position.y = UP; wave.position.y = UP;
+    g.add(shaft, disc, wave);
+    return { g, set: (o) => {
+      g.position.set(o.x, 0, -o.y);
+      const k = (this.t * 0.9) % 1;
+      shaft.material.opacity = 0.62 + 0.12 * Math.sin(this.t * 5);
+      disc.material.opacity = 0.8;
+      wave.scale.set(1 + k * 1.3, 1, 1 + k * 1.3);
+      wave.material.opacity = 0.7 * (1 - k);
+    } };
+  }
+
+  #panel() {
+    const g = new Group();
+    const half = P.GOAL_HW;
+    const face = this.#light(new PlaneGeometry(half, P.GOAL_H), { map: this.side, blending: NormalBlending });
+    face.renderOrder = 6; // シュートのねらいで光るゴールの枠（黄色）より手前に重ねる
+    face.position.set(half / 2, P.GOAL_H / 2, 0);
+    const edge = new MeshBasicMaterial({ color: GLOW, transparent: true, depthWrite: false, fog: false });
+    const bar = (w, h, x, y) => { const m = new Mesh(new BoxGeometry(w, h, 0.05), edge); m.position.set(x, y, 0); m.renderOrder = 7; g.add(m); };
+    bar(0.17, P.GOAL_H, half, P.GOAL_H / 2);
+    bar(half * 0.62, 0.17, half * 0.69, P.GOAL_H);
+    g.add(face);
+    return { g, set: (o) => {
+      g.position.set(0, 0, -P.HL + 0.16);
+      g.scale.x = o.side;
+      face.material.opacity = 0.84 + 0.14 * Math.sin(this.t * 5);
+    } };
+  }
+
+  #spot() {
+    const g = new Group();
+    const disc = this.#light(new RingGeometry(0, 0.94, 44).rotateX(-Math.PI / 2), { blending: NormalBlending });
+    const ring = this.#light(new RingGeometry(0.94, 1.06, 44).rotateX(-Math.PI / 2), { blending: NormalBlending });
+    disc.position.y = UP; ring.position.y = UP + 0.004;
+    g.add(disc, ring);
+    return { g, set: (o) => {
+      g.position.set(o.x, 0, -o.y);
+      g.scale.set(o.r, 1, o.r);
+      disc.material.opacity = 0.2 + 0.07 * Math.sin(this.t * 5);
+      ring.material.opacity = 0.9;
+    } };
+  }
+
+  /** @param list 目印の並び（drill/tasks/common.js） */
+  show(list, dt) {
+    this.t += dt;
+    const used = { gate: 0, line: 0, beam: 0, panel: 0, spot: 0 };
+    for (const o of list) {
+      const pool = this.pool[o.type];
+      const i = used[o.type]++;
+      if (!pool[i]) { pool[i] = this.make[o.type](); this.g.add(pool[i].g); keepColors(pool[i].g); }
+      pool[i].g.visible = true;
+      pool[i].set(o, dt);
+    }
+    for (const [type, pool] of Object.entries(this.pool)) for (let i = used[type]; i < pool.length; i++) pool[i].g.visible = false;
+  }
+
+  dispose() {
+    this.g.traverse((m) => { m.geometry?.dispose(); m.material?.dispose(); });
+    this.up.dispose(); this.side.dispose();
+    this.g.removeFromParent();
+  }
+}
+
+class FieldView extends MatchView {
+  constructor(canvas, o) {
+    super(canvas, o);
+    this.marks = new Marks(this.scene);
+  }
+
+  /** @param opt 試合の表示と同じもの＋{marks: 目印の並び} */
+  draw(s, dt, ui, opt) {
+    if (!this.lost) this.marks.show(opt.marks, dt);
+    super.draw(s, dt, ui, opt);
+  }
+
+  /** 次の課題の並びへ移った。前の場所からの動きやカメラを引きずらない */
+  cut() {
+    for (const a of this.actors.values()) a.memory = memory();
+    this.ball.cut();
+    this.clearRecord();
+    this.rig.kind = null;
+  }
+
+  dispose() {
+    this.marks.dispose();
+    super.dispose();
+  }
+}
+Object.assign($out, { FieldView });
 },
 
 'js/view3d/drill-save.js': ($out) => {
