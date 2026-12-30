@@ -458,10 +458,11 @@ const TV = Object.freeze({ fov: 30, pitch: 0.222, lift: 0.075, on: 0.128, off: 0
 // low=手前にあるゴールの足もとを置いてよい高さ（画面の上から）、tall=自分とゴールの足もとの、縦の開きの上限（画面の高さに占める割合）
 const SCENE = Object.freeze({ side: 0.1, body: 0.118, aside: 0.36, from: 0.16, to: 3.085, steps: 50, wide: 7, least: 15, snap: 1.6, low: 0.86, tall: 0.36 });
 // ゴールの後ろから（GK）：画角。場面ごとの、カメラの高さ・GKからの距離・足もとを置く高さ（画面の上から）・ボールのほうへ向ける限度。横に入れる余白の割合
+// stay=攻められているとき、GKが画面の真ん中から離れてよい限度（真ん中から端までに占める割合）
 // 打たれてからは、GKの頭ごしに芝の上のコースまで見える高さから見下ろす（低いと、正面の球が体の裏に入って消える）。aside=正面へ来た球を肩ごしに見せるため、横へ回りこむ角度（rad）
 //   calm=自分のチームが攻めている間　alert=攻められている　shot=打たれてから　feed=自分がボールを持っている　drill=特訓で、打たれる前から同じ低さで構える
 const KEEP = Object.freeze({
-  fov: 72, side: 0.07, aside: 0.14,
+  fov: 72, side: 0.07, aside: 0.14, stay: 0.55,
   calm: Object.freeze({ h: 11.5, back: 15, feet: 0.75, turn: 0.35 }), alert: Object.freeze({ h: 7.2, back: 10.5, feet: 0.735, turn: 0.95 }),
   shot: Object.freeze({ h: 6.8, back: 9, feet: 0.745, turn: 0.95 }), feed: Object.freeze({ h: 7.4, back: 9.5, feet: 0.74, turn: 0.4 }), drill: Object.freeze({ h: 6.8, back: 9, feet: 0.745, turn: 0.95 }),
 });
@@ -829,7 +830,9 @@ class CameraRig {
     // 余裕のあるときは、主役のGKを真ん中寄りに残す
     const room = Math.max(0, half * back - (hi - lo) / 2);
     const mid = (lo + hi) / 2;
-    const at = clamp(0, mid - room, mid + room);
+    // 真横のボール（コーナーなど）は、いちばん下がっても入らない。そのとき、自分まで画面の外へ追いやらない（ボールの向きは、画面の端の矢印で分かる）
+    const most = c.state === 'alert' ? (KEEP.stay * half * back) / (1 - KEEP.side * 2) : Infinity;
+    const at = clamp(clamp(0, mid - room, mid + room), -most, most);
     const x = u.x + at * cy;
     const y = u.y - at * sy;
     const h = s.h * (flat && !low ? 1.12 : 1);
