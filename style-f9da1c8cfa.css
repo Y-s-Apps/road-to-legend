@@ -2110,11 +2110,6 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .lf-wind small { font-size: 13px; line-height: inherit; }
 .lf-quit { position: absolute; right: 0; top: calc(var(--top) + 4px); height: 48px; padding: 0 0 0 20px; pointer-events: auto; }
 .lf-quit span { display: grid; place-items: center; height: 36px; padding: 0 14px 1px 20px; background: rgba(6, 12, 26, .8); font-size: 14px; line-height: 1; clip-path: polygon(9px 0, 100% 0, 100% 100%, 0 100%); }
-.lf-plate { width: max-content; margin-top: 8px; display: flex; flex-direction: column; align-items: flex-start; }
-.lf-plate:empty { display: none; }
-.lf-plate b { padding: 1px 24px 1px 14px; background: #fff; color: var(--on); font-size: 18px; clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
-.lf-plate span { padding: 3px 22px 4px 14px; background: var(--deep); font-size: 13px; clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
-.lf-plate.lf-in { animation: lf-from-left .28s both; }
 .lf-hint { position: absolute; left: 50%; bottom: calc(var(--bottom) + 22px); transform: translateX(-50%); padding: 5px 24px; background: var(--deep); color: #fff; font-size: 16px; white-space: nowrap; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
 .lf-hint:empty, .lf-hint wbr { display: none; }
 /* 結果のひとこと：斜めの帯が左から走り、言葉、得点の順に入って、右へ抜ける。動かすのは位置と濃さだけ */
@@ -2128,10 +2123,8 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .lf-call .lf-n { font-size: min(70px, calc(var(--w) * .176)); font-weight: 800; line-height: .9; color: var(--mark); transform: none; animation: lf-punch .26s .14s cubic-bezier(.2, 1.5, .4, 1) both; }
 .lf-call-tags { flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-top: 4px; }
 .lf-call-tags small { padding: 4px 15px 5px 14px; background: rgba(4, 9, 22, .86); font-size: 13px; line-height: 1.2; clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); }
-/* 1対1は手前に選手が立つので、相手の頭より上に出す */
-.lf-duel .lf-call { top: 25%; }
 .lf-save .lf-call { top: 21%; } /* ゴールとGKに重ならない、空の高さ */
-/* ど真ん中・完全に逆を突いたときは、得点の側を黄色の面にする */
+/* いちばんの出来のときは、得点の側を黄色の面にする */
 .lf-call.lf-top > i { background: linear-gradient(106deg, rgba(4, 9, 22, .95) 0 56%, var(--mark) 56.3%); }
 .lf-call.lf-top .lf-n { color: var(--on); }
 .lf-call.lf-lose > i, .lf-call.lf-tip > i { height: 52px; border-top-color: #8893aa; }
@@ -2139,22 +2132,34 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .lf-call.lf-lose b { font-size: min(27px, calc((var(--w) - 70px) / var(--n))); white-space: nowrap; color: #dfe5f0; }
 .lf-call.lf-lose .lf-n { font-size: 38px; color: #dfe5f0; }
 .lf-call.lf-tip b { font-size: 22px; }
-.lf-call.lf-tip { --stay: 1.5s; }
 .lf-call.lf-tip > i { border-top-color: var(--mark); }
 /* 動きを減らす設定では、出た瞬間に消えてしまうので、動かさずに出す */
 @media (prefers-reduced-motion: reduce) { .lf-call > :is(i, span) { animation: none; } }
-.lf-lean { position: absolute; left: -64px; top: 10px; width: 128px; text-align: center; }
-.lf-lean span { position: relative; display: block; height: 12px; background: linear-gradient(90deg, var(--mark) 0 22%, rgba(17, 19, 18, .8) 22% 78%, var(--mark) 78%); box-shadow: 0 0 0 2px var(--deep); }
-.lf-lean i { position: absolute; top: -6px; bottom: -6px; width: 10px; margin-left: -5px; background: #fff; box-shadow: 0 0 0 2px var(--deep); }
-.lf-lean.lf-hot i { background: var(--bad); }
-.lf-lean small { display: inline-block; margin-top: 7px; padding: 0 9px; background: var(--deep); }
-.lf-off.lf-lean, .lf-guide.lf-off { display: none; }
-.lf-drill-extra .lf-now { position: absolute; left: -48px; top: -32px; width: 96px; height: 64px; display: none; place-items: center; background: var(--mark); color: var(--on); clip-path: polygon(0 18%, 62% 18%, 62% 0, 100% 50%, 62% 100%, 62% 82%, 0 82%); }
-.lf-drill-extra .lf-now.lf-on { display: grid; }
-.lf-drill-extra .lf-now.lf-left { clip-path: polygon(100% 18%, 38% 18%, 38% 0, 0 50%, 38% 100%, 38% 82%, 100% 82%); }
-.lf-drill-extra .lf-now b { font-size: 17px; }
+.lf-guide.lf-off { display: none; }
 .lf-guide path { fill: none; stroke: #fff; stroke-width: 4; stroke-dasharray: 3 11; stroke-linecap: round; }
 .lf-guide circle { fill: var(--mark); stroke: var(--on); stroke-width: 3; }
+
+/* 試合と同じ操作の特訓：試合の画面（match.css）から、操作に関わる表示だけを残し、課題の札とお手本の指を重ねる */
+.lf-field { overflow: hidden; } /* 斜めの帯と場面の幕は、画面の外まで伸びる */
+.lf-field :is(.sb, .strips, .hud-btns, .radar, .plate, .alarm, .calm) { visibility: hidden; }
+.lf-task { width: max-content; max-width: calc(100% - 8px); margin-top: 8px; display: grid; justify-items: start; }
+.lf-task p { display: flex; align-items: center; gap: 10px; padding: 2px 26px 3px 14px; background: #fff; color: var(--on); clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+.lf-task b { font-size: 20px; line-height: 1.4; font-weight: 900; }
+.lf-task em { flex: none; padding: 0 8px 1px; background: var(--deep); color: var(--mark); font-size: 13px; font-weight: 700; font-style: normal; line-height: 21px; }
+.lf-task em:empty { display: none; }
+.lf-task > span { padding: 4px 24px 5px 14px; background: rgba(6, 12, 26, .88); font-size: clamp(13px, calc((100vw - 46px) / var(--n)), 15px); line-height: 1.4; clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+.lf-clock { width: 132px; height: 6px; margin: 6px 0 0 14px; background: rgba(6, 12, 26, .6); transform: skewX(-24deg); overflow: hidden; }
+.lf-clock i { display: block; height: 100%; background: #fff; transform-origin: 0 50%; }
+.lf-task.lf-in :is(p, span) { animation: lf-from-left .28s both; }
+.lf-task.lf-in span { animation-delay: .07s; }
+.lf-coach { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.lf-coach.lf-off { display: none; }
+.lf-coach-base { fill: rgba(8, 15, 31, .2); stroke: rgba(255, 255, 255, .75); stroke-width: 3; }
+.lf-coach-way { fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.lf-coach-wave { fill: none; stroke: #fff; stroke-width: 4; }
+.lf-coach-dot { fill: var(--mark); stroke: var(--on); stroke-width: 3; }
+.lf-field .lf-call.lf-lose .lf-call-tags { justify-content: flex-start; }
+.lf-field .lf-call.lf-lose small { font-size: 15px; line-height: 1.45; }
 
 .lf-rules li { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
 .lf-rules li > .lf-n { flex: none; width: 26px; font-size: 32px; line-height: 1; text-align: center; color: var(--sub); }
@@ -2168,6 +2173,11 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .lf-stats { margin-top: 10px; border-top: 1px solid var(--line); }
 .lf-stats li { display: flex; align-items: center; justify-content: space-between; min-height: 34px; border-bottom: 1px solid var(--line); font-size: 14px; }
 .lf-stats .lf-n { font-size: 21px; line-height: 1; }
+.lf-again { margin-top: 12px; }
+.lf-again dt { font-size: 13px; color: var(--sub); }
+.lf-again dd { margin-top: 4px; }
+.lf-again b { display: block; font-size: 15px; line-height: 1.45; }
+.lf-again span { display: block; font-size: 13px; line-height: 1.45; color: var(--sub); }
 .lf-reward { display: flex; gap: 8px; margin-top: 12px; }
 .lf-reward span { flex: 1; display: flex; align-items: baseline; justify-content: center; gap: 8px; padding: 8px 0; background: var(--raise); font-size: 13px; }
 .lf-reward .lf-n { font-size: 24px; line-height: 1; color: var(--good); }
@@ -2181,7 +2191,6 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
   .lf-skill-info { min-height: 72px; }
 }
 @media (max-height: 650px) {
-  .lf-drill.lf-duel .lf-drill-pop > p { top: calc(var(--top) + 158px); }
   .lf-lanes { padding: 8px 12px 6px; }
   .lf-lanes button { height: 44px; }
   .lf-lanes b { font-size: 13px; }
