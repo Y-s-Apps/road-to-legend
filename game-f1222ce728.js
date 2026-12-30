@@ -6437,9 +6437,9 @@ const MENUS = Object.freeze([
   menu('gkpk', 'PKセーブ', '11mの読み合いをくり返す', { ref: 0.4, sav: 0.3, men: 0.3 }, 0.95, 6, { drill: 'save', spot: true, who: 'GK' }),
   menu('gkreflex', '反応', '小さな球に、体で反応する', { ref: 0.82, spd: 0.18 }, 1.05, 11, { who: 'GK' }),
   menu('gkcatch', 'キャッチング', '正面の球をこぼさない', { cat: 0.86, men: 0.14 }, 1, 7, { who: 'GK', short: 'キャッチ' }),
-  menu('gkhigh', 'ハイボール', '競り合いの上でつかむ', { air: 0.8, cat: 0.2 }, 1.05, 10, { who: 'GK' }),
-  menu('gkone', '1対1', '間合いを詰めて、面を広げる', { one: 0.78, spd: 0.22 }, 1.05, 11, { who: 'GK' }),
-  menu('gkkick', 'キック', 'スロー、パント、つなぎ', { kic: 0.88, men: 0.12 }, 1, 7, { weak: 0.012, who: 'GK' }),
+  menu('gkhigh', 'ハイボール', '競り合いの上でつかむ', { air: 0.8, cat: 0.2 }, 1.05, 10, { drill: 'high', who: 'GK' }),
+  menu('gkone', '1対1', '間合いを詰めて、面を広げる', { one: 0.78, spd: 0.22 }, 1.05, 11, { drill: 'one', who: 'GK' }),
+  menu('gkkick', 'キック', 'スロー、パント、つなぎ', { kic: 0.88, men: 0.12 }, 1, 7, { drill: 'feed', weak: 0.012, who: 'GK' }),
 ]);
 /** そのポジションで選べる練習 */
 const menusFor = (pos) => MENUS.filter((m) => !m.who || (m.who === 'GK') === isKeeper(pos));
@@ -7040,6 +7040,9 @@ const DRILLS = Object.freeze({
   shoot: field('shoot', 'シュート特訓', '隅をねらう、走りこむ、触れた瞬間に打つ', { S: 1000, A: 800, B: 450 }),
   defend: field('defend', '守備特訓', '寄せる、回りこむ、滑りこむ、コースを切る', { S: 1030, A: 800, B: 450 }),
   curve: field('curve', 'セットプレー特訓', 'スローイン、コーナー、フリーキック、PK', { S: 940, A: 780, B: 450 }),
+  one: field('one', '1対1特訓', '飛び出す、足もとで奪う、残って止める', { S: 1040, A: 800, B: 450 }),
+  high: field('high', 'ハイボール特訓', '出てつかむ、残って構える', { S: 980, A: 800, B: 450 }),
+  feed: field('feed', '配球特訓', '投げる、パント、足でつなぐ', { S: 1050, A: 800, B: 450 }),
   save: Object.freeze({ id: 'save', name: 'シュートストップ特訓', lead: 'コースと曲がりを読んで、跳ぶ', balls: 8, grades: Object.freeze({ S: 1150, A: 720, B: 330 }) }),
 });
 
@@ -7271,6 +7274,8 @@ function buildMatchSetup(c, fixture, sel, seedTag) {
 
 /** 特訓で、できない理由が「能力の低さ」にならないように、これより下の能力は、特訓の間だけここまで上げる（走る速さは本人のまま） */
 const DRILL_FLOOR = Object.freeze({ sho: 80, pas: 80, dri: 80, def: 88, phy: 76, men: 78 });
+/** GKの6能力の分 */
+const KEEPER_FLOOR = Object.freeze({ sav: 78, ref: 78, cat: 82, air: 84, one: 88, kic: 80 });
 
 /**
  * 試合の操作で行う特訓（drill/field.js）の顔ぶれ。自分のクラブの紅白戦で、teams[0] に自分がいる。
@@ -7284,6 +7289,7 @@ function buildPracticeSetup(c) {
   const teams = pickKits(club, club).map((kit) => ({ clubId: c.clubId, name: club.short, full: club.name, abbr: club.abbr, slots, form, kit, players: eleven.map((x) => toMatchPlayer(c.seed, c.clubId, x)), bench: [] }));
   const user = userMatchPlayer(c.player);
   for (const [k, v] of Object.entries(DRILL_FLOOR)) user.attrs[k] = Math.max(user.attrs[k], v);
+  if (user.gk) for (const [k, v] of Object.entries(KEEPER_FLOOR)) user.gk[k] = Math.max(user.gk[k], v);
   user.stamina = 100;
   const slot = slots.findIndex((s) => s.pos === c.player.pos);
   teams[0].players[slot] = user;
@@ -7586,7 +7592,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.11',
+  version: '2.12',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -7941,7 +7947,7 @@ const { milestoneById } = $use('js/data/milestones.js');
 const { fill, sceneById, pickScene, pickInterview, applyEffect, settleStake, makePress, pressImpact, pressShot } = $use('js/career/events.js');
 
 const LIFE_VERSION = 1;
-const DRILL_KINDS = Object.freeze(['curve', 'duel', 'save', 'pass', 'shoot', 'defend']); // 最高ランクを覚えておく特訓。並びは引き継ぎコードと同じにし、増やすときは末尾へ
+const DRILL_KINDS = Object.freeze(['curve', 'duel', 'save', 'pass', 'shoot', 'defend', 'one', 'high', 'feed']); // 最高ランクを覚えておく特訓。並びは引き継ぎコードと同じにし、増やすときは末尾へ
 
 const newLife = () => ({
   v: LIFE_VERSION, club: null, year: 0,
@@ -11530,7 +11536,7 @@ Object.assign($out, { Encoder, Decoder, ALPHABET, digitOf });
 //   ・並べ替えない、消さない、途中に足さない。
 //   ・表にない値（新しいクラブや新しい髪型など）は、自動で文字のまま入る。コードが少し長くなるだけで、壊れない。
 //   ・表を育てたくなったら、transfer-code.js の版(FORMAT)を1つ上げ、古い版の表を残したまま新しい表を足す。
-//     版によって中身が変わる表は、いちばん下の TABLES にまとめてある（版Dまで＝OLD、版E・F＝フィールドの選手とGKで別）。
+//     版によって中身が変わる表は、いちばん下の TABLES にまとめてある（版Dまで＝OLD、版Eから＝フィールドの選手とGKで別）。
 
 /** [クラブID, 略称, 初期の戦力] 。20クラブずつ J1・J2・J3・欧州 の順（2026/27シーズン開幕時点） */
 const CLUBS = Object.freeze([
@@ -11610,11 +11616,11 @@ const OLD = Object.freeze({ STATS, STYLES, MARKS, TROPHIES, TOTALS, SEASON, MENU
 /** 版E、フィールドの選手。3.2.0 で増えた「逆足」の練習を足しただけ。表が短いほどコードも短いので、GKの項目は混ぜない */
 const FIELD_E = Object.freeze({ ...OLD, MENUS: Object.freeze([...MENUS, 'weak']) });
 
-/** 版F、フィールドの選手。2.11 で増えた、パス・シュート・守備の特訓を足しただけ */
+/** 版F・G、フィールドの選手。2.11 で増えた、パス・シュート・守備の特訓を足しただけ */
 const FIELD = Object.freeze({ ...FIELD_E, DRILLS: list('curve duel pass shoot defend') });
 
 /** 版E・F、ゴールキーパー。使う能力も練習もスキルも違うので、GKだけの表を持つ */
-const KEEPER = Object.freeze({
+const KEEPER_E = Object.freeze({
   STATS: list('sav ref cat air one kic spd men'),
   STYLES: list('guardian sweeper spotkeeper tower launcher'),
   MARKS: list('engine metronome bigmatch gloves savior nerves fortress sheet ironwall'),
@@ -11631,8 +11637,15 @@ const KEEPER = Object.freeze({
   PHRASES: Object.freeze([' 最優秀GK賞（無失点', '試合）', ...PHRASES]),
 });
 
+/** 版G、ゴールキーパー。2.12 で増えた、1対1・ハイボール・配球の特訓を足しただけ */
+const KEEPER = Object.freeze({ ...KEEPER_E, DRILLS: list('save one high feed') });
+
 /** 版の文字とポジションから、使う表を選ぶ。ポジションが分かる前（名前など）は null を渡す */
-const tablesFor = (format, pos) => (format < 'E' ? OLD : pos === 'GK' ? KEEPER : format < 'F' ? FIELD_E : FIELD);
+const tablesFor = (format, pos) => {
+  if (format < 'E') return OLD;
+  if (pos === 'GK') return format < 'G' ? KEEPER_E : KEEPER;
+  return format < 'F' ? FIELD_E : FIELD;
+};
 Object.assign($out, { CLUBS, PHASES, POSITIONS, STATS, STYLES, ORIGINS, MARKS, TROPHIES, MOVES, PLAY_ROLES, OFFER_ROLES, TOTALS, SEASON, FACES, EYES, BROWS, NOSES, MOUTHS, BEARDS, HAIRS, BUILDS, MENUS, LOADS, GRADES, INJURIES, MISSIONS, TREE, SCENES, PRESS_SIZES, HEADLINES, PHRASES, tablesFor });
 },
 
@@ -12359,7 +12372,8 @@ Object.assign($out, { career });
 //   版B＝全試合のスコアをそのまま書く（3.0.0 で配った。読むだけ）　版C＝結果を計算し直す（3.1.0〜1.1 で配った。読むだけ）
 //   版D＝版Cに、背ネームと逆足を足した形（1.2〜1.6 で配った。読むだけ）
 //   版E＝ゴールキーパーが加わった形（〜2.10 で配った。読むだけ）。GKのときだけ、能力・記録・練習などの表と項目がGK用に替わる（f.dict）
-//   版F＝版Eに、パス・シュート・守備の特訓の最高ランクを足した、いまの形
+//   版F＝版Eに、パス・シュート・守備の特訓の最高ランクを足した形（2.11 で配った。読むだけ）
+//   版G＝版Fに、GKの1対1・ハイボール・配球の特訓の最高ランクを足した、いまの形
 const D = $use('js/save/transfer-dict.js');
 const { at, isObj, setKey } = $use('js/save/transfer-fields.js');
 const { simScore } = $use('js/career/quicksim.js');
@@ -12736,7 +12750,7 @@ function life(f, v, c) {
   };
   const tree = at(v, 'tree');
   out.tree = f.dict.TREE.filter((id) => f.bit('lf.tree', Array.isArray(tree) && tree.includes(id)));
-  out.best = { curve: null, duel: null, ...(since(f, 'E') ? { save: null } : null), ...(since(f, 'F') ? { pass: null, shoot: null, defend: null } : null) };
+  out.best = { curve: null, duel: null, ...(since(f, 'E') ? { save: null } : null), ...(since(f, 'F') ? { pass: null, shoot: null, defend: null } : null), ...(since(f, 'G') ? { one: null, high: null, feed: null } : null) };
   for (const k of f.dict.DRILLS) out.best[k] = toGrade(grade(`lf.${k}`, at(at(v, 'best'), k)));
   out.mission = f.orNull('lf.mission', at(v, 'mission'), (x) => ({ id: mission(at(x, 'id')), prog: f.num('lf.prog', at(x, 'prog')), left: f.uint('lf.mleft', at(x, 'left')), ttl: f.uint('lf.ttl', at(x, 'ttl')) }));
   out.offer = f.bit('lf.offer', Array.isArray(at(v, 'offer'))) ? f.list('lf.offer', at(v, 'offer'), mission) : null;
@@ -12831,7 +12845,7 @@ Object.assign($out, { encodeTransferCode, decodeTransferCode, createBackup, read
 // コードの形（すべて Base64URL の文字だけ。改行や空白は入らない）
 //   JC F LLL H 本体… CCCCCC
 //   ├ JC      識別子
-//   ├ F       コードの版(FORMAT)。E は操作の特訓（パス・シュート・守備）が入る前の形、D はゴールキーパーが入る前の形、C は背ネームと逆足がない形、B は 3.0.0 で配った長い形（E・D・C・B は読むだけ）。A は選手エディットだけの試作版で、本体では配っていない
+//   ├ F       コードの版(FORMAT)。F はGKの操作の特訓（1対1・ハイボール・配球）が入る前の形、E は操作の特訓（パス・シュート・守備）が入る前の形、D はゴールキーパーが入る前の形、C は背ネームと逆足がない形、B は 3.0.0 で配った長い形（F・E・D・C・B は読むだけ）。A は選手エディットだけの試作版で、本体では配っていない
 //   ├ LLL     本体の文字数（途中で切れたことと、あと何文字足りないかが分かる）
 //   ├ H       先頭6文字の検査値
 //   ├ 本体    transfer-schema.js の並びで算術符号にしたもの。最後に、復元した中身の検査値（12ビット）
@@ -12844,7 +12858,8 @@ const { career } = $use('js/save/transfer-schema.js');
 const { LIMIT, gate } = $use('js/save/transfer-gate.js');
 
 const MAGIC = 'JC';
-const FORMAT = 'F';
+const FORMAT = 'G';
+const FIELD_DRILLS = 'F';
 const KEEPERS = 'E';
 const FIELD_ONLY = 'D';
 const PLAIN = 'C';
@@ -13034,7 +13049,7 @@ function openAt(text, from) {
   const head = text.slice(from, from + HEAD);
   if (head.length < HEAD) throw new TransferError('tiny');
   if (headCheck(head.slice(0, HEAD - 1)) !== head[HEAD - 1]) throw new TransferError('head');
-  if (![FORMAT, KEEPERS, FIELD_ONLY, PLAIN, LONG].includes(head[2])) throw new TransferError(RETIRED.includes(head[2]) ? 'older' : 'newer');
+  if (![FORMAT, FIELD_DRILLS, KEEPERS, FIELD_ONLY, PLAIN, LONG].includes(head[2])) throw new TransferError(RETIRED.includes(head[2]) ? 'older' : 'newer');
   const n = digitOf(head[3]) * 4096 + digitOf(head[4]) * 64 + digitOf(head[5]);
   if (n > cap(LIMIT.body, head[2])) throw new TransferError('head'); // 本物では、ありえない長さ
   const rest = text.slice(from + HEAD);
@@ -15148,6 +15163,9 @@ const P = Object.freeze({
 /** ボールの半径（m） */
 const BALL_R = 0.11;
 
+/** ブロックに出した体の、いちばん上（m）。跳べば、そのぶん高くなる */
+const BLOCK_H = 1.7;
+
 const PHY = Object.freeze({
   G: 15, DRAG_GROUND: 0.55, DRAG_AIR: 0.1, STOP: 0.5, BOUNCE: 0.52, BOUNCE_H: 0.8,
 });
@@ -15174,7 +15192,7 @@ const DIFFICULTY = Object.freeze({
   normal: Object.freeze({ id: 'normal', name: 'ふつう', oppTackle: 1.0, assist: 1.0 }),
   hard: Object.freeze({ id: 'hard', name: 'きびしい', oppTackle: 1.2, assist: 0.75 }),
 });
-Object.assign($out, { P, BALL_R, PHY, STEP, LENGTHS, KEEPER_LENGTHS, DIFFICULTY });
+Object.assign($out, { P, BALL_R, BLOCK_H, PHY, STEP, LENGTHS, KEEPER_LENGTHS, DIFFICULTY });
 },
 
 'js/match/ball.js': ($out) => {
@@ -16540,11 +16558,12 @@ Object.assign($out, { sceneOf, canShoot, askState, refreshPlan, doKick });
 const { angDiff, clamp, dist, hypot } = $use('js/core/util.js');
 const { P } = $use('js/match/constants.js');
 const { laneSafety, openness, raceMargin } = $use('js/match/ai.js');
-const { kickPass, kickShot, leadPoint, offsidePlayers, shotQuality } = $use('js/match/kick.js');
+const { kickPass, kickShot, leadPoint, offsidePlayers, shotQuality, wallAhead } = $use('js/match/kick.js');
 
 /** シュートのボタンを出す所。近くて角度があれば出し、いったん出したら少し悪くなるまで残す（ちらつき防止） */
 const SHOOT = Object.freeze({ far: 27, set: 32, enter: 0.085, leave: 0.05 });
 const CORNER = 2.7; // 狙う隅（ゴールの中心からの距離 m）
+const OVER_Z = Object.freeze([1.5, 1.9]); // 壁を越すフリーキックで狙う、枠の中の高さ（m）
 const KEEP = 0.14; // いまの相手より、これだけ良くなったら光る相手を替える
 const PICK = 0.12; // 相手を選び直す間隔（試合の秒）
 const REACH = 46; // 味方が自分へ出せる距離（ai.js の bestPass と同じ）
@@ -16736,7 +16755,8 @@ function doKick(e, p, a, first = false) {
   if (plan.type === 'none') return false;
   const assist = e.difficulty.assist;
   if (plan.type === 'shot') {
-    kickShot(e, p, { x: plan.x, z: e.rng.range(0.25, 1.4), power: plan.power, curl: 0, first, header: e.ball.z > 1.25, assist: 1 + (assist - 1) * 0.6 });
+    const over = wallAhead(e, plan.x, e.goalY(p)); // 直接フリーキックで壁がふさいでいたら、その頭を越して、枠の上のほうへ落とす
+    kickShot(e, p, { x: plan.x, z: over ? e.rng.range(...OVER_Z) : e.rng.range(0.25, 1.4), over, power: plan.power, curl: 0, first, header: e.ball.z > 1.25, assist: 1 + (assist - 1) * 0.6 });
     return true;
   }
   const set = e.restart?.type;
@@ -17020,7 +17040,7 @@ function doFlick(e, p, a) {
 Object.assign($out, { resolveBall, gain, tackle });
 // 接触の処理。ボールを収める・奪う・競り合う・止める、と反則の判定
 const { clamp, hypot, dist, angDiff } = $use('js/core/util.js');
-const { P } = $use('js/match/constants.js');
+const { BLOCK_H, P } = $use('js/match/constants.js');
 const { jumpHeight, kickPass, kickShot, openCorner, pressureOn } = $use('js/match/kick.js');
 const { userKick } = $use('js/match/user.js');
 const { chooseFoot, sideOf } = $use('js/match/foot.js');
@@ -17212,7 +17232,7 @@ function shotContact(e) {
     for (const p of e.foes(s.by)) {
       if (p.pos === 'GK' || p.down > 0 || p.checked === s.id) continue;
       const inWall = s.wall?.includes(p);
-      if (b.z > 1.7 + jumpHeight(p)) continue;
+      if (b.z > BLOCK_H + jumpHeight(p)) continue;
       if (hypot(p.x - b.x, p.y - b.y) > (p.slide > 0 ? 1.4 : inWall ? 0.6 : 0.85)) continue;
       p.checked = s.id;
       if (!e.rng.chance(inWall ? 0.95 : clamp(0.55 + (p.a.def - 60) * 0.006, 0.35, 0.8))) continue;
@@ -17525,6 +17545,7 @@ const { gain } = $use('js/match/contact.js');
 const { restartKickBy } = $use('js/match/user.js');
 const { hardness, holdChance, judge, keeperSpec, leapAt, plainKeeper, planDive, ripeAt } = $use('js/match/saving.js');
 
+const RUSH_FROM = 38; // ボールがゴールラインからこの距離（m）より近いときだけ、飛び出せる
 const HOLD_MAX = 6; // 手で持っていられる時間（競技規則は8秒）。過ぎたら味方へ配る
 const TOSS = Object.freeze({ throw: 0.3, punt: 0.36, roll: 0.22 }); // 振りかぶってから手を離れるまで
 const LEAVE = Object.freeze({ throw: 1.9, punt: 0.45, roll: 0.15 }); // 離れるときのボールの高さ
@@ -17701,7 +17722,7 @@ function command(e, p, a) {
   if (e.restart || e.shot?.save?.read || p.down > 0 || p.stun > 0) return;
   if (['rush', 'tap', 'flick'].includes(a.type)) {
     if (e.rush) { e.rush = null; e.rest = 0; return; }
-    if (e.owner?.team === p.team || (e.ball.y - lineOf(p)) * p.dir > 38) return;
+    if (e.owner?.team === p.team || (e.ball.y - lineOf(p)) * p.dir > RUSH_FROM) return;
     e.rush = { t: 0 };
     e.emit('rush', { by: p });
   }
@@ -18104,14 +18125,14 @@ function dangerOf(e, u) {
 
 /** 飛んでくる球へ、いま跳べばちょうど届くか（案内用）。0〜1 */
 const ripeness = (read) => ripeAt(read.spec, read.left, read.cross.x - read.gk.x);
-Object.assign($out, { SaveRead, ripeness });
+Object.assign($out, { RUSH_FROM, SaveRead, ripeness });
 },
 
 'js/match/kick.js': ($out) => {
-Object.assign($out, { pressureOn, strike, offsidePlayers, leadPoint, kickPass, kickShot, wallJump, jumpHeight, aimKeeper, openCorner, shotQuality });
+Object.assign($out, { pressureOn, strike, offsidePlayers, leadPoint, kickPass, kickShot, wallJump, jumpHeight, wallAhead, aimKeeper, openCorner, shotQuality });
 // キックの実行。AIも自分の操作も、最後は必ずここを通る。
 const { clamp, hypot, sigmoid } = $use('js/core/util.js');
-const { P, PHY } = $use('js/match/constants.js');
+const { BLOCK_H, P, PHY } = $use('js/match/constants.js');
 const { advance, groundPass, loft } = $use('js/match/ball.js');
 const { NO_FX } = $use('js/match/flick-kick.js');
 const { chooseFoot, useFoot } = $use('js/match/foot.js');
@@ -18202,8 +18223,16 @@ function kickPass(e, p, opts) {
   e.emit('kick', { by: p, kind: opts.kind ?? 'pass', power: v / 30, to: opts.to ?? null, loft: Boolean(opts.loft) });
 }
 
+const JUMP = 0.36; // 壁が跳ぶ高さ
+const OVER = BLOCK_H + JUMP + 0.3; // 壁を越すときに通す高さ。最後の数字は、蹴りそこねて低くなったときのゆとり
+const WALL_SIDE = 0.9; // 球の通り道からこれより近い選手は、壁としてじゃまになる（m）
+
+/** 速さ v で蹴った球が、距離 d まで飛ぶ時間 */
+const flightTime = (d, v) => -Math.log(Math.max(0.05, 1 - (d * PHY.DRAG_AIR) / v)) / PHY.DRAG_AIR;
+
 /**
- * シュート。x: ゴールライン上の狙い, z: 高さ, power 0〜1。逆足なら、精度に応じてぶれが増え、威力と曲がりが落ちる
+ * シュート。x: ゴールライン上の狙い, z: 高さ, power 0〜1。逆足なら、精度に応じてぶれが増え、威力と曲がりが落ちる。
+ * over: 越える壁までの距離（wallAhead）。頭を越える山なりになるまで、強さを抑える
  */
 function kickShot(e, p, opts) {
   const b = e.ball;
@@ -18214,15 +18243,17 @@ function kickShot(e, p, opts) {
   const fx = header ? NO_FX : p.kick ?? NO_FX; // キックのスキル。フリックを使わない操作でも、同じ持ち味が出るようにする
   const still = ['fk', 'pk'].includes(e.restart?.type) ? clamp(fx.aimHelp, 0, 1) : 0;
   const skill = p.a.sho + (p.tr.shot ?? 0) * 55 + (header ? (p.a.phy - p.a.sho) * 0.5 + (p.tr.head ?? 0) * 40 : 0);
-  const power = clamp(opts.power ?? 0.7, 0.15, 1);
+  const want = clamp(opts.power ?? 0.7, 0.15, 1);
   const shoe = chooseFoot(e, p, Math.atan2(gy - b.y, opts.x - b.x), { first: opts.first, still: Boolean(e.restart) || header });
+  const full = (header ? 12.5 + want * 4 : 18.8 + want * 11.5 + p.a.sho * 0.035) * (1 + (p.tr.power ?? 0)) * shoe.pow;
+  const v = opts.over ? overWall(opts.over, d, opts.z, full) : full;
+  const power = want * (v / full); // 抑えて蹴るほど、ねらいは落ち着く
   const wild = (header ? 1.5 : 1) * (opts.first ? 1.22 : 1) * (1 + press * 0.55) * (0.77 + power * 0.42) * shoe.err * (opts.first ? 1 - clamp(p.tr.first ?? 0, 0, 1) * 0.5 : 1) * (1 - still * 0.5) / (opts.assist ?? 1);
   const sx = d * clamp(0.022 + (100 - skill) * 0.00085, 0.014, 0.1) * wild;
   const sz = (0.12 + d * 0.015) * wild;
   const tx = opts.x + e.rng.gauss(0, sx);
   const tz = Math.max(0.1, (opts.z ?? e.rng.range(0.25, 1.5)) + e.rng.gauss(0, sz) + Math.max(0, power - 0.86) * d * 0.09 * (1 - clamp(fx.dip, 0, 1)));
-  const v = (header ? 12.5 + power * 4 : 18.8 + power * 11.5 + p.a.sho * 0.035) * (1 + (p.tr.power ?? 0)) * shoe.pow;
-  const t = -Math.log(Math.max(0.05, 1 - (d * PHY.DRAG_AIR) / v)) / PHY.DRAG_AIR;
+  const t = flightTime(d, v);
   const ang = Math.atan2(gy - b.y, tx - b.x);
   const z0 = b.z;
   const vz = (tz - z0) / t + (PHY.G * t) / 2;
@@ -18251,7 +18282,36 @@ function wallJump(e, wall) {
 }
 
 /** 跳んでいる選手の足の高さ（m） */
-function jumpHeight(p) { return p.jump > 0 ? Math.sin(clamp(1 - p.jump / 0.55, 0, 1) * Math.PI) * 0.36 : 0; }
+function jumpHeight(p) { return p.jump > 0 ? Math.sin(clamp(1 - p.jump / 0.55, 0, 1) * Math.PI) * JUMP : 0; }
+
+/** 蹴る所とゴールライン上の狙い x の間を、壁がふさいでいるか。ふさいでいれば壁までの距離（m）、いなければ 0 */
+function wallAhead(e, x, gy) {
+  const b = e.ball;
+  const d = hypot(x - b.x, gy - b.y);
+  const ux = (x - b.x) / d;
+  const uy = (gy - b.y) / d;
+  let far = 0;
+  for (const q of e.restart?.plan?.wall ?? []) {
+    const along = (q.x - b.x) * ux + (q.y - b.y) * uy;
+    if (!q.off && along > 0 && along < d && Math.abs((q.x - b.x) * uy - (q.y - b.y) * ux) < WALL_SIDE) far = Math.max(far, along);
+  }
+  return far;
+}
+
+/** 速さ v で蹴り、距離 d の先で高さ z になる球が、手前の距離 w を通るときの高さ */
+function heightAt(w, d, v, z) {
+  const t = flightTime(d, v);
+  const s = flightTime(w, v);
+  return ((z / t) + (PHY.G * t) / 2) * s - (PHY.G * s * s) / 2;
+}
+
+/** 壁（距離 w）の頭を越えて、距離 d の先の高さ z へ落ちる、いちばん速い蹴り出し。上限は top。遅く蹴るほど、山なりになる */
+function overWall(w, d, z, top) {
+  if (heightAt(w, d, top, z) >= OVER) return top;
+  let [low, high] = [top * 0.5, top];
+  for (let i = 0; i < 16; i++) { const v = (low + high) / 2; if (heightAt(w, d, v, z) >= OVER) low = v; else high = v; }
+  return low;
+}
 
 /** シュートの軌道から、GKがどこへどれだけ跳ぶか、止められるかを決める */
 function aimKeeper(e, pk = false, aimX = 0) {
@@ -18913,6 +18973,14 @@ function pickTaker(e, team, type, x, y) {
   return near(field);
 }
 
+const SHIFT = 2; // フリーキックで、GKがゴールの真ん中から離れてよい限度（m）。直接ねらえる角度なら、これで足りる。深いサイドからは、折り返しに備えて真ん中寄りに残る
+
+/** 壁の並び。ボールから規定の距離をあけて、ゴール中央へのコースに n 人。face=ボールからゴール中央への向き */
+const wallSpots = (x, y, face, n) => Array.from({ length: n }, (_, i) => {
+  const off = (i - (n - 1) / 2) * 0.75;
+  return [x + Math.cos(face) * 9.6 - Math.sin(face) * off, y + Math.sin(face) * 9.6 + Math.cos(face) * off];
+});
+
 /** 全員の立ち位置を決める。返り値 {taker, face, spots:[[player,[x,y]],...]} */
 function placeFor(e, d) {
   const { type, team, x, y } = d;
@@ -18968,11 +19036,11 @@ function placeFor(e, d) {
     // 壁：ボールから9.15m以上、ゴール中央へのコースに並ぶ
     const foe = e.active(1 - team).filter((p) => p.pos !== 'GK').sort((a, b) => a.a.def - b.a.def).slice(0, P.HL - by < 30 ? 4 : 2);
     wall = foe;
-    foe.forEach((p, i) => {
-      const off = (i - (foe.length - 1) / 2) * 0.75;
-      const s = spots.find((k) => k[0] === p);
-      s[1] = [x + Math.cos(goalAng) * 9.6 - Math.sin(goalAng) * off, y + Math.sin(goalAng) * 9.6 + Math.cos(goalAng) * off];
-    });
+    const line = wallSpots(x, y, goalAng, foe.length);
+    foe.forEach((p, i) => { spots.find((k) => k[0] === p)[1] = line[i]; });
+    // GK：流れの中と同じく、ボールとゴール中央を結ぶ線の上に立つ。真ん中に立ったままだと、斜めからの近いほうの隅が、がら空きになる
+    const gk = spots.find(([p]) => p.pos === 'GK' && p.team !== team);
+    if (gk) { const out = P.HL - Math.abs(gk[1][1]); gk[1] = [clamp((x * out) / (P.HL - by), -SHIFT, SHIFT), gk[1][1]]; }
   }
   if (type === 'pk') {
     // キッカーとGK以外はペナルティエリアとアークの外
@@ -19031,6 +19099,7 @@ function snapPlayers(e, plan) {
   }
   plan.taker.face = plan.face;
 }
+Object.assign($out, { wallSpots });
 },
 
 'js/match/engine.js': ($out) => {
@@ -20259,7 +20328,9 @@ function sceneScreen(app) {
 //   hold  ボタンを押したままにする
 //   pull  ボタンを押したまま引いて、離す
 //   aim   ボタンで構えてから、ボールから上へはじく（テクニカル操作のシュート）
-//   flick 来るボールへ、先に上へはじいておく（テクニカル操作のダイレクトシュート）
+//   flick 強くはじく（テクニカル操作のダイレクトシュート、GKのパント）
+//   toss  軽くはじく（GKのスロー）
+//   tap   どこでもよいので、タップする（GKの飛び出し）
 const { s } = $use('js/ui/dom.js');
 const { ls, lf } = $use('js/ui/life/el.js');
 const { clamp } = $use('js/core/util.js');
@@ -20267,8 +20338,9 @@ const { clamp } = $use('js/core/util.js');
 const REACH = 46; // スティックを倒す長さ（px）
 const PULL = 74; // ボタンから引く長さ（px）
 const FLICK = 160; // はじく長さ（px）
+const TOSS = 84; // 軽くはじく長さ（px）
 const EDGE = 34; // 引いた先の矢じりから、画面の端までに空ける幅（px）
-const LOOP = Object.freeze({ run: 1.9, press: 1.35, hold: 2.1, pull: 1.9, aim: 2.5, flick: 1.5 }); // 1回ぶんの秒数
+const LOOP = Object.freeze({ run: 1.9, press: 1.35, hold: 2.1, pull: 1.9, aim: 2.5, flick: 1.5, toss: 1.7, tap: 1.35 }); // 1回ぶんの秒数
 const ease = (k) => { const t = clamp(k, 0, 1); return t * t * (3 - 2 * t); };
 const span = (t, a, b) => ease((t - a) / (b - a));
 
@@ -20357,12 +20429,16 @@ class Coach {
     else this._flick({ ...v, x: v.from[0], y: v.from[1] }, (k - 0.4) / 0.6);
   }
 
-  _flick({ x, y, dx, dy }, k) {
+  _tap(v, k) { this._press(v, k); }
+
+  _toss(v, k) { this._flick(v, k, TOSS); }
+
+  _flick({ x, y, dx, dy }, k, len = FLICK) {
     const go = span(k, 0.2, 0.52);
     const show = Math.min(span(k, 0.03, 0.17), 1 - span(k, 0.63, 0.9));
     this.#ring(0, 0, 0);
-    this.#path(x, y, dx, dy, FLICK + 16, show);
-    this.#finger(x + dx * FLICK * go, y + dy * FLICK * go, 1, show);
+    this.#path(x, y, dx, dy, len + 16, show);
+    this.#finger(x + dx * len * go, y + dy * len * go, 1, show);
     this.#ripple(0, 0, 0);
   }
 }
@@ -21219,13 +21295,14 @@ const { freshStats } = $use('js/match/rating.js');
 
 const NEVER = 9; // AIの判断を呼ばせないための、残り時間（秒）
 const PATIENT = 5; // 再開のキックで、時間切れの自動キックまで進ませない（秒）
+const HOLDING = 1; // GKが持っているときも、時間切れで勝手に配らせない（秒。goalie.js の HOLD_MAX などより短く）
 const STAY = 1; // 指を離したままでも、持ち場へ戻りだす手前で待たせる（秒。user.js の SEMI.shape より短く）
 
 /** 前の課題から持ち越さない、選手の状態 */
 const rested = () => ({
   vx: 0, vy: 0, pace: 0, stun: 0, down: 0, tackleCd: 0, kickCd: 0, hold: 0, turn: 0, slide: 0, slideDir: 0, run: null, dive: null, recv: null, checked: -1, front: false,
   kicked: 0, farT: 0, side: 0, shoe: null, trap: null, feint: null, feintCd: 0, burst: 0, dash: null, fooled: null, jump: 0, lastFeint: null,
-  wary: null, read: null, wall: null, meet: null, claim: null, sent: null, marked: null, grip: false, stam: 100,
+  wary: null, read: null, wall: null, meet: null, claim: null, sent: null, marked: null, grip: false, toss: null, stam: 100,
 });
 
 class PitchEngine extends Engine {
@@ -21235,6 +21312,7 @@ class PitchEngine extends Engine {
     this.brains = new Map();
     this.live = false; // 動き出したか。まだなら、まわりの選手は待っている
     this.out = null; // 試合なら中断になる出来事 {type, team, x, y}
+    this.keeping = this.user.pos === 'GK'; // 自分がGKか
     if (only) this.user.only = only;
     const [mine, foes] = this.teams.map((t) => t.players);
     this.cast = {
@@ -21250,11 +21328,13 @@ class PitchEngine extends Engine {
 
   /**
    * 課題の並びにする。
-   * @param o {at: {役: [x, y, 体の向き（省略すればボールのほう）]}, ball: 持っている役の名前 か {x, y}, brains: {役: 動かし方}, set: 再開の種類（自分が蹴る）, wall: 壁に入る役の名前}
+   * @param o {at: {役: [x, y, 体の向き（省略すればボールのほう）]}, ball: 持っている役の名前 か {x, y}, brains: {役: 動かし方}, set: 再開の種類, by: 再開で蹴る役の名前,
+   *   wait: まわりの選手が蹴る再開で、動きだしてから蹴るまでの秒数, wall: 壁に入る役の名前, grip: ボールを手で持って始めるか（自分がGKのとき）}
    */
-  lay({ at, ball, brains = {}, set = null, wall = null }) {
+  lay({ at, ball, brains = {}, set = null, by = 'me', wait = 0, wall = null, grip = false }) {
     this.owner = null; this.last = null; this.pass = null; this.shot = null; this.dead = null; this.restart = null; this.bar = null; this.rebound = null; this.deflect = null;
     this.buffer = null; this.wants = null; this.plan = null; this.pick = null; this.corner = null; this.aim = null; this.knock = null; this.rush = null;
+    this.guess = null; this.feed = null; this.keepT = 0; this.kickAt = -wait;
     this.press = 0; this.idle = 0; this.rest = 0; this.tidy = false; this.close = false; this.out = null; this.live = false;
     this.input.move = null; this.input.hold = null; this.input.aim = null; this.input.actions.length = 0;
     this.brains.clear();
@@ -21273,13 +21353,13 @@ class PitchEngine extends Engine {
     this.ball.place(x, y);
     this.phase = 'play';
     this.poss = 0;
-    const holder = set ? this.user : typeof ball === 'string' ? this.who(ball) : null;
+    const holder = set ? this.who(by) : typeof ball === 'string' ? this.who(ball) : null;
     if (!holder) return;
-    this.owner = holder; this.last = holder; this.poss = holder.team;
+    this.owner = holder; this.last = holder; this.poss = holder.team; holder.grip = grip;
     if (!set) { this.ball.place(holder.x + Math.cos(holder.face) * 0.62, holder.y + Math.sin(holder.face) * 0.62); return; }
     const { face } = holder;
     holder.x = x - Math.cos(face) * 0.6; holder.y = y - Math.sin(face) * 0.6; holder.tx = holder.x; holder.ty = holder.y;
-    this.restart = { type: set, team: 0, x, y, taker: holder, t: 0, plan: { taker: holder, face, spots: this.players.filter((p) => !p.off).map((p) => [p, [p.x, p.y]]), wall: wall ? wall.map((n) => this.who(n)) : null } };
+    this.restart = { type: set, team: holder.team, x, y, taker: holder, t: 0, plan: { taker: holder, face, spots: this.players.filter((p) => !p.off).map((p) => [p, [p.x, p.y]]), wall: wall ? wall.map((n) => this.who(n)) : null } };
   }
 
   step(dt) {
@@ -21289,6 +21369,7 @@ class PitchEngine extends Engine {
     }
     if (!this.live || this.phase === 'over') for (const p of this.players) p.thinkT = NEVER; // AIの選手も、始まるまでと、決まったあとは、判断しない
     if (this.restart?.taker === this.user) this.restart.t = Math.min(this.restart.t, PATIENT);
+    else if (this.restart && !this.live) this.restart.t = this.kickAt;
     this.#mine();
     super.step(dt);
     if (this.phase === 'goal') this.goalT = 3; // 中央からの再開へは進めない
@@ -21296,11 +21377,12 @@ class PitchEngine extends Engine {
 
   /**
    * 指を離している間の自分。自分へのパスには寄る（設定が「完全マニュアル」なら寄らない）が、持ち場へは戻らず、AIにも任せない
-   * （操作の練習なので、立っている場所も、次の一手も、いつも自分で決める）
+   * （操作の練習なので、立っている場所も、次の一手も、いつも自分で決める）。自分がGKなら、試合と同じに、ボールに合わせた立ち位置へは自動で寄る
    */
   #mine() {
     this.user.thinkT = NEVER;
-    this.rest = Math.min(this.rest ?? 0, STAY);
+    this.rest = this.keeping && !this.live ? 0 : Math.min(this.rest ?? 0, STAY);
+    if (this.keeping) this.user.hold = Math.min(this.user.hold, HOLDING);
   }
 
   /** 始める。まわりの選手が動きだす */
@@ -21324,6 +21406,7 @@ class PitchEngine extends Engine {
     if (this.phase === 'goal') return;
     this.phase = 'over';
     this.restart = null; this.aim = null; this.wants = null; this.buffer = null; this.knock = null; this.press = 0;
+    if (this.keeping) this.shot = null; // 枠を外れたシュートへ跳んだまま、宙で固まらない
     for (const p of this.players) { p.tx = p.x + p.vx * 0.5; p.ty = p.y + p.vy * 0.5; p.pace = 0.5; }
   }
 }
@@ -21337,7 +21420,7 @@ const { clamp, dist, hypot, segDist } = $use('js/core/util.js');
 const { bestPass, keeperShape, laneSafety } = $use('js/match/ai.js');
 const { askState } = $use('js/match/assist.js');
 const { tackle } = $use('js/match/contact.js');
-const { kickPass, kickShot, leadPoint } = $use('js/match/kick.js');
+const { kickPass, kickShot, leadPoint, openCorner } = $use('js/match/kick.js');
 
 const stop = (p) => { p.tx = p.x; p.ty = p.y; p.pace = 0; };
 const go = (p, x, y, pace) => { p.tx = x; p.ty = y; p.pace = pace; };
@@ -21529,11 +21612,79 @@ const goalie = ({ lean = null } = {}) => (e, p) => {
   if (lean === null) { if (e.live) keeperShape(e, p, e.teams[p.team], { sweep: false }); else stop(p); return; }
   go(p, lean, -p.dir * 51.4, 0.6);
 };
-Object.assign($out, { stand, feeder, server, wall, runner, target, screen, jockey, chaser, holder, carrier, attacker, passer, goalie });
+
+// ---- 自分がGKのときの、まわりの選手 ----------------------------------------------
+
+/** 転がっているボールや、自分へのパスを、秒速 v で取りに行く */
+const fetch = (e, p, v) => { const m = p.meet ?? e.ball; go(p, m.x, m.y, paceFor(e, p, v)); };
+
+/**
+ * GKの守るゴールへ向かう相手。ボールがなければ取りに行き、決まった距離まで運んだら打つ。
+ * @param o {v: 運ぶ速さ m/s, chase: ボールを追う速さ m/s, path: 運ぶ道, from: 打つ距離 m, set: 打つ前に構える間（秒）, wide: 中央から何mをねらうか, high: 高さの上限 m, power: 強さ,
+ *   shy: GKをよける度合い, after: 追いはじめるまでの間}
+ */
+const striker = ({ v = 4, chase = 5, path = [[0, -46]], from = 11, set = 0, wide = 2.3, high = 0.9, power = 0.4, shy = 0, after = 0 } = {}) => {
+  let i = 0;
+  let near = 0;
+  let t = 0;
+  return (e, p, dt) => {
+    if (!e.live || (t += dt) < after) { stop(p); return; }
+    const o = e.owner;
+    if (o !== p) { if (!o && (e.pass?.to ?? p) === p) fetch(e, p, chase); else stop(p); return; }
+    while (i < path.length - 1 && (hypot(path[i][0] - p.x, path[i][1] - p.y) < 1 || (p.y - path[i][1]) * p.dir > 0)) i++; // よけて通り過ぎた点へは、戻らない
+    let [x] = path[i];
+    const y = path[i][1];
+    const gk = e.user;
+    if (shy && dist(p, gk) < 6) x += Math.sign(p.x - gk.x || 1) * shy;
+    if (e.goalDist(p) > from) { go(p, x, y, paceFor(e, p, v)); return; }
+    go(p, x, y, paceFor(e, p, set ? 0.8 : v));
+    if ((near += dt) > set) kickShot(e, p, { x: Math.sign(openCorner(e, p)) * wide, z: e.rng.range(0.25, high), power });
+  };
+};
+
+/** 決まった間のあとに、ゴール前や裏へ蹴る相手。@param o {to: 合わせる相手の役, at: 落とす場所 [x, y], after: 蹴るまでの間 [短くて, 長くて], loft: 浮かせるか, kind, driven} */
+const crosser = ({ to = null, at, after = [1, 1.6], loft = true, kind = 'cross', driven = 0.3 }) => {
+  let t = 0;
+  let wait = null;
+  return (e, p, dt) => {
+    stop(p);
+    if (e.owner !== p) return;
+    wait ??= e.rng.range(after[0], after[1]);
+    lookAt(p, { x: at[0], y: at[1] });
+    if (e.live && (t += dt) >= wait) kickPass(e, p, { to: to ? e.who(to) : null, x: at[0], y: at[1], loft, kind, driven });
+  };
+};
+
+/** ゴール前で合わせる相手。ボールが来たら跳びこみ、こぼれたら押しこむ */
+const poacher = ({ v = 6, power = 0.3 } = {}) => {
+  const finish = striker({ v: 3, chase: v, from: 30, power, wide: 2 });
+  return (e, p, dt) => { if (e.pass && e.pass.to !== p) stop(p); else finish(e, p, dt); };
+};
+
+/** 戻ってきて、ボールを持つ相手の前に入る味方。@param delay 走りだすまでの間 */
+const helper = ({ v = 7, delay = 0.4 } = {}) => {
+  let t = 0;
+  return (e, p, dt) => {
+    const o = e.owner;
+    if (!e.live || !o || o.team === p.team || (t += dt) < delay) { stop(p); return; }
+    go(p, o.x * 0.94, o.y - p.dir * 1.8, paceFor(e, p, v));
+  };
+};
+
+/** GKが持ったら、前へ走りだす味方。来たボールには寄って受ける。@param o {to: 走る先 [x, y], wait: 走りだすまでの間, v: 速さ} */
+const outlet = ({ to, wait = 0.3, v = 6 } = {}) => {
+  let t = 0;
+  return (e, p, dt) => {
+    if (!e.owner && e.pass?.to === p && !e.pass.done && p.meet) { go(p, p.meet.x, p.meet.y, 1); return; }
+    if (!e.live || e.owner !== e.user || (t += dt) < wait) { stop(p); return; }
+    go(p, to[0], to[1], paceFor(e, p, v));
+  };
+};
+Object.assign($out, { stand, feeder, server, wall, runner, target, screen, jockey, chaser, holder, carrier, attacker, passer, goalie, striker, crosser, poacher, helper, outlet });
 },
 
 'js/drill/tasks/common.js': ($out) => {
-Object.assign($out, { through, threading, dropped, missed, toBall, arriving });
+Object.assign($out, { kept, through, threading, dropped, missed, toBall, arriving });
 // 課題どうしで共通の、目印と判定。
 //
 // 課題（task）の形：
@@ -21544,11 +21695,13 @@ Object.assign($out, { through, threading, dropped, missed, toBall, arriving });
 //   judge(s, ev)  ev=起きたこと（なければ null。毎ステップ呼ばれる）。決まったら {ok, text, next, k, bonus} を返す
 //                 text=結果のひとこと  next=次にどうすればよいか（失敗のときと、満点でないとき）  k=できばえ0〜1  bonus=[[名前, 点]…]
 //   marks(s)   ピッチに置く目印
-//   coach      お手本の指の動き {act:'run'|'press'|'pull'|'hold'|'aim'（構えて上へはじく）|'flick'（上へはじく）, key:ボタン, to:[x, y] か 'zone'（光る側の隅）}
+//   coach      お手本の指の動き {act:'run'|'press'|'pull'|'hold'|'aim'（構えて上へはじく）|'flick'（上へはじく）|'tap'（どこでもよいのでタップ）|'toss'（軽くはじく）, key:ボタン, to:[x, y] か 'zone'（光る側の隅）}
 //   start(s)   並べたあとに整えること（あれば）
 //   hint(s)    プレー中に出すひとこと（あれば。「いま『パス』」のように、押しどきを伝える）
 //   run        true なら、走るだけの課題（ボタンを出さない）
 //   watch      true なら、まわりが動きだすのを見てから操作する課題（見せている間の操作は、始める合図にだけ使う）
+
+const { RUSH_FROM } = $use('js/match/goalie.js');
 
 /** 味方が受けたか */
 const got = (s, name) => s.e.owner === s.e.who(name);
@@ -21559,6 +21712,36 @@ const lit = (s, name) => { const p = s.e.who(name); return { type: 'beam', x: p.
 const won = (text, bonus = [], k = 1, next = null) => ({ ok: true, text, bonus: bonus.filter(Boolean), k, next });
 const lost = (text, next) => ({ ok: false, text, next });
 
+
+/** 自分が押さえているか。同じ瞬間に起きたこと（セーブやキャッチ）を先に見せるため、それを見終わってから数える */
+const held = (s, ev) => !ev && mine(s);
+
+/** ボールが、飛び出しを受け付ける所まで来ているか。合図は、これより先に出さない */
+const inReach = (s) => (s.e.ball.y + 52.5) <= RUSH_FROM;
+
+/** 点を抑えて、どうすればもっとよいかを伝える */
+const partly = (r, k, next, text = null) => (r?.ok ? { ...r, text: text ?? r.text, bonus: [], k: Math.min(r.k, k), next } : r);
+
+/** 相手の攻めの終わり方。まだなら null */
+function ending(s, ev, next) {
+  const u = s.e.user;
+  if (ev?.type === 'save' && ev.by === u) return ev.smother ? won('足もとで奪った', [['先に触った', 20]]) : won(ev.hold ? 'つかんだ' : 'はじき出した', [ev.hold ? ['キャッチ', 20] : null]);
+  if (ev?.type === 'claim' || held(s, ev)) return won('押さえた');
+  if (ev?.type === 'goal') return lost('決められた', next);
+  if (ev?.type === 'miss' || ev?.type === 'post') return won('枠を外れた', [], 0.4, next);
+  if (ev?.type === 'offside' && ev.by.team === 1) return won('オフサイド', [], 0.4, next);
+  return !ev && s.e.out ? won('外へ出た', [], 0.4, next) : null;
+}
+
+/**
+ * 自分がGKのときの、相手の攻めの終わり方。止めた・奪った・つかんだら成功、決められたら失敗。
+ * 飛び出しも、跳びもしないで、たまたま止まったときは、練習にならないので、点を抑える
+ * @param next 次にどうするか
+ */
+function kept(s, ev, next) {
+  const r = ending(s, ev, next);
+  return r?.ok && !s.acts ? partly(r, 0.4, next, s.e.owner === s.e.user ? '正面に来た' : null) : r;
+}
 
 /** 早くできたら、おまけの点 */
 const quick = (s, sec, points = 20) => (s.t < sec ? ['素早い', points] : null);
@@ -21621,7 +21804,7 @@ function arriving(s) {
   if (owner || buffer || pass?.to !== u || pass.done) return false;
   return !s.tech || Math.hypot(b.x - u.x, b.y - u.y) < 0.75 * Math.hypot(b.vx, b.vy);
 }
-Object.assign($out, { won, lost, got, mine, lit, quick, gate, line, showGates });
+Object.assign($out, { won, lost, got, mine, lit, held, inReach, partly, quick, gate, line, showGates });
 },
 
 'js/drill/tasks/pass.js': ($out) => {
@@ -21948,6 +22131,7 @@ Object.assign($out, { shotResult, SHOOT });
 const { goalie, stand, target } = $use('js/drill/brains.js');
 const { got, lit, lost, quick, won } = $use('js/drill/tasks/common.js');
 const { shotResult } = $use('js/drill/tasks/shoot.js');
+const { wallSpots } = $use('js/match/setpiece.js');
 
 const CORNER = [33.7, 52.2];
 const up = (x, y) => Math.atan2(52.5 - y, -x);
@@ -22007,20 +22191,20 @@ const short = ({ m }) => ({
   judge: (s, ev) => (ev?.type === 'shot' ? lost('シュートになった', '「シュート」のとなりの、小さい「パス」を押す') : got(s, 'm1') ? won('つないだ', [quick(s, 4)]) : taken(s)),
 });
 
-/** 壁のない側をねらう */
+/** 直接フリーキック。壁は試合と同じ並びで、ゴールのほとんどをふさぐ。蹴れば頭を越えていくので、GKのいない隅を選ぶ */
 const wall = ({ m, level }) => ({
-  id: 'wall', name: '壁のない側へ打つ', how: '「シュート」を光る側へ引いて、離す', limit: 13, coach: { act: 'pull', key: 'main', to: 'zone' },
+  id: 'wall', name: '壁を越えて決める', how: '「シュート」を、光る隅へ引いて離す', limit: 13, coach: { act: 'pull', key: 'main', to: 'zone' },
   lay: () => {
-    const [x, y] = [m * 3, 33];
-    const spot = (gx) => { const t = Math.atan2(52.5 - y, m * gx - x); return [x + Math.cos(t) * 9.4, y + Math.sin(t) * 9.4]; }; // 壁は、光る側と反対の隅 gx へのコースに立つ
+    const [x, y] = [m * 3, 31];
+    const [d1, d2, d3, d4] = wallSpots(x, y, up(x, y), 4);
     return {
-      at: { me: [x, y, up(x, y)], d1: spot(-4.2), d2: spot(-2.95), d3: spot(-1.7), gk: [-m * 1.3, 51.5] }, ball: { x, y }, set: 'fk', wall: ['d1', 'd2', 'd3'],
-      brains: { d1: stand(), d2: stand(), d3: stand(), gk: goalie({ lean: -m * [1.5, 1.3, 1.1][level] }) },
+      at: { me: [x, y, up(x, y)], d1, d2, d3, d4, gk: [-m * 1.5, 51.5] }, ball: { x, y }, set: 'fk', wall: ['d1', 'd2', 'd3', 'd4'],
+      brains: { d1: stand(), d2: stand(), d3: stand(), d4: stand(), gk: goalie({ lean: -m * [1.7, 1.5, 1.3][level] }) },
     };
   },
   marks: () => [{ type: 'panel', side: m }],
   start: (s) => { s.memo.side = m; },
-  judge: (s, ev) => shotResult(s, ev, '直接決めた', { bonus: [quick(s, 5)], next: { block: '押したまま、壁のない光る側へ引いて離す', save: '光る側の隅まで引く' } }),
+  judge: (s, ev) => shotResult(s, ev, '直接決めた', { bonus: [quick(s, 5)], next: { block: '惜しい　同じねらいでもう1本', save: '光る側の、ポストぎわまで引く', miss: '少しだけ内側をねらう' } }),
 });
 
 const cross = ({ m }) => ({
@@ -22149,6 +22333,366 @@ const DEFEND = [win, chase, front, slide, cut, link, guard, duel];
 Object.assign($out, { DEFEND });
 },
 
+'js/drill/tasks/one.js': ($out) => {
+// GKの1対1特訓：こぼれ球へ飛び出す、出て戻る、コースを狭くする、足もとで奪う、残って止める、裏へのパス、横パス、1対1。
+const { crosser, helper, holder, striker } = $use('js/drill/brains.js');
+const { held, inReach, kept, line, lost, partly, quick, won } = $use('js/drill/tasks/common.js');
+
+/** 飛び出す操作の呼び名 */
+const rush = (tech) => (tech ? '「飛び出す」' : 'タップ');
+const tap = (tech) => (tech ? { act: 'press', key: 'shot' } : { act: 'tap' });
+/** 打たれたら、どうするか */
+const leap = (tech) => (tech ? '打たれたら、跳ぶ先へ引いて離す' : '打たれたら、来る方向へはじく');
+const gap = (s, name) => { const q = s.e.who(name); return Math.hypot(q.x - s.e.user.x, q.y - s.e.user.y); };
+/** GKが、ゴールラインから何m前にいるか */
+const out = (s) => s.e.user.y + 52.5;
+
+/** 残って構える課題。出てしまったら、止めても点を抑える */
+function waited(s, ev, next) {
+  if (ev?.type === 'rush') s.memo.went = true;
+  const r = kept(s, ev, next);
+  return s.memo.went ? partly(r, 0.6, '今度は、出ないで構えて待つ') : r;
+}
+
+const loose = ({ m, level, tech }) => ({
+  id: 'loose', name: 'こぼれ球へ飛び出す', how: tech ? '「飛び出す」を押す' : '画面をタップすると、飛び出す', limit: 9, coach: tap(tech),
+  lay: () => ({ at: { me: [m * 0.6, -50.6], d1: [m * 10, -13] }, ball: { x: m * 5, y: -34 }, brains: { d1: striker({ chase: [5, 5.6, 6.2][level], v: 5, from: 14 }) } }),
+  marks: (s) => (s.e.owner ? [] : [{ type: 'spot', x: m * 5, y: -34, r: 1.4 }]),
+  hint: (s) => (s.e.rush || s.e.owner ? null : tech ? 'いま「飛び出す」' : 'いまタップ'),
+  judge: (s, ev) => {
+    if (s.acts && (held(s, ev) || s.sent)) return won('先に触った', [quick(s, 3.4)]);
+    return kept(s, ev, `迷わず、すぐに${rush(tech)}`);
+  },
+});
+
+const back = ({ m, level, tech }) => ({
+  id: 'back', name: '出て、戻る', how: tech ? '「飛び出す」、線に着いたら「戻る」' : 'タップで出て、もう一度タップで戻る', limit: 11, coach: tap(tech),
+  lay: () => ({ at: { me: [m * 0.6, -50.6], d1: [m * 6, -15, -Math.PI / 2], m4: [-m * 8, -9] }, ball: 'd1', brains: { d1: holder(), m4: helper({ v: [6.5, 7, 7.5][level] }) } }),
+  marks: (s) => [{ ...line(-42.5, 10), state: s.memo.out ? 'done' : 'now' }],
+  hint: (s) => {
+    if (s.memo.out && !s.e.rush) return s.e.idleMove === 'manual' && tech ? 'なぞって、ゴールへ戻る' : null;
+    if (s.memo.out) return tech ? 'いま「戻る」' : 'いま、もう一度タップ';
+    return s.e.rush ? null : tech ? '「飛び出す」を押す' : 'タップで飛び出す';
+  },
+  judge: (s) => {
+    if (out(s) > 9.6) s.memo.out = true;
+    if (gap(s, 'd1') < 5) return lost('出すぎた', `光る線に着いたら、すぐに${tech ? '「戻る」' : 'もう一度タップ'}`);
+    return s.memo.out && !s.e.rush && out(s) < 6 ? won('持ち場へ戻れた', [quick(s, 5)]) : null;
+  },
+});
+
+const narrow = ({ m, level, tech }) => ({
+  id: 'narrow', name: 'コースを狭くする', how: 'なぞって、光る輪に立ったまま待つ', limit: 12, watch: true, coach: { act: 'run', to: [m * 2.4, -46.6] },
+  lay: () => ({ at: { me: [m * 0.7, -51], d1: [m * 13, -26, -Math.PI / 2] }, ball: 'd1', brains: { d1: striker({ v: [1.5, 1.8, 2.1][level], path: [[m * 9, -36]], from: 21.4, power: [0.5, 0.65, 0.8][level], wide: 3 }) } }),
+  marks: (s) => (s.e.shot ? [] : [{ type: 'spot', x: m * 2.2, y: -47.4, r: 1.5 }]),
+  hint: (s) => (s.e.shot ? (tech ? '跳ぶ先へ引いて、離す' : '来る方向へはじく') : Math.hypot(s.e.user.x - m * 2.2, s.e.user.y + 47.4) < 1.6 ? (!tech ? '指を離さずに待つ' : s.e.idleMove === 'manual' ? '指を離して待つ' : '少しずつ動いて、輪の中に残る') : null),
+  judge: (s, ev) => {
+    if (ev?.type === 'shot') s.memo.stood = Math.hypot(s.e.user.x - m * 2.2, s.e.user.y + 47.4) < 1.6;
+    const r = kept(s, ev, s.memo.stood ? leap(tech) : '光る輪に立って、待つ');
+    if (!r?.ok) return r;
+    return s.memo.stood ? { ...r, bonus: [...r.bonus, ['よい位置', 20]] } : partly(r, 0.6, '先に、光る輪まで出ておく');
+  },
+});
+
+const smother = ({ m, level, tech }) => ({
+  id: 'smother', name: '足もとへ飛びこむ', how: tech ? '「飛び出す」で、打たれる前に奪う' : 'タップで飛び出し、打たれる前に奪う', limit: 11, coach: tap(tech),
+  lay: () => ({ at: { me: [m * 0.5, -50.8], d1: [m * 6, -26, -Math.PI / 2] }, ball: 'd1', brains: { d1: striker({ v: [2.8, 3.3, 3.8][level], path: [[m * 1.5, -47]], from: 7 }) } }),
+  marks: () => [],
+  hint: (s) => (s.e.rush || s.e.shot ? null : tech ? 'いま「飛び出す」' : 'いまタップ'),
+  judge: (s, ev) => {
+    if (ev?.type === 'beat' && ev.on === s.e.user) return lost('かわされた', 'もう少し早く出て、間合いを詰める');
+    return kept(s, ev, `相手が前を向いたら、すぐに${rush(tech)}`);
+  },
+});
+
+const stay = ({ m, level, tech }) => ({
+  id: 'stay', name: '残って、止める', how: tech ? '打たれたら、跳ぶ先へ引いて離す' : '打たれたら、来る方向へはじく', limit: 11, watch: true,
+  lay: () => ({ at: { me: [m * 0.7, -50.6], d1: [m * 9, -27, -Math.PI / 2] }, ball: 'd1', brains: { d1: striker({ v: [3, 3.4, 3.8][level], path: [[m * 4, -44]], from: [14, 13.5, 13][level], power: [0.5, 0.65, 0.8][level], wide: [2.7, 2.85, 3][level] }) } }),
+  marks: () => [],
+  hint: (s) => (s.e.shot ? (tech ? '跳ぶ先へ引いて、離す' : '来る方向へはじく') : 'まだ待つ'),
+  judge: (s, ev) => waited(s, ev, leap(tech)),
+});
+
+const race = ({ m, level, tech }) => ({
+  id: 'race', name: '裏へのパスに出る', how: tech ? 'パスが出たら、「飛び出す」を押す' : 'パスが出たら、タップで飛び出す', limit: 11, watch: true,
+  lay: () => ({
+    at: { me: [m * 0.4, -50], d1: [-m * 9, -15.5], d2: [m * 7, -12.5] }, ball: 'd2',
+    brains: { d2: crosser({ to: 'd1', at: [-m * 2, -34], after: [1.2, 2.2], loft: false, kind: 'through', driven: 0 }), d1: striker({ chase: [6, 6.6, 7.2][level], v: 5, from: 13 }) },
+  }),
+  marks: () => [],
+  hint: (s) => (s.e.owner || s.e.rush || s.e.shot ? (s.e.owner === s.e.who('d2') ? 'パスを待つ' : null) : !inReach(s) ? null : tech ? 'いま「飛び出す」' : 'いまタップ'),
+  judge: (s, ev) => (s.acts && (held(s, ev) || s.sent) ? won('先に触った', [quick(s, 4.6)]) : kept(s, ev, `パスが出た瞬間に${rush(tech)}`)),
+});
+
+const square = ({ m, level, tech }) => ({
+  id: 'square', name: '横パスのあとを止める', how: tech ? '横パスを追い、打たれたら引いて離す' : '横パスのあと、来る方向へはじく', limit: 11, watch: true,
+  lay: () => ({
+    at: { me: [m * 1.6, -50.6], d1: [m * 13, -37, m > 0 ? Math.PI : 0], d2: [-m * 5, -37] }, ball: 'd1',
+    brains: { d1: crosser({ to: 'd2', at: [-m * 4.6, -37.5], after: [1, 1.8], loft: false, kind: 'pass', driven: 0.2 }), d2: striker({ v: 2, chase: 4, path: [[-m * 4, -44]], from: 30, set: [0.75, 0.65, 0.55][level], power: [0.25, 0.35, 0.45][level], wide: [2.2, 2.3, 2.4][level] }) },
+  }),
+  marks: () => [],
+  hint: (s) => (s.e.shot ? (tech ? '跳ぶ先へ引いて、離す' : '来る方向へはじく') : null),
+  judge: (s, ev) => waited(s, ev, leap(tech)),
+});
+
+const duel = ({ m, level, tech }) => ({
+  id: 'duel', name: '最後の1対1', how: '出て奪うか、残って止めるか', limit: 12, watch: true,
+  lay: () => ({ at: { me: [m * 0.5, -50.4], d1: [m * 8, -16, -Math.PI / 2] }, ball: 'd1', brains: { d1: striker({ v: [3.8, 4.4, 5][level], path: [[-m * 3, -32], [m * 2, -46]], from: 11, power: [0.45, 0.55, 0.65][level], wide: 2.7, shy: [1, 1.6, 2.2][level] }) } }),
+  marks: () => [],
+  hint: (s) => (s.e.shot ? (tech ? '跳ぶ先へ引いて、離す' : '来る方向へはじく') : null),
+  judge: (s, ev) => {
+    if (ev?.type === 'beat' && ev.on === s.e.user) return lost('かわされた', '少し離れているうちに出るか、残って構える');
+    return kept(s, ev, `エリアに入ったら${rush(tech)}か、${leap(tech)}`);
+  },
+});
+
+const ONE = [loose, back, smother, stay, narrow, race, square, duel];
+Object.assign($out, { ONE });
+},
+
+'js/drill/tasks/high.js': ($out) => {
+// GKのハイボール特訓：山なりの球、人の前、速いクロス、残って止める、裏への浮き球、コーナー、横からのFK、混戦のコーナー。
+const { crosser, poacher, stand, striker } = $use('js/drill/brains.js');
+const { held, inReach, kept, partly, won } = $use('js/drill/tasks/common.js');
+
+const tap = (tech) => (tech ? { act: 'press', key: 'shot' } : { act: 'tap' });
+/** 蹴られたら出る。how に使う言い方 */
+const go = (tech) => (tech ? '蹴られたら、「飛び出す」を押す' : '蹴られたら、タップで飛び出す');
+const now = (tech) => (tech ? 'いま「飛び出す」' : 'いまタップ');
+const leap = (tech) => (tech ? '跳ぶ先へ引いて、離す' : '来る方向へはじく');
+/** 浮いた球が来ていて、まだ出ていないか（いま押せば、飛び出せる） */
+const flying = (s) => inReach(s) && !s.e.owner && !s.e.restart && !s.e.rush && !s.e.shot && s.e.pass && !s.e.pass.done && s.e.user.down <= 0;
+
+const waiting = (s) => (s.e.owner && s.e.owner !== s.e.user && !s.e.restart ? '蹴られるまで待つ' : null);
+
+/** つかんだか、はじき返したか。それより先に相手が触っても、止めれば6割の点。蹴られる前に出たときと、出ないで済んだときは、点を抑える */
+function claimed(s, ev, next) {
+  if (ev?.type === 'rush' && s.e.owner) s.memo.early = true;
+  const r = ev?.type === 'claim' ? (ev.punch ? won('はじき返した') : won('つかんだ', [['キャッチ', 20]])) : s.acts && held(s, ev) ? won('押さえた') : partly(kept(s, ev, next), 0.6, next);
+  return s.memo.early ? partly(r, 0.6, '蹴られる前に出ると、逆をつかれる') : s.acts ? r : partly(r, 0.4, next);
+}
+
+const easy = ({ m, level, tech }) => ({
+  id: 'easy', name: '山なりの球をつかむ', how: go(tech), limit: 10, watch: true, coach: tap(tech),
+  lay: () => ({
+    at: { me: [0, -50.8], d1: [m * 13, -21], d2: [-m * 9, -30] }, ball: 'd1',
+    brains: { d1: crosser({ at: [m * 1.5, -45.6], after: [1, 1.5] }), d2: striker({ chase: [2.4, 3, 3.6][level], v: 4, from: 14 }) },
+  }),
+  marks: () => [],
+  hint: (s) => (flying(s) ? now(tech) : waiting(s)),
+  judge: (s, ev) => claimed(s, ev, tech ? '蹴られたら、すぐに「飛び出す」を押す' : '蹴られたら、すぐにタップする'),
+});
+
+const crowd = ({ m, level, tech }) => ({
+  id: 'crowd', name: '相手の前でつかむ', how: go(tech), limit: 10, watch: true, coach: tap(tech),
+  lay: () => ({
+    at: { me: [m * 0.5, -51], d1: [m * 27, -33], d2: [-m * 1.6, -[44, 44.6, 45.2][level]] }, ball: 'd1',
+    brains: { d1: crosser({ to: 'd2', at: [m * 0.8, -47], after: [1, 1.8] }), d2: poacher({ v: [1.4, 2, 2.6][level] }) },
+  }),
+  marks: () => [],
+  hint: (s) => (flying(s) ? now(tech) : waiting(s)),
+  judge: (s, ev) => claimed(s, ev, tech ? '相手より先に触れるように、早く「飛び出す」' : '相手より先に触れるように、早くタップ'),
+});
+
+const fast = ({ m, level, tech }) => ({
+  id: 'fast', name: '近くからの速い球', how: go(tech), limit: 9, watch: true,
+  lay: () => ({
+    at: { me: [m * 1.2, -51], d1: [m * [21, 19, 17][level], -41], d2: [-m * 2.4, -[45, 45.4, 45.8][level]] }, ball: 'd1',
+    brains: { d1: crosser({ to: 'd2', at: [m * 0.9, -48], after: [1, 2] }), d2: poacher({ v: [2, 2.8, 3.6][level] }) },
+  }),
+  marks: () => [],
+  hint: (s) => (flying(s) ? now(tech) : waiting(s)),
+  judge: (s, ev) => claimed(s, ev, '蹴る足に合わせて、早めに出る'),
+});
+
+const FAR = '遠い球へは出ない。残って構える';
+const stay = ({ m, level, tech }) => ({
+  id: 'stay', name: '遠い球は、残って止める', how: tech ? '出ずに待ち、跳ぶ先へ引いて離す' : '出ずに待ち、来る方向へはじく', limit: 10, watch: true,
+  lay: () => ({
+    at: { me: [m * 0.6, -51.2], d1: [m * 28, -34], d2: [-m * 3, -[40.6, 41.2, 41.8][level]] }, ball: 'd1',
+    brains: { d1: crosser({ to: 'd2', at: [-m * 3, -[40.8, 41.4, 42][level]], after: [1, 1.8] }), d2: poacher({ power: 0.1 }) },
+  }),
+  marks: () => [],
+  hint: (s) => (s.e.shot ? leap(tech) : s.e.owner ? null : 'まだ待つ'),
+  judge: (s, ev) => {
+    if (ev?.type === 'rush') s.memo.went = true;
+    if (s.memo.went) return partly(kept(s, ev, FAR), 0.6, FAR);
+    return kept(s, ev, tech ? '合わせた瞬間に、跳ぶ先へ引いて離す' : '合わせた瞬間に、来る方向へはじく');
+  },
+});
+
+const behind = ({ m, level, tech }) => ({
+  id: 'behind', name: '裏への浮き球に出る', how: go(tech), limit: 11, watch: true,
+  lay: () => ({
+    at: { me: [0, -49.6], d1: [m * 4, -9], d2: [-m * 7, -20] }, ball: 'd1',
+    brains: { d1: crosser({ to: 'd2', at: [-m * 1, -[40.6, 40, 39.4][level]], after: [1, 1.8], kind: 'pass' }), d2: striker({ chase: [4.6, 5.2, 5.8][level], v: 5, from: 13 }) },
+  }),
+  marks: () => [],
+  hint: (s) => (flying(s) ? now(tech) : waiting(s)),
+  judge: (s, ev) => (s.acts && !s.memo.early && (held(s, ev) || s.sent) ? won('先に触った') : claimed(s, ev, '落ちる前に、前へ出る')),
+});
+
+/** コーナーキックやFKが蹴られるまで。立つ場所を選び、蹴られたら出る */
+const placing = (s) => Boolean(s.e.restart);
+const stood = (s, x, y) => { if (placing(s)) s.memo.stood = Math.hypot(s.e.user.x - x, s.e.user.y - y) < 1.5; };
+const fromSet = (s, ev, next) => {
+  if (!ev && s.e.last?.team === 0 && s.e.last !== s.e.user && !s.e.shot) return won('味方がはじき返した', [], 0.4, next);
+  const r = claimed(s, ev, next);
+  return r?.ok && s.memo.stood ? { ...r, bonus: [...r.bonus, ['よい位置', 20]] } : r;
+};
+
+const corner = ({ m, level, tech }) => ({
+  id: 'corner', name: 'コーナーキック', how: tech ? 'なぞって輪に立ち、「飛び出す」' : 'なぞって輪に立ち、蹴られたらタップ', limit: 12, coach: { act: 'run', to: [m * 0.6, -48.6] },
+  lay: () => ({
+    at: { me: [-m * 0.6, -51.8], d1: [m * 33.7, -52.2, Math.atan2(8.7, -m * 33.7)], d2: [m * 0.6, -[47.8, 47.4, 47][level]], m4: [-m * 4, -44], m5: [m * 6, -46] }, ball: { x: m * 33.7, y: -52.2 }, set: 'corner', by: 'd1', wait: [2.6, 2.2, 1.8][level],
+    brains: { d2: poacher({ v: [1.4, 2, 2.6][level] }), m4: stand(), m5: stand() },
+  }),
+  marks: (s) => (placing(s) ? [{ type: 'spot', x: m * 0.6, y: -49.4, r: 1.4 }] : []),
+  hint: (s) => (flying(s) ? now(tech) : waiting(s)),
+  judge: (s, ev) => { stood(s, m * 0.6, -49.4); return fromSet(s, ev, tech ? '蹴られたら、すぐに「飛び出す」を押す' : '蹴られたら、すぐにタップする'); },
+});
+
+const free = ({ m, level, tech }) => ({
+  id: 'free', name: '横からのフリーキック', how: go(tech), limit: 12, watch: true,
+  lay: () => ({
+    at: { me: [m * 0.8, -51], d1: [m * 25, -29, Math.atan2(-23, -m * 25)], d2: [-m * 0.4, -[47, 46.8, 46.6][level]], d3: [-m * 12, -33], m4: [-m * 5, -48.4] }, ball: { x: m * 25, y: -29 }, set: 'fk', by: 'd1', wait: 1.2,
+    brains: { d2: poacher({ v: [1.4, 1.8, 2.2][level] }), d3: stand(), m4: stand() },
+  }),
+  marks: () => [],
+  hint: (s) => (flying(s) ? now(tech) : waiting(s)),
+  judge: (s, ev) => claimed(s, ev, tech ? '蹴られたら、すぐに「飛び出す」を押す' : '蹴られたら、すぐにタップする'),
+});
+
+const melee = ({ m, level, tech }) => ({
+  id: 'melee', name: '混戦のコーナー', how: tech ? 'なぞって輪に立ち、「飛び出す」' : 'なぞって輪に立ち、蹴られたらタップ', limit: 12,
+  lay: () => ({
+    at: { me: [-m * 0.6, -51.8], d1: [m * 33.7, -52.2, Math.atan2(8.7, -m * 33.7)], d2: [m * 1.4, -[47.8, 47.4, 47][level]], d3: [-m * 1.6, -[47.6, 47.2, 46.8][level]], m4: [m * 4.6, -44], m5: [-m * 5, -44] }, ball: { x: m * 33.7, y: -52.2 }, set: 'corner', by: 'd1', wait: [2.2, 1.9, 1.6][level],
+    brains: { d2: poacher({ v: [2, 2.8, 3.6][level] }), d3: poacher({ v: [2, 2.8, 3.6][level] }), m4: stand(), m5: stand() },
+  }),
+  marks: (s) => (placing(s) ? [{ type: 'spot', x: m * 0.6, y: -49.4, r: 1.4 }] : []),
+  hint: (s) => (flying(s) ? now(tech) : waiting(s)),
+  judge: (s, ev) => { stood(s, m * 0.6, -49.4); return fromSet(s, ev, '蹴られた瞬間に、迷わず出る'); },
+});
+
+const HIGH = [easy, crowd, stay, fast, behind, corner, free, melee];
+Object.assign($out, { HIGH });
+},
+
+'js/drill/tasks/feed.js': ($out) => {
+// GKの配球特訓：近くへ渡す、ねらって投げる、走る味方へ、遠くへ蹴る、足で配る、ねらってパント、ゴールキック、つかんで速攻。
+// ボールを持ったときの画面には、10m先で左右5m、40m先で左右15mほどしか映らない。ねらう味方は、必ずその中に置く。
+// 手で持っているときのおまかせ（タップや、引かない「スロー」）は近くの味方へ、ゴールキックでは前の味方へ出しやすい。
+// もう1人をそこに置き、向きを選ばないと、光る味方には届かないようにする
+const { chaser, outlet, screen, server, stand, striker, target } = $use('js/drill/brains.js');
+const { got, line, lit, lost, mine, quick, won } = $use('js/drill/tasks/common.js');
+
+const START = [0, -47];
+const taken = (s, next) => (s.e.owner?.team === 1 ? lost('相手に取られた', next) : null);
+/** だれもいない所へ出してしまったか。だれかが拾うまで待たせない */
+const nobody = (s, next) => (s.sent && !s.sent.to && s.e.time - s.sent.at > 2.4 ? lost('味方のいない所へ飛んだ', next) : null);
+/** ねらった味方が受けたか。ほかの味方へ出したら、そこで終わり */
+function reached(s, name, next, bonus = []) {
+  const q = s.e.who(name);
+  if (got(s, name) || (s.sent && s.e.last === q)) return won('ねらいどおり', bonus);
+  if (s.sent?.to && s.sent.to !== q) return lost('ほかの味方へ出した', next);
+  return taken(s, next) ?? nobody(s, next);
+}
+/** その味方の向きへ */
+const TO = Object.freeze({ easy: '光の柱の向きへ、軽くはじく', tech: '「スロー」を柱へ引いて、離す' });
+const toward = (tech, to, far = false) => (tech ? { act: 'pull', key: far ? 'shot' : 'pass', to } : { act: far ? 'flick' : 'toss', to });
+
+const NEAR = Object.freeze({ easy: 'はじかずに、軽くタップする', tech: '「スロー」を引かずに、押して離す' });
+const near = ({ m, level, tech }) => ({
+  id: 'near', name: '近くの味方へ渡す', how: tech ? '「スロー」を押して、離す' : '画面をタップする', limit: 9, coach: tech ? { act: 'press', key: 'pass' } : { act: 'tap' },
+  lay: () => ({ at: { me: START, m1: [m * 4.4, -38.5], d1: [-m * 4, -[26, 29, 32][level]] }, ball: 'me', grip: true, brains: { m1: target(), d1: stand() } }),
+  marks: () => [],
+  judge: (s) => (got(s, 'm1') ? won('つないだ', [quick(s, 3)]) : taken(s, NEAR[tech ? 'tech' : 'easy']) ?? nobody(s, NEAR[tech ? 'tech' : 'easy'])),
+});
+
+const aim = ({ m, level, tech }) => ({
+  id: 'aim', name: '光の柱の味方へ', how: TO[tech ? 'tech' : 'easy'], limit: 10, coach: toward(tech, [-m * 5.8, -31]),
+  lay: () => ({ at: { me: START, m1: [m * 4.4, -38.5], m2: [-m * 5.8, -31], d1: [m * 1, -[27, 29, 31][level]] }, ball: 'me', grip: true, brains: { m1: target(), m2: target(), d1: screen() } }),
+  marks: (s) => (s.sent ? [] : [lit(s, 'm2')]),
+  judge: (s) => reached(s, 'm2', TO[tech ? 'tech' : 'easy'], [quick(s, 3.4)]),
+});
+
+const run = ({ m, level, tech }) => ({
+  id: 'run', name: '走る味方の前へ', how: TO[tech ? 'tech' : 'easy'], limit: 10,
+  lay: () => ({
+    at: { me: START, m1: [m * 5.5, -34.5], m2: [-m * 4.4, -38.5], d1: [-m * 2, -[25, 27, 29][level]] }, ball: 'me', grip: true,
+    brains: { m1: outlet({ to: [m * 11, -6], v: [4.6, 5.4, 6.2][level] }), m2: target(), d1: screen() },
+  }),
+  marks: (s) => (s.sent ? [] : [lit(s, 'm1')]),
+  judge: (s) => reached(s, 'm1', TO[tech ? 'tech' : 'easy'], [s.e.who('m1').y > -24 ? ['前へ運べる', 20] : null]),
+});
+
+const FAR = -8;
+const punt = ({ m, level, tech }) => ({
+  id: 'punt', name: '遠くへ蹴る', how: tech ? '「パント」を長めに押して、離す' : '光る線のほうへ、強くはじく', limit: 10, coach: tech ? { act: 'hold', key: 'shot' } : { act: 'flick', to: [m * 2, -8] },
+  lay: () => ({ at: { me: [0, -44], d1: [m * 5, -30], d2: [-m * 6, -28], d3: [m * 1, -[24, 22, 20][level]] }, ball: 'me', grip: true, brains: { d1: stand(), d2: stand(), d3: stand() } }),
+  marks: () => [line(FAR, 26)],
+  judge: (s) => {
+    if (s.sent && s.e.ball.y > FAR) return won('線を越えた', [quick(s, 4)]);
+    if (s.sent && s.e.pass?.t > 3) return lost('届かなかった', tech ? 'もっと長く押してから、離す' : 'もっと速く、長くはじく');
+    return taken(s, tech ? 'もっと長く押してから、離す' : 'もっと速く、長くはじく');
+  },
+});
+
+const foot = ({ m, level, tech }) => ({
+  id: 'foot', name: '足でつなぐ', how: tech ? '手は使えない。「スロー」で反対側へ' : '手は使えない。反対側へはじく', limit: 11, coach: null,
+  lay: () => ({
+    at: { me: [0, -49], m1: [m * 9, -39], m2: [-m * 5, -33], d1: [m * 6, -[27, 29, 31][level]] }, ball: 'm1',
+    brains: { m1: server({ after: 0.8, driven: 0.3 }), m2: target(), d1: chaser({ v: [3, 3.6, 4.2][level], bite: 1, delay: 0.8 }) },
+  }),
+  marks: (s) => (mine(s) ? [lit(s, 'm2')] : []),
+  hint: (s) => (mine(s) ? (tech ? 'いま「スロー」' : 'いま、はじく') : null),
+  judge: (s, ev) => {
+    if (ev?.type === 'tackle' && ev.on === s.e.user) return lost('奪われた', '受けたら、すぐに反対側へ');
+    return s.sent ? reached(s, 'm2', tech ? '「スロー」を、反対側の光の柱へ引く' : '反対側の光の柱へ、軽くはじく', [quick(s, 5)]) : taken(s, '受けたら、すぐに反対側へ');
+  },
+});
+
+const wing = ({ m, level, tech }) => ({
+  id: 'wing', name: 'ねらってパント', how: tech ? '「パント」を柱へ引いて、離す' : '光の柱の向きへ、強くはじく', limit: 11, coach: toward(tech, [m * 11, -6], true),
+  lay: () => ({
+    at: { me: START, m1: [m * 11, -6], m2: [-m * 11, -5], d1: [m * [2, 4, 6][level], -6], d2: [0, -28] }, ball: 'me', grip: true,
+    brains: { m1: target(), m2: target(), d1: stand(), d2: stand() },
+  }),
+  marks: (s) => (s.sent ? [] : [lit(s, 'm1')]),
+  judge: (s) => reached(s, 'm1', tech ? '「パント」を、光の柱の向きへ引く' : '光の柱の向きへ、強くはじく', [quick(s, 5)]),
+});
+
+const goalkick = ({ m, level, tech }) => ({
+  id: 'goalkick', name: 'ゴールキック', how: tech ? '「蹴る」を柱へ引いて、離す' : '光の柱の向きへはじく', limit: 11, coach: { ...toward(tech, [-m * 1.5, -35]), ...(tech ? { key: 'shot' } : null) },
+  lay: () => ({
+    at: { me: [m * 5.5, -47.6, Math.PI / 2], m1: [m * 9, -29], m2: [-m * 1.5, -35], d1: [-m * [6, 5.4, 4.8][level], -30], d2: [m * 3, -24] }, ball: { x: m * 5.5, y: -47 }, set: 'goalkick',
+    brains: { m1: target(), m2: target(), d1: screen({ v: 2 }), d2: stand() },
+  }),
+  marks: (s) => (s.sent ? [] : [lit(s, 'm2')]),
+  judge: (s) => reached(s, 'm2', tech ? '「蹴る」を、光の柱の向きへ引く' : '光の柱の向きへはじく', [quick(s, 4)]),
+});
+
+const counter = ({ m, level, tech }) => ({
+  id: 'counter', name: 'つかんで、速攻', how: tech ? 'つかんだら、「スロー」を柱へ引く' : 'つかんだら、光の柱の向きへはじく', limit: 13, watch: true,
+  lay: () => ({
+    at: { me: [0, -50.6], d1: [-m * 1, -31, -Math.PI / 2], m1: [-m * 6, -34], m2: [m * 7, -29], d2: [-m * 2, -24] }, ball: 'd1',
+    brains: { d1: striker({ v: 1.4, path: [[0, -44]], from: 20.4, power: 0.15, wide: 0.1, high: 1.1 }), m1: outlet({ to: [-m * 12, -4], v: [4.8, 5.6, 6.4][level], wait: 0 }), m2: target(), d2: stand() },
+  }),
+  marks: (s) => (mine(s) ? [lit(s, 'm1')] : []),
+  hint: (s) => (mine(s) ? (tech ? 'いま「スロー」' : 'いま、はじく') : null),
+  judge: (s, ev) => {
+    if (mine(s)) s.memo.held ??= s.t;
+    if (ev?.type === 'goal') return lost('決められた', '正面の球は、そのまま待ってつかむ');
+    if (ev?.type === 'save' && !ev.hold) return lost('こぼした', '正面の球は、そのまま待ってつかむ');
+    if (ev?.type === 'miss' || ev?.type === 'post') return lost('外れた', 'つかんだら、光の柱へ投げる');
+    return s.sent ? reached(s, 'm1', tech ? 'つかんだら、「スロー」を光の柱へ引く' : 'つかんだら、光の柱の向きへ軽くはじく', [s.t - s.memo.held < 4 ? ['速い', 20] : null]) : null;
+  },
+});
+
+const FEED = [near, aim, run, punt, foot, wing, goalkick, counter];
+Object.assign($out, { FEED });
+},
+
 'js/drill/tasks/index.js': ($out) => {
 // 特訓の種類ごとの、課題の並び。やさしい順で、1つずつ新しい操作が増えていく
 const { PASS } = $use('js/drill/tasks/pass.js');
@@ -22156,8 +22700,11 @@ const { RUN } = $use('js/drill/tasks/run.js');
 const { SHOOT } = $use('js/drill/tasks/shoot.js');
 const { SET } = $use('js/drill/tasks/set.js');
 const { DEFEND } = $use('js/drill/tasks/defend.js');
+const { ONE } = $use('js/drill/tasks/one.js');
+const { HIGH } = $use('js/drill/tasks/high.js');
+const { FEED } = $use('js/drill/tasks/feed.js');
 
-const DECKS = Object.freeze({ pass: PASS, duel: RUN, shoot: SHOOT, curve: SET, defend: DEFEND });
+const DECKS = Object.freeze({ pass: PASS, duel: RUN, shoot: SHOOT, curve: SET, defend: DEFEND, one: ONE, high: HIGH, feed: FEED });
 
 /** @param o {rng, level: 0〜2, tech: テクニカル操作か, slow: 指を離すとゆっくりになる設定か}。左右は課題ごとに、種で入れ替わる */
 const deckOf = (kind, { rng, level, tech, slow }) => DECKS[kind].map((make) => make({ m: rng.chance(0.5) ? 1 : -1, level, tech, slow }));
@@ -22201,8 +22748,22 @@ const OUTS = Object.freeze({
  * 指を離している間も、AIには動かさせない。勝手に動くと、始まる前に場所がずれ、自分の操作でできたのかも分からなくなる
  */
 class PracticeSession extends MatchSession {
+  constructor(o) { super(o); this.fast = false; } // GKの特訓でも、出番の前を早送りしない
+
+  /** GKの特訓は、いつも出番の中。試合の静かな時間の、遠くから見る構図へは引かない */
+  update(dt, input) {
+    super.update(dt, input);
+    if (this.keeper) this.alert ??= 'attack';
+  }
+
   homeSpot() { return this.e.user; }
   setIdle(mode) { super.setIdle(mode === 'manual' ? 'manual' : 'semi'); }
+
+  /** 前の課題の、スローや、ピンチの知らせを持ち越さない */
+  reset() {
+    Object.assign(this, { focus: 1, scale: 1, alert: this.keeper ? 'attack' : null, calm: 0, after: 0 });
+    this.drain();
+  }
 }
 
 class FieldDrill {
@@ -22227,6 +22788,8 @@ class FieldDrill {
   }
 
   get e() { return this.session.e; }
+  /** 自分がGKか */
+  get keeping() { return this.e.keeping; }
   get last() { return this.index === this.total - 1; }
   drain() { const v = this.events; this.events = []; return v; }
   /** 課題の側から、門をくぐったことなどを知らせる */
@@ -22245,17 +22808,16 @@ class FieldDrill {
     this.clock = 0; // いまの段階に入ってからの実時間
     this.t = 0; // 動きだしてからの、試合の秒
     this.memo = {}; // 課題ごとの覚え書き
-    this.sent = null; // 自分が最後に出したパス {to, kind}
+    this.sent = null; // 自分が最後に出したパス {to, kind, at: 蹴った時刻}
     this.ran = 0; // 指で走らせた時間（実時間・秒）
     this.eased = 0; // 走ってから、ボールを持ったまま指を離していた時間（実時間・秒）
     this.shots = 0;
+    this.acts = 0; // GKとして、飛び出した数と、跳んだ数
     this.result = null;
     this.e.lay(this.task.lay());
-    this.session.focus = 1;
-    this.session.scale = 1;
-    this.session.drain();
+    this.session.reset();
     this.e.drain();
-    if (!this.tech) refreshPlan(this.e, this.e.user);
+    if (!this.tech && !this.keeping) refreshPlan(this.e, this.e.user);
     this.task.start?.(this);
     this.events.push({ type: 'next', index: this.index, again: this.tries > 0 });
   }
@@ -22305,8 +22867,9 @@ class FieldDrill {
     const u = this.e.user;
     let verdict = null;
     for (const ev of seen) {
-      if (ev.type === 'kick' && ev.by === u) this.sent = { to: ev.to, kind: ev.kind };
+      if (ev.type === 'kick' && ev.by === u) this.sent = { to: ev.to, kind: ev.kind, at: this.e.time };
       else if (ev.type === 'shot' && ev.by === u) this.shots++;
+      else if ((ev.type === 'rush' || ev.type === 'dive') && ev.by === u) this.acts++;
       verdict = ev.type === 'foul' && ev.by === u ? this.#stopped('fk') : this.task.judge(this, ev);
       if (verdict) break;
       if (ev.type === 'offside') verdict = this.#stopped('offside');
@@ -22319,8 +22882,8 @@ class FieldDrill {
     if (verdict) this.#decide(verdict);
   }
 
-  /** 自分の蹴ったボールが、まだだれのものにもなっていないか */
-  #rolling() { return !this.e.owner && Boolean(this.shots || this.sent); }
+  /** 自分の蹴ったボールか、自分のゴールへ打たれたボールが、まだだれのものにもなっていないか */
+  #rolling() { return !this.e.owner && Boolean(this.shots || this.sent || (this.keeping && this.e.shot)); }
 
   #stopped(type) {
     const [text, next] = OUTS[type];
@@ -22547,6 +23110,308 @@ class EasyInput {
 Object.assign($out, { EasyInput });
 },
 
+'js/input/goalie.js': ($out) => {
+// GKを操作するときの入力。場面ごとに、同じ指の動きの意味が変わる。
+//
+//   打たれた瞬間 : 跳ぶ方向へはじく（どこに触れていてもよい）。止まって見える場所をタップしても、そこへ跳ぶ
+//                  簡単操作は、はじいた瞬間に跳ぶ。テクニカル操作は、引いた長さがそのまま手を伸ばす距離で、指を離した瞬間に跳ぶ
+//   ふだん       : なぞる＝立ち位置を動かす。簡単操作はタップか前へはじくと飛び出し（もう一度で戻る）、テクニカル操作はボタン
+//   相手のPK     : なぞる＝ラインの上で動く。はじく＝蹴られる前に山を張る
+//   持っている   : はじく＝その方向へ投げる・強くはじくとパント。タップ＝安全な味方へ。テクニカル操作は「スロー」「パント」のボタンも使える
+const { clamp, hypot } = $use('js/core/util.js');
+
+const RADIUS = 46; // スティックを倒しきる距離（px）
+const TAP_DIST = 14;
+const TAP_TIME = 260; // これより短い接触はタップかはじき（ms）
+const FLICK_DIST = 24;
+const WAIT = 45; // 触れてからスティックが効くまで（ms）
+const HOT_SPEED = 950; // なぞっている途中で、そのままはじいたとみなす速さ（px/s）
+const MUTE = 180; // 打たれる前から触れていた指の動きを、跳ぶ指示として読まない時間（ms）。人が反応できるより前の動きなので、歩かせていた続き
+const DRAG_DIST = 20; // ボタンから引いて、向きを決めたとみなす距離（px）
+
+/** セーブの読み取り。GAIN=指を何px動かすと手が1m伸びるか（画面の端から端まで使わなくても、ポスト際まで届く長さ） */
+const SAVE = Object.freeze({ GAIN: 40, START: 40, WINDOW: 240, FULL: 138, HOLD: 200 });
+
+class GoalieInput {
+  /**
+   * @param el 画面いっぱいの描画面  @param pads {shot, pass, …} ボタンの要素  @param tech テクニカル操作か
+   * @param game () => {e, u}
+   * @param map {move({x,y}), flick(dx,dy)} 画面の向きをピッチの向きへ直す  body() → {x, y, s} GKの体の中心の画面上の位置と、そこでの1mのpx数
+   */
+  constructor(el, pads, tech, game, map) {
+    this.el = el; this.pads = pads; this.tech = tech; this.game = game; this.map = map;
+    this.enabled = false;
+    this.move = null;
+    this.actions = [];
+    this.stick = null; // 表示用 {ox, oy, x, y}
+    this.preview = null; this.pass = null; this.aim = null; this.miss = null; // ほかの入力と形をそろえるため
+    this.trail = null; // 指の軌跡 {pts, end:離した時刻}
+    this.reach = null; // 指を離したら手が届く場所 {x, z}（GKの体の中心から何m）
+    this.feed = null; // 指を離したときの配球 {kind:'throw'|'punt', x, y, hold}
+    this.fingers = new Map();
+    this.was = 'off';
+    this.off = [];
+    const on = (t, name, f) => { t.addEventListener(name, f, { passive: false }); this.off.push(() => t.removeEventListener(name, f)); };
+    const hear = (t, pad) => {
+      on(t, 'pointerdown', (ev) => this.#down(ev, t, pad));
+      on(t, 'pointermove', (ev) => this.#drag(ev));
+      for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) on(t, n, (ev) => this.#up(ev, n !== 'pointerup'));
+      for (const n of ['touchstart', 'touchmove', 'contextmenu']) on(t, n, (ev) => ev.preventDefault());
+    };
+    hear(el, null);
+    if (!tech) return;
+    for (const [key, b] of Object.entries(pads)) {
+      hear(b, key);
+      on(b, 'keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && !ev.repeat && this.enabled) { ev.preventDefault(); this.#button(key, null); } });
+    }
+  }
+
+  destroy() { for (const f of this.off) f(); this.off.length = 0; this.reset(); }
+
+  reset() {
+    this.fingers.clear();
+    this.move = null; this.stick = null; this.trail = null; this.reach = null; this.feed = null;
+    this.actions.length = 0;
+    for (const b of Object.values(this.pads)) b.classList.remove('down');
+  }
+
+  get aiming() { return false; }
+
+  /** いまの場面。'shot'=打たれて跳ぶまで flown=跳んだあと pk=相手のPKを待つ ball=手か足もとに持っている set=自分が蹴る再開 rush=飛び出し中 open=ふだん */
+  state() {
+    const { e, u } = this.game();
+    if (!u || e.phase !== 'play') return 'off';
+    const read = e.shot?.save?.read;
+    if (read) return read.done || read.cmd ? 'flown' : 'shot';
+    if (e.owner === u) return e.restart ? 'set' : 'ball';
+    if (e.restart) return e.restart.type === 'pk' && e.restart.team !== u.team ? 'pk' : 'wait';
+    if (u.down > 0) return 'flown';
+    return e.rush ? 'rush' : 'open';
+  }
+
+  /** ボタンの役割（technical.js の ROLES の名前） */
+  scene() {
+    const { e, u } = this.game();
+    const s = this.state();
+    if (s === 'ball') return u.toss ? 'off' : 'gkBall';
+    if (s === 'set') return 'gkSet';
+    if (s === 'rush') return 'gkRush';
+    return s === 'open' && e.owner?.team !== u.team && hypot(e.ball.x - u.x, e.ball.y - u.y) < 38 ? 'gkFoe' : 'off';
+  }
+
+  // ---- 指 -----------------------------------------------------------------------
+
+  #down(ev, target, pad) {
+    ev.preventDefault();
+    if (pad) ev.stopPropagation();
+    if (!this.enabled || this.fingers.size >= 3 || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+    try { target.setPointerCapture(ev.pointerId); } catch { /* 取得できなくても動作に支障はない */ }
+    const t = performance.now();
+    const taken = [...this.fingers.values()].some((q) => q.stick);
+    const left = ev.clientX < this.el.clientWidth * 0.5;
+    const p = { id: ev.pointerId, pad, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: t, pts: [{ x: ev.clientX, y: ev.clientY, t }], stick: !pad && !taken && (!this.tech || left), scene: pad ? this.scene() : null, walking: false, done: false, fresh: true, mute: 0 };
+    this.fingers.set(p.id, p);
+    if (pad) this.pads[pad].classList.add('down');
+    if (this.state() === 'shot') this.trail = { pts: p.pts, end: 0, kick: true };
+  }
+
+  #drag(ev) {
+    const p = this.fingers.get(ev.pointerId);
+    if (!p) return;
+    ev.preventDefault();
+    const now = performance.now();
+    p.x = ev.clientX; p.y = ev.clientY;
+    p.pts.push({ x: p.x, y: p.y, t: now });
+    if (p.pts.length > 90) p.pts.splice(0, p.pts.length - 90);
+    if (this.enabled && !p.done && this.state() === 'shot') { if (now < p.mute) this.#restart(p, now); else this.#swipe(p, now); }
+  }
+
+  /** 打たれたあとの指の動きを、跳ぶ指示として読む */
+  #swipe(p, now) {
+    if (this.tech && !p.stick) { // 狙いを引く指：いっぱいまで引いたら、離すのを待たずに跳ぶ
+      if (hypot(p.x - p.x0, p.y - p.y0) >= SAVE.FULL) this.#dive(p, p.x - p.x0, p.y - p.y0, now);
+      return;
+    }
+    const from = p.pts.find((q) => now - q.t <= SAVE.WINDOW) ?? p.pts[p.pts.length - 1];
+    const dx = p.x - from.x;
+    const dy = p.y - from.y;
+    if (hypot(dx, dy) >= (this.tech ? 60 : SAVE.START)) this.#dive(p, dx, dy, now);
+  }
+
+  #dive(p, dx, dy, now) {
+    if (this.trail) this.trail.end = now;
+    const l = hypot(dx, dy);
+    const k = this.tech ? 1 / SAVE.GAIN : Math.max(1 / SAVE.GAIN, 0.6 / l); // 簡単操作では向きだけを使う
+    this.#order(p, dx * k, -dy * k);
+  }
+
+  #order(p, x, z) {
+    p.done = true;
+    this.reach = null;
+    const { u } = this.game();
+    this.#push({ type: 'save', x: x * (u?.dir ?? 1), z, tap: false });
+  }
+
+  /** 画面の場所をタップ：GKから見たその場所へ跳ぶ */
+  #touchAt(p) {
+    const g = this.map.body();
+    if (!g) return;
+    const x = (p.x - g.x) / g.s;
+    const z = (g.y - p.y) / g.s;
+    if (hypot(x, z) < 0.42) { p.done = true; this.#push({ type: 'save', x: 0, z: 0, tap: true }); return; } // 自分に触れたら、正面で構える
+    const far = hypot(x, z);
+    const k = this.tech ? 1 : Math.max(1, 0.6 / far);
+    this.#order(p, x * k, z * k);
+  }
+
+  #up(ev, cancelled) {
+    const p = this.fingers.get(ev.pointerId);
+    if (!p) return;
+    this.fingers.delete(p.id);
+    if (p.pad) this.pads[p.pad].classList.remove('down');
+    if (p.stick) { this.move = null; this.stick = null; }
+    this.feed = null;
+    this.reach = null;
+    const now = performance.now();
+    if (this.trail && !this.trail.end) this.trail.end = now;
+    if (cancelled || !this.enabled || p.done) return;
+    const s = this.state();
+    if (s === 'shot' && now < p.mute) return;
+    const dx = p.x - p.x0;
+    const dy = p.y - p.y0;
+    const d = hypot(dx, dy);
+    const dur = now - p.t0;
+    if (s === 'shot') {
+      if (d < TAP_DIST) { if (p.fresh) this.#touchAt(p); } else if (this.tech ? !p.stick || d >= SAVE.START : d >= FLICK_DIST) this.#dive(p, dx, dy, now);
+      return;
+    }
+    if (p.pad) { this.#button(p.pad, p); return; }
+    if (s === 'flown' || s === 'wait' || s === 'off') return;
+    const flick = this.#flickOf(p, dx, dy, d, dur, now);
+    if (s === 'pk') { if (flick) this.#order(p, flick.dx / SAVE.GAIN * flick.gain, -flick.dy / SAVE.GAIN * flick.gain); return; }
+    if (s === 'ball' || s === 'set') {
+      if (flick) { const g = this.map.flick(flick.dx, flick.dy); this.#push({ type: 'flick', x: g.x, y: g.y, power: flick.power }); } else if (d < TAP_DIST && dur < TAP_TIME) this.#push({ type: 'tap' });
+      return;
+    }
+    if (this.tech) return; // 飛び出しは、ボタンだけで出す（なぞり始めの指で、出すぎないように）
+    if (d < TAP_DIST ? dur < TAP_TIME : flick && !p.walking && (s === 'rush' || flick.dy < -Math.abs(flick.dx) * 0.6)) this.#push({ type: 'rush' });
+  }
+
+  /** はじいたか。短い接触か、なぞっていた指を最後に速く動かしたときだけ */
+  #flickOf(p, dx, dy, d, dur, now) {
+    if (dur < TAP_TIME + 80 && d >= FLICK_DIST) return { dx, dy, power: powerOf((d / Math.max(30, dur)) * 1000), gain: clamp(d / 60, 0.8, 1.6) };
+    const recent = p.pts.filter((q) => now - q.t < 95);
+    if (recent.length < 2) return null;
+    const a = recent[0];
+    const rx = p.x - a.x;
+    const ry = p.y - a.y;
+    const r = hypot(rx, ry);
+    const v = (r / Math.max(16, now - a.t)) * 1000;
+    return r > 34 && v > HOT_SPEED ? { dx: rx, dy: ry, power: powerOf(v), gain: clamp(r / 40, 0.8, 1.6) } : null;
+  }
+
+  // ---- ボタン（テクニカル操作） ---------------------------------------------------
+
+  #button(key, p) {
+    const s = this.scene();
+    if (p && p.scene !== s && !(p.scene?.startsWith('gk') && s === 'gkBall')) return; // 押している間に場面が変わった
+    if (s === 'gkFoe' || s === 'gkRush') { if (key === 'shot') this.#push({ type: 'rush' }); return; }
+    if (s === 'gkBall' || s === 'gkSet') { const f = this.#feedOf(key, p); if (f) this.#push({ type: f.kind, x: f.x, y: f.y, hold: f.hold }); }
+  }
+
+  /** ボタンの引き方と長さから決まる配球。引いていなければ、スティックの向き */
+  #feedOf(key, p) {
+    const kind = key === 'shot' ? 'punt' : key === 'pass' ? 'throw' : null;
+    if (!kind) return null;
+    const dx = p ? p.x - p.x0 : 0;
+    const dy = p ? p.y - p.y0 : 0;
+    const d = hypot(dx, dy) > DRAG_DIST ? this.map.flick(dx, dy) : this.move && hypot(this.move.x, this.move.y) > 0.2 ? this.move : null;
+    return { kind, x: d?.x ?? 0, y: d?.y ?? 0, hold: p ? clamp((performance.now() - p.t0 - 90) / 720, 0, 1) : 0.5 };
+  }
+
+  #push(a) { if (this.actions.length < 3) this.actions.push(a); }
+
+  // ---- 毎コマ ---------------------------------------------------------------------
+
+  update() {
+    const now = performance.now();
+    const s = this.state();
+    if (this.trail?.end && now - this.trail.end > 450) this.trail = null;
+    if ((s === 'shot') !== (this.was === 'shot')) this.#rebase(now, s === 'shot');
+    this.was = s;
+    this.reach = null;
+    this.feed = null;
+    if (s === 'shot') { this.#aimSave(now); this.#walk(now, this.tech); return; }
+    if (s === 'ball' || s === 'set') this.#aimFeed(now);
+    this.#walk(now, true);
+  }
+
+  /** 打たれた瞬間に触れていた指は、いまの場所を起点にし直す。歩かせていた指の動きを、跳ぶ指示と読みちがえないため */
+  #rebase(now, shot) {
+    for (const p of this.fingers.values()) {
+      Object.assign(p, { walking: false, done: false, fresh: false, mute: shot ? now + MUTE : 0 });
+      this.#restart(p, now);
+      if (shot) this.trail = { pts: p.pts, end: 0, kick: true };
+    }
+  }
+
+  /** いまの場所を、指の動きの起点にする */
+  #restart(p, now) {
+    p.x0 = p.x; p.y0 = p.y; p.t0 = now;
+    p.pts.length = 0;
+    p.pts.push({ x: p.x, y: p.y, t: now });
+  }
+
+  #aimSave(now) {
+    for (const p of this.fingers.values()) {
+      if (p.done || (this.tech && p.stick)) continue;
+      const d = hypot(p.x - p.x0, p.y - p.y0);
+      if (p.fresh && d < TAP_DIST) { if (now - p.t0 > SAVE.HOLD && !this.tech) this.#touchAt(p); continue; } // 押さえたままでも、タップと同じに扱う
+      if (this.tech && d >= TAP_DIST) this.reach = { x: (p.x - p.x0) / SAVE.GAIN, z: -(p.y - p.y0) / SAVE.GAIN };
+    }
+  }
+
+  /** 指を離したら、どこへ配るか（表示用） */
+  #aimFeed(now) {
+    for (const p of this.fingers.values()) {
+      if (p.pad) { this.feed = this.#feedOf(p.pad, p); if (this.feed) return; continue; }
+      const dx = p.x - p.x0;
+      const dy = p.y - p.y0;
+      const d = hypot(dx, dy);
+      if (d < 12 || now - p.t0 > TAP_TIME + 80) continue;
+      const g = this.map.flick(dx, dy);
+      const power = powerOf((d / Math.max(50, now - p.t0)) * 1000);
+      this.feed = { kind: power < 0.52 ? 'throw' : 'punt', x: g.x, y: g.y, hold: clamp((power - 0.5) * 2, 0, 1) };
+      return;
+    }
+  }
+
+  /** 立ち位置のスティック */
+  #walk(now, on) {
+    const p = on ? [...this.fingers.values()].find((q) => q.stick) : null;
+    this.move = null;
+    this.stick = null;
+    if (!p) return;
+    // 持っているときと、相手のPKを待つときは、はじく指かもしれないので、少し長く待つ
+    if (!p.walking) { if (now - p.t0 < (['ball', 'set', 'pk'].includes(this.was) ? TAP_TIME : WAIT)) return; p.walking = true; }
+    const dx = p.x - p.x0;
+    const dy = p.y - p.y0;
+    const d = hypot(dx, dy);
+    if (d > RADIUS * 1.5) { const k = (d - RADIUS * 1.5) / d; p.x0 += dx * k; p.y0 += dy * k; } // 離れすぎたら中心を引きずる
+    const nx = (p.x - p.x0) / RADIUS;
+    const ny = (p.y - p.y0) / RADIUS;
+    const l = hypot(nx, ny);
+    const k = l > 1 ? 1 / l : 1;
+    if (l < 0.12) { this.stick = { ox: p.x0, oy: p.y0, x: p.x, y: p.y }; return; }
+    this.move = this.map.move({ x: nx * k, y: -ny * k });
+    this.stick = { ox: p.x0, oy: p.y0, x: p.x0 + nx * k * RADIUS, y: p.y0 + ny * k * RADIUS };
+  }
+}
+
+const powerOf = (v) => clamp((v - 260) / 1750, 0.12, 1);
+Object.assign($out, { SAVE, GoalieInput });
+},
+
 'js/ui/screens/drill-field.js': ($out) => {
 Object.assign($out, { fieldScreen });
 // 試合と同じ操作で行う特訓の画面。ボタンも、指の読み取りも、カメラも、時間の流れも、試合の画面と同じものを使う。
@@ -22571,6 +23436,7 @@ const { clamp } = $use('js/core/util.js');
 const { FieldDrill } = $use('js/drill/field.js');
 const { EasyInput } = $use('js/input/easy.js');
 const { TechInput } = $use('js/input/technical.js');
+const { GoalieInput } = $use('js/input/goalie.js');
 const { Kick } = $use('js/match/kamiashi.js');
 const { sfx, buzz } = $use('js/audio/sound.js');
 
@@ -22582,19 +23448,27 @@ const RULES = Object.freeze({
     shoot: [['ゴールが近いと「シュート」になる', '押して離すと、光った隅へ飛ぶ'], ['押したまま引いて、離す', '引いた側の隅へ飛ぶ'], ['ボールが来る前に、押しておく', '触れた瞬間に打つ']],
     curve: [['ボタンを押して、離す', '光っている味方か、隅へ飛ぶ'], ['押したまま引いて、離す', '引いた向きの味方や隅へ飛ぶ'], ['小さいボタンは「パス」', 'シュートを打てる所でも、味方へつなげる']],
     defend: [['走って近づき、「奪う」を押す', '近いほど、奪いやすい'], ['「奪う」を押したままにする', '自動で寄せ続ける'], ['「奪う」を引いて、離す', '引いた向きへ滑りこむ']],
+    one: [['画面をタップすると、飛び出す', 'もう一度タップすると、戻る'], ['打たれたら、来る方向へはじく', 'はじいた側へ跳ぶ'], ['画面をなぞって、動く', '近づいて、打つコースを狭くする']],
+    high: [['蹴られたら、タップ', '落ちる所へ飛び出して、つかむ'], ['遠い球には、出ない', '残って、来る方向へはじく'], ['画面をなぞって、動く', '蹴られる前に、立つ所を選ぶ']],
+    feed: [['画面をタップする', '近くの安全な味方へ渡す'], ['軽くはじく', 'はじいた向きの味方へ投げる'], ['強くはじく', '遠くへ蹴る']],
   }),
   tech: Object.freeze({
     pass: [['「パス」と「スルー」', 'スルーは、走る味方の前へ出る'], ['押したまま引いて、離す', '引いた向きの味方へ出る'], ['ボールがないときは「呼ぶ」「裏へ」', '足もとか、走りこむ先で受ける']],
     duel: [['画面の左をなぞって、走る', '小さく倒すと、細かいドリブル'], ['右側をはじく', '横へはダブルタッチ　後ろへは切り返し'], ['DFの少し手前で、向きを変える', 'まっすぐ当たると、奪われる']],
     shoot: [['「シュート」で構える', 'そのあと、ボールから上へはじいて打つ'], ['はじく向きと弧で狙う', '速いほど強く高く、弧を描くと曲がる'], ['来るボールへ、先にはじく', '触れた瞬間に打つ']],
     defend: [['走って近づき、「寄せる」を押す', '近いほど、奪いやすい'], ['「タックル」で滑りこむ', '外すと、置いていかれる'], ['相手の行く先へ走る', '正面に立つと、止めやすい']],
+    one: [['「飛び出す」と「戻る」', '出たあと、もう一度押すと戻る'], ['打たれたら、引いて離す', '引いた長さだけ、手が伸びる'], ['画面の左をなぞって、動く', '近づいて、打つコースを狭くする']],
+    high: [['蹴られたら、「飛び出す」', '落ちる所へ出て、つかむ'], ['遠い球には、出ない', '残って、跳ぶ先へ引いて離す'], ['画面の左をなぞって、動く', '蹴られる前に、立つ所を選ぶ']],
+    feed: [['「スロー」と「パント」', '手で投げるか、足で遠くへ蹴る'], ['押したまま引いて、離す', '引いた向きの味方へ出る'], ['「パント」を長く押す', '長いほど、遠くへ飛ぶ']],
   }),
 });
-const NOTE = '試合と同じボタンで、8つの課題に挑む。できなければ、もう1回だけやり直せる。';
+const note = (what) => `試合と同じ${what}で、8つの課題に挑む。できなければ、もう1回だけやり直せる。`;
 const GPU_WAIT = '3Dの描画が止まっています';
 // お手本の指が触れはじめる場所（画面の幅と高さの割合）。走る指はボタンのない側、はじく指は右手の側の、ボタンより上
 const STICK = Object.freeze({ x: 0.27, y: 0.7 });
 const FLICK = Object.freeze({ x: 0.6, y: 0.74 });
+// 自分がGKのとき。どこに触れてもよいので、ゴールの前に立つ自分に重ならないように、下のほうで見せる
+const LOW = Object.freeze({ tap: Object.freeze({ x: 0.5, y: 0.9 }), run: Object.freeze({ x: STICK.x, y: 0.84 }), flick: Object.freeze({ x: 0.56, y: 0.9 }) });
 
 /** @param params {kind, menuId, loadId}  @param menu 選んだ練習 */
 function fieldScreen(app, params, menu) {
@@ -22604,6 +23478,7 @@ function fieldScreen(app, params, menu) {
   const spec = DRILLS[kind];
   const club = getClub(c.clubId);
   const tech = st.control === 'tech';
+  const keeper = c.player.pos === 'GK'; // GKの操作は、簡単操作ではボタンを使わない
   const other = menu.other ? footName(otherFoot(c.player.foot)) : null; // 逆足だけで蹴る練習
   const title = other ? `${other}だけの${spec.name}` : spec.name;
   const setup = L.drillSetup(c, kind, menu);
@@ -22624,7 +23499,7 @@ function fieldScreen(app, params, menu) {
   const task = l('div.task', { 'aria-live': 'polite' }, h('p', name, flag), how, l('div.clock', { 'aria-hidden': 'true' }, left));
   const cut = h('div.cut', { 'aria-hidden': 'true' });
   const top = l('div.drill-hud', board.parts, task);
-  const el = h('main.screen.match.lf-field', { class: tech ? 'tech' : 'easy' }, canvas, hud.el, hud.stickEl, coach.el, top, board.pop, cut);
+  const el = h('main.screen.match.lf-field', { class: tech ? 'tech' : keeper ? 'keeper' : 'easy' }, canvas, hud.el, hud.stickEl, coach.el, top, board.pop, cut);
 
   let drill = null;
   let view = null;
@@ -22657,7 +23532,14 @@ function fieldScreen(app, params, menu) {
       case 'shot': sfx.kick(1); if (mine) { buzz(18, st.vibrate); impact.hit(shotForce(ev.kmh)); view.shake(shotForce(ev.kmh) * 0.6); } break;
       case 'aim': sfx.heart(); break;
       case 'feint': if (mine) sfx.touch(); break;
-      case 'save': sfx.touch(); sfx.gasp(); break;
+      case 'save':
+        if (!ev.me) { sfx.touch(); sfx.gasp(); break; }
+        sfx.tackle(); sfx.cheer(ev.big ? 0.4 : 0.2);
+        buzz(ev.big ? [35, 30, 60] : 26, st.vibrate); impact.hit(ev.big ? 1 : 0.6); view.clash(ev.big ? 0.9 : 0.5);
+        break;
+      case 'dive': if (mine) { sfx.touch(); buzz(10, st.vibrate); } break;
+      case 'claim': if (mine) { sfx.tackle(); buzz(24, st.vibrate); impact.hit(0.55); view.clash(0.45); } break;
+      case 'sweep': if (mine) { sfx.tackle(); buzz(20, st.vibrate); } break;
       case 'tip': case 'miss': sfx.gasp(); break;
       case 'post': sfx.post(); sfx.gasp(); view.shake(0.8); impact.hit(0.8); buzz(25, st.vibrate); break;
       case 'tackle': sfx.tackle(); if (mine || ev.on === u) { buzz(22, st.vibrate); impact.hit(0.6); view.clash(0.5); } break;
@@ -22721,8 +23603,9 @@ function fieldScreen(app, params, menu) {
     const { act, key, to } = t.coach;
     const u = e.user;
     const lefty = st.hand === 'left' && !tech;
-    if (act === 'run') { const [dx, dy] = toward(u, to); return { act, x: view.w * (lefty ? 1 - STICK.x : STICK.x), y: view.h * STICK.y, dx, dy }; }
-    if (act === 'flick') { const [dx, dy] = toward(u, to); const x = view.w * FLICK.x; return { act, x, y: Math.min(view.h * FLICK.y, roof(x) - 24), dx, dy }; }
+    if (act === 'run') { const [dx, dy] = toward(u, to); const at = keeper ? LOW.run : STICK; return { act, x: view.w * (lefty ? 1 - at.x : at.x), y: view.h * at.y, dx, dy }; }
+    if (act === 'tap') return { act, x: view.w * LOW.tap.x, y: view.h * LOW.tap.y };
+    if (act === 'flick' || act === 'toss') { const [dx, dy] = toward(u, to); const at = keeper ? LOW.flick : FLICK; const x = view.w * at.x; return { act, x, y: Math.min(view.h * at.y, roof(x) - 24), dx, dy }; }
     const b = (tech ? hud.pads : hud.keys)[key];
     if (b.classList.contains('none')) return null;
     const r = b.getBoundingClientRect();
@@ -22764,18 +23647,28 @@ function fieldScreen(app, params, menu) {
     overlay(dt, live);
   }
 
-  function overlay(dt, live) {
+  /** スローの残り0〜1。スローでなければ null（試合の画面と同じ） */
+  function slowness() {
     const { e, session } = drill;
+    const u = e.user;
+    if (!keeper) return e.owner === u && !e.restart && (!tech || e.aim) ? session.focus : null;
+    const read = e.shot?.save?.read;
+    if (read && !read.done && !read.cmd) return 1 - read.k;
+    return e.owner === u && !e.restart && u.grip && !u.toss && session.scale < 0.9 && (!tech || e.aim) ? session.focus : null;
+  }
+
+  function overlay(dt, live) {
+    const { e } = drill;
     hud.hint(live && drill.phase === 'live' ? drill.task.hint?.(drill) ?? '' : '');
-    const slowing = live && drill.phase === 'live' && session.useFocus && e.owner === e.user && !e.restart && (!tech || Boolean(e.aim));
-    hud.slow(slowing ? session.focus : null);
+    hud.slow(live && drill.phase === 'live' && drill.session.useFocus ? slowness() : null);
     hud.stick(live ? input.stick : null);
     hud.pointer(live ? view.pointer : null);
     const aiming = tech && live && input.aiming;
     if (tech) {
       hud.scene(!live ? 'off' : drill.task.run ? 'run' : input.scene());
-      hud.trail(live ? input.trail : null, Kick.flickHeight(view.h, input.safeTop ?? 0, globalThis.innerHeight));
-    } else hud.key(live ? keys() : null);
+    } else if (!keeper) hud.key(live ? keys() : null);
+    if (tech || keeper) hud.trail(live ? input.trail : null, Kick.flickHeight(view.h, input.safeTop ?? 0, globalThis.innerHeight));
+    el.classList.toggle('saving', Boolean(keeper && e.shot?.save?.read)); // 自分がGKで、打たれている間
     el.classList.toggle('aiming', aiming);
     el.classList.toggle('can-cancel', aiming && !e.restart);
     left.style.transform = `scaleX(${drill.phase === 'live' ? clamp(1 - drill.t / drill.task.limit, 0, 1).toFixed(3) : 1})`;
@@ -22802,8 +23695,9 @@ function fieldScreen(app, params, menu) {
     const { rig } = view;
     const { e } = drill;
     const map = { move: (m) => rig.mapMove(m), flick: (dx, dy) => rig.mapFlick(e.ball, dx, dy) };
-    input = tech
-      ? new TechInput(canvas, hud.pads, () => ({ e, u: e.user }), { ...map, ballY: () => rig.project(e.ball.x, e.ball.y, e.ball.z + 0.11)?.y ?? view.h * 0.7, aim: (dx, dy) => rig.aimAt(e.ball, e.user.dir, dx, dy) })
+    const now = () => ({ e, u: e.user });
+    input = keeper ? new GoalieInput(canvas, hud.pads, tech, now, { ...map, body: () => rig.project(e.user.x, e.user.y, 1.05) }) : tech
+      ? new TechInput(canvas, hud.pads, now, { ...map, ballY: () => rig.project(e.ball.x, e.ball.y, e.ball.z + 0.11)?.y ?? view.h * 0.7, aim: (dx, dy) => rig.aimAt(e.ball, e.user.dir, dx, dy) })
       : new EasyInput(canvas, hud.keys, () => e.plan, map);
     if (tech) hud.key(null);
     view.setCamera(st);
@@ -22811,7 +23705,7 @@ function fieldScreen(app, params, menu) {
     ro.observe(canvas);
     for (const ev of drill.drain()) onEvent(ev); // 1つ目の課題の並び
     const weak = other ? `逆足精度${Math.floor(accValue(c.player.weak.acc))}　上げるほど、狙いどおりに飛ぶ。` : '';
-    shell.open(drill, advance, { rules: RULES[tech ? 'tech' : 'easy'][kind], note: weak || NOTE });
+    shell.open(drill, advance, { rules: RULES[tech ? 'tech' : 'easy'][kind], note: weak || note(keeper && !tech ? '指の動き' : 'ボタン') });
   })();
   ready.catch(app.crash);
 
@@ -23393,308 +24287,6 @@ class SaveDrill {
 Object.assign($out, { SaveDrill });
 },
 
-'js/input/goalie.js': ($out) => {
-// GKを操作するときの入力。場面ごとに、同じ指の動きの意味が変わる。
-//
-//   打たれた瞬間 : 跳ぶ方向へはじく（どこに触れていてもよい）。止まって見える場所をタップしても、そこへ跳ぶ
-//                  簡単操作は、はじいた瞬間に跳ぶ。テクニカル操作は、引いた長さがそのまま手を伸ばす距離で、指を離した瞬間に跳ぶ
-//   ふだん       : なぞる＝立ち位置を動かす。簡単操作はタップか前へはじくと飛び出し（もう一度で戻る）、テクニカル操作はボタン
-//   相手のPK     : なぞる＝ラインの上で動く。はじく＝蹴られる前に山を張る
-//   持っている   : はじく＝その方向へ投げる・強くはじくとパント。タップ＝安全な味方へ。テクニカル操作は「スロー」「パント」のボタンも使える
-const { clamp, hypot } = $use('js/core/util.js');
-
-const RADIUS = 46; // スティックを倒しきる距離（px）
-const TAP_DIST = 14;
-const TAP_TIME = 260; // これより短い接触はタップかはじき（ms）
-const FLICK_DIST = 24;
-const WAIT = 45; // 触れてからスティックが効くまで（ms）
-const HOT_SPEED = 950; // なぞっている途中で、そのままはじいたとみなす速さ（px/s）
-const MUTE = 180; // 打たれる前から触れていた指の動きを、跳ぶ指示として読まない時間（ms）。人が反応できるより前の動きなので、歩かせていた続き
-const DRAG_DIST = 20; // ボタンから引いて、向きを決めたとみなす距離（px）
-
-/** セーブの読み取り。GAIN=指を何px動かすと手が1m伸びるか（画面の端から端まで使わなくても、ポスト際まで届く長さ） */
-const SAVE = Object.freeze({ GAIN: 40, START: 40, WINDOW: 240, FULL: 138, HOLD: 200 });
-
-class GoalieInput {
-  /**
-   * @param el 画面いっぱいの描画面  @param pads {shot, pass, …} ボタンの要素  @param tech テクニカル操作か
-   * @param game () => {e, u}
-   * @param map {move({x,y}), flick(dx,dy)} 画面の向きをピッチの向きへ直す  body() → {x, y, s} GKの体の中心の画面上の位置と、そこでの1mのpx数
-   */
-  constructor(el, pads, tech, game, map) {
-    this.el = el; this.pads = pads; this.tech = tech; this.game = game; this.map = map;
-    this.enabled = false;
-    this.move = null;
-    this.actions = [];
-    this.stick = null; // 表示用 {ox, oy, x, y}
-    this.preview = null; this.pass = null; this.aim = null; this.miss = null; // ほかの入力と形をそろえるため
-    this.trail = null; // 指の軌跡 {pts, end:離した時刻}
-    this.reach = null; // 指を離したら手が届く場所 {x, z}（GKの体の中心から何m）
-    this.feed = null; // 指を離したときの配球 {kind:'throw'|'punt', x, y, hold}
-    this.fingers = new Map();
-    this.was = 'off';
-    this.off = [];
-    const on = (t, name, f) => { t.addEventListener(name, f, { passive: false }); this.off.push(() => t.removeEventListener(name, f)); };
-    const hear = (t, pad) => {
-      on(t, 'pointerdown', (ev) => this.#down(ev, t, pad));
-      on(t, 'pointermove', (ev) => this.#drag(ev));
-      for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) on(t, n, (ev) => this.#up(ev, n !== 'pointerup'));
-      for (const n of ['touchstart', 'touchmove', 'contextmenu']) on(t, n, (ev) => ev.preventDefault());
-    };
-    hear(el, null);
-    if (!tech) return;
-    for (const [key, b] of Object.entries(pads)) {
-      hear(b, key);
-      on(b, 'keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && !ev.repeat && this.enabled) { ev.preventDefault(); this.#button(key, null); } });
-    }
-  }
-
-  destroy() { for (const f of this.off) f(); this.off.length = 0; this.reset(); }
-
-  reset() {
-    this.fingers.clear();
-    this.move = null; this.stick = null; this.trail = null; this.reach = null; this.feed = null;
-    this.actions.length = 0;
-    for (const b of Object.values(this.pads)) b.classList.remove('down');
-  }
-
-  get aiming() { return false; }
-
-  /** いまの場面。'shot'=打たれて跳ぶまで flown=跳んだあと pk=相手のPKを待つ ball=手か足もとに持っている set=自分が蹴る再開 rush=飛び出し中 open=ふだん */
-  state() {
-    const { e, u } = this.game();
-    if (!u || e.phase !== 'play') return 'off';
-    const read = e.shot?.save?.read;
-    if (read) return read.done || read.cmd ? 'flown' : 'shot';
-    if (e.owner === u) return e.restart ? 'set' : 'ball';
-    if (e.restart) return e.restart.type === 'pk' && e.restart.team !== u.team ? 'pk' : 'wait';
-    if (u.down > 0) return 'flown';
-    return e.rush ? 'rush' : 'open';
-  }
-
-  /** ボタンの役割（technical.js の ROLES の名前） */
-  scene() {
-    const { e, u } = this.game();
-    const s = this.state();
-    if (s === 'ball') return u.toss ? 'off' : 'gkBall';
-    if (s === 'set') return 'gkSet';
-    if (s === 'rush') return 'gkRush';
-    return s === 'open' && e.owner?.team !== u.team && hypot(e.ball.x - u.x, e.ball.y - u.y) < 38 ? 'gkFoe' : 'off';
-  }
-
-  // ---- 指 -----------------------------------------------------------------------
-
-  #down(ev, target, pad) {
-    ev.preventDefault();
-    if (pad) ev.stopPropagation();
-    if (!this.enabled || this.fingers.size >= 3 || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
-    try { target.setPointerCapture(ev.pointerId); } catch { /* 取得できなくても動作に支障はない */ }
-    const t = performance.now();
-    const taken = [...this.fingers.values()].some((q) => q.stick);
-    const left = ev.clientX < this.el.clientWidth * 0.5;
-    const p = { id: ev.pointerId, pad, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: t, pts: [{ x: ev.clientX, y: ev.clientY, t }], stick: !pad && !taken && (!this.tech || left), scene: pad ? this.scene() : null, walking: false, done: false, fresh: true, mute: 0 };
-    this.fingers.set(p.id, p);
-    if (pad) this.pads[pad].classList.add('down');
-    if (this.state() === 'shot') this.trail = { pts: p.pts, end: 0, kick: true };
-  }
-
-  #drag(ev) {
-    const p = this.fingers.get(ev.pointerId);
-    if (!p) return;
-    ev.preventDefault();
-    const now = performance.now();
-    p.x = ev.clientX; p.y = ev.clientY;
-    p.pts.push({ x: p.x, y: p.y, t: now });
-    if (p.pts.length > 90) p.pts.splice(0, p.pts.length - 90);
-    if (this.enabled && !p.done && this.state() === 'shot') { if (now < p.mute) this.#restart(p, now); else this.#swipe(p, now); }
-  }
-
-  /** 打たれたあとの指の動きを、跳ぶ指示として読む */
-  #swipe(p, now) {
-    if (this.tech && !p.stick) { // 狙いを引く指：いっぱいまで引いたら、離すのを待たずに跳ぶ
-      if (hypot(p.x - p.x0, p.y - p.y0) >= SAVE.FULL) this.#dive(p, p.x - p.x0, p.y - p.y0, now);
-      return;
-    }
-    const from = p.pts.find((q) => now - q.t <= SAVE.WINDOW) ?? p.pts[p.pts.length - 1];
-    const dx = p.x - from.x;
-    const dy = p.y - from.y;
-    if (hypot(dx, dy) >= (this.tech ? 60 : SAVE.START)) this.#dive(p, dx, dy, now);
-  }
-
-  #dive(p, dx, dy, now) {
-    if (this.trail) this.trail.end = now;
-    const l = hypot(dx, dy);
-    const k = this.tech ? 1 / SAVE.GAIN : Math.max(1 / SAVE.GAIN, 0.6 / l); // 簡単操作では向きだけを使う
-    this.#order(p, dx * k, -dy * k);
-  }
-
-  #order(p, x, z) {
-    p.done = true;
-    this.reach = null;
-    const { u } = this.game();
-    this.#push({ type: 'save', x: x * (u?.dir ?? 1), z, tap: false });
-  }
-
-  /** 画面の場所をタップ：GKから見たその場所へ跳ぶ */
-  #touchAt(p) {
-    const g = this.map.body();
-    if (!g) return;
-    const x = (p.x - g.x) / g.s;
-    const z = (g.y - p.y) / g.s;
-    if (hypot(x, z) < 0.42) { p.done = true; this.#push({ type: 'save', x: 0, z: 0, tap: true }); return; } // 自分に触れたら、正面で構える
-    const far = hypot(x, z);
-    const k = this.tech ? 1 : Math.max(1, 0.6 / far);
-    this.#order(p, x * k, z * k);
-  }
-
-  #up(ev, cancelled) {
-    const p = this.fingers.get(ev.pointerId);
-    if (!p) return;
-    this.fingers.delete(p.id);
-    if (p.pad) this.pads[p.pad].classList.remove('down');
-    if (p.stick) { this.move = null; this.stick = null; }
-    this.feed = null;
-    this.reach = null;
-    const now = performance.now();
-    if (this.trail && !this.trail.end) this.trail.end = now;
-    if (cancelled || !this.enabled || p.done) return;
-    const s = this.state();
-    if (s === 'shot' && now < p.mute) return;
-    const dx = p.x - p.x0;
-    const dy = p.y - p.y0;
-    const d = hypot(dx, dy);
-    const dur = now - p.t0;
-    if (s === 'shot') {
-      if (d < TAP_DIST) { if (p.fresh) this.#touchAt(p); } else if (this.tech ? !p.stick || d >= SAVE.START : d >= FLICK_DIST) this.#dive(p, dx, dy, now);
-      return;
-    }
-    if (p.pad) { this.#button(p.pad, p); return; }
-    if (s === 'flown' || s === 'wait' || s === 'off') return;
-    const flick = this.#flickOf(p, dx, dy, d, dur, now);
-    if (s === 'pk') { if (flick) this.#order(p, flick.dx / SAVE.GAIN * flick.gain, -flick.dy / SAVE.GAIN * flick.gain); return; }
-    if (s === 'ball' || s === 'set') {
-      if (flick) { const g = this.map.flick(flick.dx, flick.dy); this.#push({ type: 'flick', x: g.x, y: g.y, power: flick.power }); } else if (d < TAP_DIST && dur < TAP_TIME) this.#push({ type: 'tap' });
-      return;
-    }
-    if (this.tech) return; // 飛び出しは、ボタンだけで出す（なぞり始めの指で、出すぎないように）
-    if (d < TAP_DIST ? dur < TAP_TIME : flick && !p.walking && (s === 'rush' || flick.dy < -Math.abs(flick.dx) * 0.6)) this.#push({ type: 'rush' });
-  }
-
-  /** はじいたか。短い接触か、なぞっていた指を最後に速く動かしたときだけ */
-  #flickOf(p, dx, dy, d, dur, now) {
-    if (dur < TAP_TIME + 80 && d >= FLICK_DIST) return { dx, dy, power: powerOf((d / Math.max(30, dur)) * 1000), gain: clamp(d / 60, 0.8, 1.6) };
-    const recent = p.pts.filter((q) => now - q.t < 95);
-    if (recent.length < 2) return null;
-    const a = recent[0];
-    const rx = p.x - a.x;
-    const ry = p.y - a.y;
-    const r = hypot(rx, ry);
-    const v = (r / Math.max(16, now - a.t)) * 1000;
-    return r > 34 && v > HOT_SPEED ? { dx: rx, dy: ry, power: powerOf(v), gain: clamp(r / 40, 0.8, 1.6) } : null;
-  }
-
-  // ---- ボタン（テクニカル操作） ---------------------------------------------------
-
-  #button(key, p) {
-    const s = this.scene();
-    if (p && p.scene !== s && !(p.scene?.startsWith('gk') && s === 'gkBall')) return; // 押している間に場面が変わった
-    if (s === 'gkFoe' || s === 'gkRush') { if (key === 'shot') this.#push({ type: 'rush' }); return; }
-    if (s === 'gkBall' || s === 'gkSet') { const f = this.#feedOf(key, p); if (f) this.#push({ type: f.kind, x: f.x, y: f.y, hold: f.hold }); }
-  }
-
-  /** ボタンの引き方と長さから決まる配球。引いていなければ、スティックの向き */
-  #feedOf(key, p) {
-    const kind = key === 'shot' ? 'punt' : key === 'pass' ? 'throw' : null;
-    if (!kind) return null;
-    const dx = p ? p.x - p.x0 : 0;
-    const dy = p ? p.y - p.y0 : 0;
-    const d = hypot(dx, dy) > DRAG_DIST ? this.map.flick(dx, dy) : this.move && hypot(this.move.x, this.move.y) > 0.2 ? this.move : null;
-    return { kind, x: d?.x ?? 0, y: d?.y ?? 0, hold: p ? clamp((performance.now() - p.t0 - 90) / 720, 0, 1) : 0.5 };
-  }
-
-  #push(a) { if (this.actions.length < 3) this.actions.push(a); }
-
-  // ---- 毎コマ ---------------------------------------------------------------------
-
-  update() {
-    const now = performance.now();
-    const s = this.state();
-    if (this.trail?.end && now - this.trail.end > 450) this.trail = null;
-    if ((s === 'shot') !== (this.was === 'shot')) this.#rebase(now, s === 'shot');
-    this.was = s;
-    this.reach = null;
-    this.feed = null;
-    if (s === 'shot') { this.#aimSave(now); this.#walk(now, this.tech); return; }
-    if (s === 'ball' || s === 'set') this.#aimFeed(now);
-    this.#walk(now, true);
-  }
-
-  /** 打たれた瞬間に触れていた指は、いまの場所を起点にし直す。歩かせていた指の動きを、跳ぶ指示と読みちがえないため */
-  #rebase(now, shot) {
-    for (const p of this.fingers.values()) {
-      Object.assign(p, { walking: false, done: false, fresh: false, mute: shot ? now + MUTE : 0 });
-      this.#restart(p, now);
-      if (shot) this.trail = { pts: p.pts, end: 0, kick: true };
-    }
-  }
-
-  /** いまの場所を、指の動きの起点にする */
-  #restart(p, now) {
-    p.x0 = p.x; p.y0 = p.y; p.t0 = now;
-    p.pts.length = 0;
-    p.pts.push({ x: p.x, y: p.y, t: now });
-  }
-
-  #aimSave(now) {
-    for (const p of this.fingers.values()) {
-      if (p.done || (this.tech && p.stick)) continue;
-      const d = hypot(p.x - p.x0, p.y - p.y0);
-      if (p.fresh && d < TAP_DIST) { if (now - p.t0 > SAVE.HOLD && !this.tech) this.#touchAt(p); continue; } // 押さえたままでも、タップと同じに扱う
-      if (this.tech && d >= TAP_DIST) this.reach = { x: (p.x - p.x0) / SAVE.GAIN, z: -(p.y - p.y0) / SAVE.GAIN };
-    }
-  }
-
-  /** 指を離したら、どこへ配るか（表示用） */
-  #aimFeed(now) {
-    for (const p of this.fingers.values()) {
-      if (p.pad) { this.feed = this.#feedOf(p.pad, p); if (this.feed) return; continue; }
-      const dx = p.x - p.x0;
-      const dy = p.y - p.y0;
-      const d = hypot(dx, dy);
-      if (d < 12 || now - p.t0 > TAP_TIME + 80) continue;
-      const g = this.map.flick(dx, dy);
-      const power = powerOf((d / Math.max(50, now - p.t0)) * 1000);
-      this.feed = { kind: power < 0.52 ? 'throw' : 'punt', x: g.x, y: g.y, hold: clamp((power - 0.5) * 2, 0, 1) };
-      return;
-    }
-  }
-
-  /** 立ち位置のスティック */
-  #walk(now, on) {
-    const p = on ? [...this.fingers.values()].find((q) => q.stick) : null;
-    this.move = null;
-    this.stick = null;
-    if (!p) return;
-    // 持っているときと、相手のPKを待つときは、はじく指かもしれないので、少し長く待つ
-    if (!p.walking) { if (now - p.t0 < (['ball', 'set', 'pk'].includes(this.was) ? TAP_TIME : WAIT)) return; p.walking = true; }
-    const dx = p.x - p.x0;
-    const dy = p.y - p.y0;
-    const d = hypot(dx, dy);
-    if (d > RADIUS * 1.5) { const k = (d - RADIUS * 1.5) / d; p.x0 += dx * k; p.y0 += dy * k; } // 離れすぎたら中心を引きずる
-    const nx = (p.x - p.x0) / RADIUS;
-    const ny = (p.y - p.y0) / RADIUS;
-    const l = hypot(nx, ny);
-    const k = l > 1 ? 1 / l : 1;
-    if (l < 0.12) { this.stick = { ox: p.x0, oy: p.y0, x: p.x, y: p.y }; return; }
-    this.move = this.map.move({ x: nx * k, y: -ny * k });
-    this.stick = { ox: p.x0, oy: p.y0, x: p.x0 + nx * k * RADIUS, y: p.y0 + ny * k * RADIUS };
-  }
-}
-
-const powerOf = (v) => clamp((v - 260) / 1750, 0.12, 1);
-Object.assign($out, { SAVE, GoalieInput });
-},
-
 'js/ui/screens/drill-flick.js': ($out) => {
 Object.assign($out, { flickScreen });
 // 指で弾道を描く特訓：テクニカル操作のカーブ＆FKと、GKのセーブ。3Dの上に重ねる表示、指の入力、毎コマの進行。
@@ -23961,8 +24553,8 @@ function flickScreen(app, params, menu) {
 'js/ui/screens/drill.js': ($out) => {
 Object.assign($out, { drillScreen });
 // 実技特訓の入り口。選んだ練習に合わせて、特訓の画面を開く。
-//   drill-field.js … 試合と同じボタンで行う特訓（パス、ドリブル、シュート、守備、セットプレー）
-//   drill-flick.js … 指で弾道を描く特訓（GKのセーブと、テクニカル操作のカーブ＆FK）
+//   drill-field.js … 試合と同じボタンで行う特訓（パス、ドリブル、シュート、守備、セットプレー、GKの1対1・ハイボール・配球）
+//   drill-flick.js … 指で弾道を描く特訓（GKのシュートストップ・PKセーブと、テクニカル操作のカーブ＆FK）
 const { h } = $use('js/ui/dom.js');
 const { DRILLS } = $use('js/data/drills.js');
 const { menuById } = $use('js/career/training.js');
@@ -26767,7 +27359,7 @@ function $use(path) {
 }
 /** 3Dの部品を借りる。はじめてのときに、3Dの分をまとめて読む */
 async function $far(path) {
-  const stage = await import('./stage-46206bed23.js');
+  const stage = await import('./stage-31e6ea84a6.js');
   if (!$made.has(path) && !$parts[path]) {
     for (const [name, it] of Object.entries(stage.outside)) $made.set(name, it);
     Object.assign($parts, stage.parts($use));
