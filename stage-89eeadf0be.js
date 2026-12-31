@@ -31,6 +31,7 @@ Object.assign($out, { kickStance, readPlayer, readBall });
 // 試合の選手1人の状態を、3Dモデルが読める形（位置・向き・姿勢）へ訳す。録画とリプレイもこの形で残す。
 const { angDiff, clamp, hypot, lerp } = $use('js/core/util.js');
 const { strideRate } = $use('js/core/gait.js');
+const { lifting } = $use('js/match/assist.js');
 const { P } = $use('js/match/constants.js');
 const { jumpHeight } = $use('js/match/kick.js');
 const { headingOf } = $use('js/view3d/space.js');
@@ -137,11 +138,11 @@ function readPlayer(e, p, m, lead, dt, joy, real) {
     dive: null, act: null, ready: 0, joy: joy === p.team, sad: joy >= 0 && joy !== p.team, holds: null, ball: false,
   };
   // シュートを構えたときと、FK・PKを蹴る前は、軸足側の斜め後ろへ立つ。ボールとゴールが体に隠れない。コーナーなどをはじいて上げるときは、ゴール前へ向かって立つ
-  const lifting = e.owner === p && p === e.user && e.plan?.swipe === 'cross';
-  const aiming = lifting || (e.owner === p && p === e.user && (Boolean(e.aim) || e.restart?.type === 'fk' || e.restart?.type === 'pk'));
+  const lifts = p === e.user && lifting(e);
+  const aiming = lifts || (e.owner === p && p === e.user && (Boolean(e.aim) || e.restart?.type === 'fk' || e.restart?.type === 'pk'));
   if (aiming) {
     m.wind += ((m.drawn ? 1 : e.aim ? 0.35 : 0) - m.wind) * Math.min(1, real * 14); // 指を引いたら踏み込む
-    const at = kickStance(b.x, b.y, -b.x, p.dir * (P.HL - (lifting ? BOX_MID : 0)) - b.y, (e.aim?.foot ?? p.foot) === 'L' ? -1 : 1, m.wind);
+    const at = kickStance(b.x, b.y, -b.x, p.dir * (P.HL - (lifts ? BOX_MID : 0)) - b.y, (e.aim?.foot ?? p.foot) === 'L' ? -1 : 1, m.wind);
     m.ox = at.x - p.x;
     m.oy = at.y - p.y;
   } else m.wind = 0;
@@ -168,7 +169,7 @@ function readPlayer(e, p, m, lead, dt, joy, real) {
   if (p.pos === 'GK' && !set && (s.act || keeperState(e, p, m, s, dt))) return s;
   if (p.pos === 'GK' && mine && !set && p.grip) { s.act = { kind: 'hold', t: 0, side: 1 }; s.holds = 'hands'; }
   else if (set === 'throw') { s.act = { kind: 'throw', t: 0, side: 1 }; s.holds = 'over'; }
-  else if (mine && (e.aim || lifting) && p === e.user) s.act = { kind: 'aim', t: m.wind, side: 1, foot: e.aim?.foot ?? p.foot };
+  else if (mine && (e.aim || lifts) && p === e.user) s.act = { kind: 'aim', t: m.wind, side: 1, foot: e.aim?.foot ?? p.foot };
   else if (set) s.act = { kind: 'ready', t: 0, side: 1 };
   else if (p.feint) s.act = { kind: p.feint.kind, t: p.feint.t / p.feint.dur, side: p.feint.side };
   else if (p.fooled) s.act = { kind: 'fooled', t: p.fooled.t / p.fooled.dur, side: p.fooled.side };
@@ -7661,6 +7662,7 @@ Object.assign($out, { TurfBits });
 const { Scene, Fog, Color, Matrix4, Frustum, Sphere, Vector3 } = $use('vendor/three/three.module.min.js');
 const { clamp, dist, hypot, lerp } = $use('js/core/util.js');
 const { hash32 } = $use('js/core/rng.js');
+const { lifting } = $use('js/match/assist.js');
 const { P, PHY } = $use('js/match/constants.js');
 const { keeperSpot, laneSafety } = $use('js/match/ai.js');
 const { feedPlan, ripeness } = $use('js/match/goalie.js');
@@ -7798,7 +7800,7 @@ class MatchView {
     for (const p of e.players) {
       if (p.off) { const a = this.actors.get(p.i); if (a) a.body.group.visible = false; continue; }
       const a = this.#actor(p);
-      if (p === e.user) a.memory.drawn = ui?.aim != null || Boolean(e.plan?.swipe && ui?.preview); // 狙いを付けている指に合わせて、足を引く
+      if (p === e.user) a.memory.drawn = ui?.aim != null || Boolean(ui?.preview && (e.plan?.swipe || lifting(e))); // 狙いを付けている指に合わせて、足を引く
       const st = readPlayer(e, p, a.memory, lead, gdt, joy, running ? dt : 0);
       states.push(st); st.i = p.i;
       if (st.holds) holder = st;
@@ -7950,8 +7952,8 @@ class MatchView {
     if (u && rig.kick.from && (aiming || (rig.kind === 'kick' && (flying || this.kickT > 0 || e.phase === 'goal')))) { rig.update('kick', { b, dir: me.dir, aiming, t: e.aim?.t ?? 0 }, dt); return; }
     if (aiming) { rig.update('kick', { b, dir: me.dir, aiming, t: e.aim.t }, dt); return; }
     // はじいて上げるコーナーなど。蹴ったあとも、誰かが触るまでは同じ所から見る
-    const lifting = has && e.plan?.swipe === 'cross';
-    if (lifting || (rig.kind === 'cross' && me && !e.owner && e.last === me && (e.shot?.by === me || (e.pass?.from === me && !e.pass.done)))) { rig.update('cross', { b, dir: me.dir, aiming: lifting }, dt); return; }
+    const lifts = has && lifting(e);
+    if (lifts || (rig.kind === 'cross' && me && !e.owner && e.last === me && (e.shot?.by === me || (e.pass?.from === me && !e.pass.done)))) { rig.update('cross', { b, dir: me.dir, aiming: lifts }, dt); return; }
     if (me?.pos === 'GK' && this.#keeper(s, me, u, b, dt)) return;
     const pk = e.restart?.type === 'pk' ? { ...e.restart, by: e.restart.taker } : e.dead?.type === 'pk' && e.dead.t > e.dead.dur * 0.35 ? { x: e.dead.x, y: e.dead.y, by: e.dead.plan.taker } : e.shot?.pk ? { x: 0, y: e.shot.by.dir * (P.HL - P.SPOT), by: e.shot.by } : null;
     if (pk && me && pk.by !== me) { rig.update('spot', { x: 0, y: pk.y, dir: pk.by.dir }, dt); return; }
@@ -8064,6 +8066,7 @@ class MatchView {
     if (!mine) return;
     const set = e.restart?.type;
     if (e.aim) { g.frame(clamp(shotQuality(e, u) * 1.4, 0.15, 1)); if (ui?.aim != null) g.reticle(ui.aim, ui.aimZ ?? 1, cam, rig.px); return; }
+    if (lifting(e)) { this.#guideLift(e, u, b, ui, null); return; }
     if (!set) {
       // パスのボタンに触れている間だけ、通る相手を見せる
       if (ui?.pass) { const t = passTarget(e, u, ui.pass, ui.pass.through); if (t) g.target(u.x, u.y, ui.pass.through ? t.lp.x : t.q.x, ui.pass.through ? t.lp.y : t.q.y, true, true); }
@@ -8127,9 +8130,16 @@ class MatchView {
       return;
     }
     if (ui?.hold === 'pass') { this.#passTo(u, b, pass, ui.pull); return; }
+    this.#guideLift(e, u, b, ui, pass?.q ?? null);
+  }
+
+  /** 味方へはじいて蹴る場面の、選べる味方と、いま離したら飛ぶ先。ready: 触れる前から光らせておく味方 */
+  #guideLift(e, u, b, ui, ready) {
+    const g = this.guides;
+    const { cam, px } = this.rig;
     const to = ui?.preview ? readFlick(e, u, ui.preview) : null;
     if (to?.type === 'shot') { g.frame(0.8); g.reticle(to.x * u.dir, 1, cam, px); }
-    this.#mates(e, u, to ? to.to ?? null : pass?.q ?? null, 46);
+    this.#mates(e, u, to ? to.to ?? null : ready, 46);
     if (!ui?.preview) return;
     const l = hypot(ui.preview.x, ui.preview.y) || 1;
     if (to.type === 'space') g.flick(b.x, b.y, ui.preview.x / l, ui.preview.y / l, 3 + ui.preview.power * 5);

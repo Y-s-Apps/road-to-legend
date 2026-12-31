@@ -7592,7 +7592,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.13',
+  version: '2.13.1',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -16646,7 +16646,7 @@ Object.assign($out, { FEINTS, isTech });
 },
 
 'js/match/assist.js': ($out) => {
-Object.assign($out, { sceneOf, swipeOf, intoFrame, canShoot, askState, refreshPlan, doKick });
+Object.assign($out, { sceneOf, swipeOf, lifting, intoFrame, canShoot, askState, refreshPlan, doKick });
 // 簡単操作のおまかせ。ボタンを押すと何が起きるかを先に決めて（e.plan）、画面に見せ、押したらそのとおりに蹴る。
 //
 //   e.input.hold : 押しているボタンの役目 'shot'|'pass'|'ask'|'take'、押していなければ null
@@ -16707,6 +16707,17 @@ function swipeOf(e, p) {
   const ahead = P.HL - set.y * p.dir;
   if (canAim(e, p) && hypot(set.x, ahead) < FREE.far && Math.abs(set.x) / ahead < FREE.open) return 'shot';
   return set.y * p.dir > FREE.box ? 'cross' : 'pass';
+}
+
+/**
+ * 自分が、ゴール前の味方へはじいて上げる場面か（コーナーと、横からのフリーキック）。蹴る人の後ろから見渡し、足もとのボールの前を空ける。
+ * テクニカル操作のフリーキックは、直接ねらえる所なら自動で構えるので、入れない（読み分けは js/input/technical.js の scene）
+ */
+function lifting(e) {
+  const u = e.user;
+  if (!u || e.owner !== u) return false;
+  if (!e.tech) return e.plan?.swipe === 'cross';
+  return !e.auto && e.phase === 'play' && swipeOf(e, u) === 'cross' && (e.restart.type === 'corner' || !canAim(e, u));
 }
 
 /** はじいた先が枠の外なら、近いほうのポストの内側へ寄せる。大きく外したときは、そのぶん外れたままにする */
@@ -26278,7 +26289,7 @@ const { EasyInput } = $use('js/input/easy.js');
 const { TechInput } = $use('js/input/technical.js');
 const { GoalieInput } = $use('js/input/goalie.js');
 const { Kick } = $use('js/match/kamiashi.js');
-const { intoFrame } = $use('js/match/assist.js');
+const { intoFrame, lifting } = $use('js/match/assist.js');
 const { sfx, buzz, startCrowd, crowdHeat, stopCrowd } = $use('js/audio/sound.js');
 
 /** 再開のキックの案内（テクニカル操作） */
@@ -26697,7 +26708,8 @@ function matchScreen(app, { day }) {
     if (session.keeper) hud.calm(!leaping && calmT > CALM_WAIT, session.fast);
     hud.hint(live && st.guide ? (session.keeper ? keeperHint(u) : session.tech ? techHint(u) : easyHint()) : '');
     const swipe = !session.tech && !session.keeper && live ? e.plan?.swipe ?? null : null; // 簡単操作で、はじいて蹴る場面
-    const aiming = live && (session.tech ? Boolean(input.aiming) : swipe === 'shot' || swipe === 'cross');
+    const lifts = live && !session.keeper && lifting(e); // ゴール前へはじいて上げる場面（どちらの操作でも同じ構図）
+    const steady = live && session.tech && Boolean(input.aiming); // テクニカル操作で、構えている間
     const slowing = live && session.useFocus && e.owner === u && !e.restart && (session.tech ? Boolean(e.aim) : true);
     const read = guard && session.useFocus ? e.shot?.save?.read : null;
     if (session.keeper) hud.slow(read && !read.done && !read.cmd ? 1 - read.k : guard && slowing && u.grip && !u.toss && session.scale < 0.9 ? session.focus : null);
@@ -26708,9 +26720,9 @@ function matchScreen(app, { day }) {
     if (session.tech) hud.scene(live ? input.scene() : 'off');
     else if (!session.keeper) hud.key(live ? easyKeys() : null);
     hud.trail(live ? input.trail : null, Kick.flickHeight(view.h, input.safeTop ?? 0, globalThis.innerHeight));
-    el.classList.toggle('aiming', aiming);
-    el.classList.toggle('swiping', Boolean(swipe));
-    el.classList.toggle('can-cancel', aiming && e.restart?.type !== 'pk');
+    el.classList.toggle('aiming', steady || lifts || swipe === 'shot');
+    el.classList.toggle('swiping', Boolean(swipe) || lifts);
+    el.classList.toggle('can-cancel', steady && e.restart?.type !== 'pk');
     el.classList.toggle('saving', Boolean(e.shot?.save?.read)); // 自分がGKで、打たれている間
     if ((heatT -= dt) <= 0) { heatT = 0.3; crowdHeat(clamp((Math.abs(e.ball.y) - 22) / 26 + view.excite * 0.5, 0, 1)); }
   }
@@ -27582,7 +27594,7 @@ function $use(path) {
 }
 /** 3Dの部品を借りる。はじめてのときに、3Dの分をまとめて読む */
 async function $far(path) {
-  const stage = await import('./stage-c98b3007ff.js');
+  const stage = await import('./stage-89eeadf0be.js');
   if (!$made.has(path) && !$parts[path]) {
     for (const [name, it] of Object.entries(stage.outside)) $made.set(name, it);
     Object.assign($parts, stage.parts($use));
