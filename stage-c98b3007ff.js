@@ -47,6 +47,8 @@ function kickStance(x, y, gx, gy, side, wind) {
   return { x: x - fy * side * wide - fx * back, y: y + fx * side * wide - fy * back, face: Math.atan2(fy, fx) };
 }
 
+const BOX_MID = 8; // コーナーなどを上げるときに体を向ける所。ゴールラインから何m手前か
+
 /** 描画のためだけに覚えておくこと（選手ごと）。試合の状態は書き換えない */
 const memory = () => ({ face: null, lean: 0, header: false, volley: false, kicked: 0, leap: 0, stance: 0, ox: 0, oy: 0, wind: 0, drawn: false, block: 0, blockSide: 1, hop: 0, reach: 0, wide: 0, wideSide: 1 });
 
@@ -134,11 +136,12 @@ function readPlayer(e, p, m, lead, dt, joy, real) {
     lean: m.lean, look: clamp(angDiff(Math.atan2(b.y - p.y, b.x - p.x), p.face), -1, 1),
     dive: null, act: null, ready: 0, joy: joy === p.team, sad: joy >= 0 && joy !== p.team, holds: null, ball: false,
   };
-  // シュートを構えたときと、FK・PKを蹴る前は、軸足側の斜め後ろへ立つ。ボールとゴールが体に隠れない
-  const aiming = e.owner === p && p === e.user && (Boolean(e.aim) || e.restart?.type === 'fk' || e.restart?.type === 'pk');
+  // シュートを構えたときと、FK・PKを蹴る前は、軸足側の斜め後ろへ立つ。ボールとゴールが体に隠れない。コーナーなどをはじいて上げるときは、ゴール前へ向かって立つ
+  const lifting = e.owner === p && p === e.user && e.plan?.swipe === 'cross';
+  const aiming = lifting || (e.owner === p && p === e.user && (Boolean(e.aim) || e.restart?.type === 'fk' || e.restart?.type === 'pk'));
   if (aiming) {
     m.wind += ((m.drawn ? 1 : e.aim ? 0.35 : 0) - m.wind) * Math.min(1, real * 14); // 指を引いたら踏み込む
-    const at = kickStance(b.x, b.y, -b.x, p.dir * P.HL - b.y, (e.aim?.foot ?? p.foot) === 'L' ? -1 : 1, m.wind);
+    const at = kickStance(b.x, b.y, -b.x, p.dir * (P.HL - (lifting ? BOX_MID : 0)) - b.y, (e.aim?.foot ?? p.foot) === 'L' ? -1 : 1, m.wind);
     m.ox = at.x - p.x;
     m.oy = at.y - p.y;
   } else m.wind = 0;
@@ -165,7 +168,7 @@ function readPlayer(e, p, m, lead, dt, joy, real) {
   if (p.pos === 'GK' && !set && (s.act || keeperState(e, p, m, s, dt))) return s;
   if (p.pos === 'GK' && mine && !set && p.grip) { s.act = { kind: 'hold', t: 0, side: 1 }; s.holds = 'hands'; }
   else if (set === 'throw') { s.act = { kind: 'throw', t: 0, side: 1 }; s.holds = 'over'; }
-  else if (mine && e.aim && p === e.user) s.act = { kind: 'aim', t: m.wind, side: 1, foot: e.aim.foot };
+  else if (mine && (e.aim || lifting) && p === e.user) s.act = { kind: 'aim', t: m.wind, side: 1, foot: e.aim?.foot ?? p.foot };
   else if (set) s.act = { kind: 'ready', t: 0, side: 1 };
   else if (p.feint) s.act = { kind: p.feint.kind, t: p.feint.t / p.feint.dur, side: p.feint.side };
   else if (p.fooled) s.act = { kind: 'fooled', t: p.fooled.t / p.fooled.dur, side: p.fooled.side };
@@ -437,16 +440,17 @@ Object.assign($out, { Ball3D });
 //   tv   : メインスタンドから望遠で追う、テレビ中継の視点。敵陣へ攻めこむと、自分と敵ゴールの両方が入る向き・距離・画角を先に計算して回りこむ
 //   keep : 自分がGKのとき。自分のゴールの後ろから、守る枠とGKごしにピッチを見渡す。攻められるほど低く寄り、打たれた瞬間は枠と弾道だけを見る高さになる
 //   kick : 神足キックの構図。ボールの3.6m後ろ、高さ2.55mからゴールを見る（kamiashi-kick.js の値をそのまま使う）
+//   cross: コーナーと、ゴール前の味方へ上げるフリーキック（はじいて蹴るとき）。蹴る人の後ろから、敵ゴールの前をすべて見渡す
 //   spot : 他人が蹴るPK　goal : 得点後　tour : 試合前の場内　replay : 得点の再生
 // 座標は3D空間（X右・Y上・−Z前）。yaw=0 が −Z 向きで、右へ回すと＋。pitch は見下ろすと＋。
 const { PerspectiveCamera, Vector3 } = $use('vendor/three/three.module.min.js');
-const { clamp, hypot, lerp } = $use('js/core/util.js');
+const { angDiff, clamp, hypot, lerp } = $use('js/core/util.js');
 const { P } = $use('js/match/constants.js');
 const { Kick, toKick } = $use('js/match/kamiashi.js');
 const { easeAngle, easeK } = $use('js/view3d/space.js');
 
 const DEG = Math.PI / 180;
-const BLEND = Object.freeze({ keep: 0.55, kick: 0.34, goal: 0, replay: 0, tour: 0, spot: 0, tv: 0, pro: 0.5, fix: 0.5 });
+const BLEND = Object.freeze({ keep: 0.55, kick: 0.34, cross: 0.34, goal: 0, replay: 0, tour: 0, spot: 0, tv: 0, pro: 0.5, fix: 0.5 });
 const FAR_BACK = 24; // 背後視点が下がれる限度（m）
 // 背後：画角、選手までの距離（ボールを持ったとき・それ以外）、カメラの高さと、1m下がるごとに上がる高さ、足もとを置く高さ（画面の上から）、足もとの輪の半径（m）
 const PRO = Object.freeze({ fov: 60, back: 7.7, wide: 8.8, high: 3.8, rise: 0.36, feet: 0.7, ring: 0.9 });
@@ -466,6 +470,8 @@ const KEEP = Object.freeze({
   calm: Object.freeze({ h: 11.5, back: 15, feet: 0.75, turn: 0.35 }), alert: Object.freeze({ h: 7.2, back: 10.5, feet: 0.735, turn: 0.95 }),
   shot: Object.freeze({ h: 6.8, back: 9, feet: 0.745, turn: 0.95 }), feed: Object.freeze({ h: 7.4, back: 9.5, feet: 0.74, turn: 0.4 }), drill: Object.freeze({ h: 6.8, back: 9, feet: 0.745, turn: 0.95 }),
 });
+// コーナーなど：ボールからの距離と高さ、足もとのボールを置く高さ（画面の上から）と、上の欄に選手が隠れるときに下げてよい限度、横に入れる余白の割合、入れる場所の幅（ゴールの中央から左右に。ふつう競り合う範囲）と奥行き、画角の上限と下限
+const CROSS = Object.freeze({ back: 7.6, high: 5.4, ball: 0.79, low: 0.87, side: 0.05, wide: 9.5, deep: 14, most: 78, least: 52 });
 const GUARD = 24; // サイドカメラでGKを操作しているとき、自分から何m先のボールまでを必ず画面に入れるか
 const BODY = 1.8;
 const MODES = Object.freeze(['fix', 'pro', 'tv']);
@@ -490,8 +496,10 @@ class CameraRig {
     this.pro = { x: 0, y: 0, yaw: 0, back: 10, fov: PRO.fov, on: false };
     this.tv = { x: 0, y: 0, depth: 34, turn: 0, pitch: TV.pitch, fov: TV.fov, shift: 0, attack: 0, strike: 0, lock: null, edge: 60, on: false };
     this.floor = 0; // 画面の下から、レーダーの上端までの高さ（px）
+    this.roof = 0; // 画面の上から、課題の欄などの下端までの高さ（px）
     this.fix = { x: 0, y: 0, depth: 56, on: false, corner: false };
     this.keep = { x: 0, y: 0, h: 10, back: 14, feet: 0.7, yaw: 0, hold: null, on: false };
+    this.cross = null; // コーナーなどの、蹴ったときの構図
     this.orbit = 0;
   }
 
@@ -518,7 +526,7 @@ class CameraRig {
   }
 
   /** 画面の下に重ねる表示（レーダー）の上端の高さ。背後の視点は、足もとがこれより上に来るように見下ろす角度を決める */
-  clear(px) { this.floor = Math.max(0, px || 0); }
+  clear(px, roof = 0) { this.floor = Math.max(0, px || 0); this.roof = Math.max(0, roof || 0); }
 
   /**
    * 高さ h から見下ろして、水平距離 d の地面が画面の上から f の割合に映る pitch を返す。
@@ -540,8 +548,9 @@ class CameraRig {
       this.from = { ...this.cur };
       this.blend = time > 0 ? 0 : 1;
       this.blendT = Math.max(0.01, time);
-      if (kind === 'pro' && this.kind !== 'kick') this.pro.on = false;
-      if (kind === 'fix' && this.kind !== 'kick') this.fix.on = false;
+      const back = this.kind === 'kick' || this.kind === 'cross'; // 蹴り終えて、ふだんの視点へ戻るところか
+      if (kind === 'pro' && !back) this.pro.on = false;
+      if (kind === 'fix' && !back) this.fix.on = false;
       if (kind === 'tv') this.tv.on = false;
       if (kind === 'keep') this.keep.on = false;
       this.orbit = 0;
@@ -855,6 +864,30 @@ class CameraRig {
     const q = toKick(c.b, c.dir);
     if (c.aiming) { k.adv = 0; Kick.aimCamera(k, { x: q.x, z: Math.min(-1.5, q.z) }, { x: 0, z: 0 }, c.t); } else if (k.from) Kick.followBall(k, q, dt);
     return { x: k.x * c.dir, y: k.y, z: -(k.z + P.HL) * c.dir, yaw: Math.atan2(k.ux * c.dir, k.uz * c.dir), pitch: 0, fov: (2 * Math.atan(this.h / 2 / k.f)) / DEG, shift: 0.23 };
+  }
+
+  /**
+   * コーナーなど。ボールと、ゴール前の競り合う範囲の真ん中を結ぶ線の後ろに立つ。範囲の角がすべて横に収まるまで、画角を広げる。
+   * 蹴ったあとは、ボールの行方が見えるように、その場から動かない。c: {b, dir:攻める向き, aiming:まだ蹴っていないか}
+   */
+  _cross(c) {
+    if (!c.aiming && this.cross) return this.cross;
+    const { b, dir } = c;
+    const box = [[-CROSS.wide, P.HL], [CROSS.wide, P.HL], [-CROSS.wide, P.HL - CROSS.deep], [CROSS.wide, P.HL - CROSS.deep]].map(([x, y]) => [x * dir, y * dir]);
+    const from = (yaw) => [b.x - Math.sin(yaw) * CROSS.back, b.y - Math.cos(yaw) * CROSS.back];
+    const see = (yaw, [x, y]) => { const [ex, ey] = from(yaw); return angDiff(Math.atan2(x - ex, y - ey), yaw); }; // 正面から右へ何rad
+    let yaw = Math.atan2(-b.x, (P.HL - CROSS.deep / 2) * dir - b.y);
+    for (let i = 0; i < 3; i++) { const a = box.map((q) => see(yaw, q)); yaw += (Math.min(...a) + Math.max(...a)) / 2; }
+    const half = Math.max(...box.map((q) => Math.abs(see(yaw, q))));
+    const fov = clamp((2 * Math.atan(Math.tan(half) / (1 - CROSS.side * 2) / (this.w / this.h))) / DEG, CROSS.least, CROSS.most);
+    const [x, y] = from(yaw);
+    // ゴール前の選手の頭が、画面の上の欄に隠れるなら、出てくるまで見上げる
+    const head = Math.atan2(CROSS.high - BODY, Math.max(...box.map(([qx, qy]) => hypot(qx - x, qy - y))));
+    const top = (pitch) => (0.5 + Math.tan(head - pitch) / Math.tan((fov * DEG) / 2) / 2) * this.h;
+    let pitch = this.#tilt(CROSS.high, CROSS.back, CROSS.ball, fov);
+    for (let ball = CROSS.ball; top(pitch) < this.roof && ball < CROSS.low; ball += 0.01) pitch = this.#tilt(CROSS.high, CROSS.back, ball, fov);
+    this.cross = { x, y: CROSS.high, z: -y, yaw, pitch, fov, shift: 0 };
+    return this.cross;
   }
 
   /** 他の選手が蹴るPK。蹴る選手の後ろから見る。c: {x, y, dir} */
@@ -5311,8 +5344,8 @@ class Guides {
     m.scale.set(l, 1, w);
   }
 
-  /** パスの相手1人。safe: 通りやすいか  hit: いま狙っている相手 */
-  target(ax, ay, bx, by, safe, hit) {
+  /** パスの相手1人。safe: 通りやすいか  hit: いま狙っている相手  low: 低い所から見ているか（足もとの線が、太い帯に見えないように細くする） */
+  target(ax, ay, bx, by, safe, hit, low = false) {
     if (hit) { this.#put(this.pick, bx, by, 1.05); this.pick.rotation.y = this.t * 2.2; }
     const t = this.targets[this.used++];
     if (!t) return;
@@ -5323,7 +5356,7 @@ class Guides {
     t.ring.material.opacity = hit ? 1 : safe ? 0.72 : 0.42;
     if (!safe && !hit) return; // 通りにくいコースには線を引かない（芝の上では、赤い線が土の色に見えてしまう）
     t.line.material.opacity = hit ? 0.85 : 0.26;
-    this.#strip(t.line, ax + ((bx - ax) / l) * 0.9, ay + ((by - ay) / l) * 0.9, bx - ((bx - ax) / l) * 0.95, by - ((by - ay) / l) * 0.95, hit ? 0.2 : 0.09);
+    this.#strip(t.line, ax + ((bx - ax) / l) * 0.9, ay + ((by - ay) / l) * 0.9, bx - ((bx - ax) / l) * 0.95, by - ((by - ay) / l) * 0.95, low ? 0.07 : hit ? 0.2 : 0.09);
   }
 
   /** 味方のボールから自分への線。ok: 呼べば来る  asking: 呼んでいる（線が濃くなり、足もとの輪が脈を打つ） */
@@ -7765,7 +7798,7 @@ class MatchView {
     for (const p of e.players) {
       if (p.off) { const a = this.actors.get(p.i); if (a) a.body.group.visible = false; continue; }
       const a = this.#actor(p);
-      if (p === e.user) a.memory.drawn = ui?.aim != null; // 狙いを付けている指に合わせて、足を引く
+      if (p === e.user) a.memory.drawn = ui?.aim != null || Boolean(e.plan?.swipe && ui?.preview); // 狙いを付けている指に合わせて、足を引く
       const st = readPlayer(e, p, a.memory, lead, gdt, joy, running ? dt : 0);
       states.push(st); st.i = p.i;
       if (st.holds) holder = st;
@@ -7815,7 +7848,7 @@ class MatchView {
     this.frustum.setFromProjectionMatrix(this.m4);
     const near = states.map((s) => ({ s, d: Math.hypot(cam.position.x - s.x, cam.position.z + s.y), f: Math.min(hypot(s.x - focus.x, s.y - focus.y), hypot(s.x - b.x, s.y - b.y)) })).sort((x, y) => x.f - y.f);
     this.feet.begin();
-    const close = this.rig.kind === 'kick' ? 3.3 : 2.2; // カメラのすぐ前に立って視界をふさぐ選手は描かない
+    const close = this.rig.kind === 'kick' || this.rig.kind === 'cross' ? 3.3 : 2.2; // カメラのすぐ前に立って視界をふさぐ選手は描かない
     near.forEach(({ s, d }, i) => {
       const a = this.actors.get(s.i);
       const g = a.body.group;
@@ -7877,7 +7910,7 @@ class MatchView {
   }
 
   /** 画面の下のレーダーの大きさ。@param floor 画面の下から上端まで  @param side 横幅の半分（px） */
-  setRadar(floor, side) { this.rig.clear(floor); this.side = side; }
+  setRadar(floor, side, roof = 0) { this.rig.clear(floor, roof); this.side = side; }
 
   /** その選手の3Dモデル。交代で人が替わったら作り直す */
   #actor(p) {
@@ -7916,6 +7949,9 @@ class MatchView {
     else if (!aiming) this.kickT -= dt;
     if (u && rig.kick.from && (aiming || (rig.kind === 'kick' && (flying || this.kickT > 0 || e.phase === 'goal')))) { rig.update('kick', { b, dir: me.dir, aiming, t: e.aim?.t ?? 0 }, dt); return; }
     if (aiming) { rig.update('kick', { b, dir: me.dir, aiming, t: e.aim.t }, dt); return; }
+    // はじいて上げるコーナーなど。蹴ったあとも、誰かが触るまでは同じ所から見る
+    const lifting = has && e.plan?.swipe === 'cross';
+    if (lifting || (rig.kind === 'cross' && me && !e.owner && e.last === me && (e.shot?.by === me || (e.pass?.from === me && !e.pass.done)))) { rig.update('cross', { b, dir: me.dir, aiming: lifting }, dt); return; }
     if (me?.pos === 'GK' && this.#keeper(s, me, u, b, dt)) return;
     const pk = e.restart?.type === 'pk' ? { ...e.restart, by: e.restart.taker } : e.dead?.type === 'pk' && e.dead.t > e.dead.dur * 0.35 ? { x: e.dead.x, y: e.dead.y, by: e.dead.plan.taker } : e.shot?.pk ? { x: 0, y: e.shot.by.dir * (P.HL - P.SPOT), by: e.shot.by } : null;
     if (pk && me && pk.by !== me) { rig.update('spot', { x: 0, y: pk.y, dir: pk.by.dir }, dt); return; }
@@ -7987,6 +8023,7 @@ class MatchView {
       }
       case 'pro': { const from = behind(rig.pro.back + 22); return { ...base, from, to: from + 15, blur: 0.92, radius: 6 }; }
       case 'kick': { const from = behind(14); return { ...base, from, to: from + 13, blur: 1, radius: 7, edge: 0.32 }; }
+      case 'cross': return { ...base, from: 62, to: 84, blur: 0.8, radius: 6 };
       case 'goal': return { ...base, from: 7, to: 30, blur: 1, radius: 11, edge: 0.4 };
       case 'replay': return { ...base, from: 30, to: 70, blur: 0.8, radius: 6, edge: 0.36, rush: 0 };
       case 'keep': { const from = rig.keep.back + (rig.keep.h > 5 ? 60 : 38); return { ...base, from, to: from + 24, blur: 0.8, radius: 5 }; }
@@ -8009,7 +8046,7 @@ class MatchView {
     const rig = this.rig;
     const { cam } = rig;
     const far = rig.kind === 'fix' ? 1.75 : rig.kind === 'tv' ? 1.2 : 1.1;
-    if (rig.kind === 'kick' || rig.kind === 'spot' || rig.kind === 'goal') { if (rig.kind === 'spot') g.self(me.x, me.y, me.face, cam, rig.px, far); } else {
+    if (rig.kind === 'kick' || rig.kind === 'cross' || rig.kind === 'spot' || rig.kind === 'goal') { if (rig.kind === 'spot') g.self(me.x, me.y, me.face, cam, rig.px, far); } else {
       g.self(me.x, me.y, me.face, cam, rig.px, far, me.slide > 0 || me.down > 0 || me.kicked > 0);
       const { plan } = e;
       this.#pointTo(b, me, opt.guide && plan?.pass?.q && (ui?.hold ?? plan.main) === 'pass' ? plan.pass.q : null);
@@ -8042,15 +8079,19 @@ class MatchView {
     if (ui?.preview) { const l = hypot(ui.preview.x, ui.preview.y) || 1; g.flick(b.x, b.y, ui.preview.x / l, ui.preview.y / l, 2.4 + ui.preview.power * 6); }
   }
 
-  /** パスを選べる近くの味方。hit: いま狙っている相手 */
-  #mates(e, u, hit) {
-    const list = e.mates(u).filter((q) => q.pos !== 'GK').map((q) => ({ q, d: dist(u, q) })).filter((x) => x.d < 34).sort((x, y) => x.d - y.d).slice(0, 7);
-    for (const { q } of list) this.guides.target(u.x, u.y, q.x, q.y, laneSafety(e, u, q.x, q.y) > 0.45, q === hit);
+  /** パスを選べる味方。hit: いま狙っている相手  far: ここまでの距離（m）の人を見せる */
+  #mates(e, u, hit, far = 34) {
+    const list = e.mates(u).filter((q) => q.pos !== 'GK').map((q) => ({ q, d: dist(u, q) })).filter((x) => x.d < far).sort((x, y) => x.d - y.d).slice(0, 7);
+    for (const { q } of list) this.guides.target(this.#low ? e.ball.x : u.x, this.#low ? e.ball.y : u.y, q.x, q.y, laneSafety(e, u, q.x, q.y) > 0.45, q === hit, this.#low);
   }
+
+  /** 蹴る人のすぐ後ろの、低い所から見ているか */
+  get #low() { return this.rig.kind === 'kick' || this.rig.kind === 'cross'; }
 
   /** 簡単操作：いまボタンを押すと何が起きるか（assist.js の refreshPlan）を、そのままピッチの上に見せる */
   #guideEasy(e, u, b, ui) {
     const { plan } = e;
+    if (plan?.swipe) { this.#guideSwipe(e, u, b, ui); return; }
     if (!plan?.main) return;
     const g = this.guides;
     const { cam, px } = this.rig;
@@ -8071,6 +8112,34 @@ class MatchView {
     if (pull && pick === 'pass') { this.#mates(e, u, pass.q ?? null); arrow(b.x, b.y, 2.6); if (pass.q) return; }
     if (pass.q) g.target(u.x, u.y, pass.x, pass.y, true, pick === 'pass');
     else if (!pull && pick === 'pass') { const l = hypot(pass.x - b.x, pass.y - b.y) || 1; g.flick(b.x, b.y, (pass.x - b.x) / l, (pass.y - b.y) / l, 4); }
+  }
+
+  /** 簡単操作で、はじいて蹴る場面：はじいている間は、いま離したらどこへ飛ぶか。触れる前は、選べる味方と、小さなボタンで渡す相手 */
+  #guideSwipe(e, u, b, ui) {
+    const { swipe, pass } = e.plan;
+    const g = this.guides;
+    const { cam, px } = this.rig;
+    if (swipe === 'shot') {
+      if (ui?.hold === 'pass') { this.#passTo(u, b, pass, ui.pull); return; }
+      g.frame(clamp(shotQuality(e, u) * 1.4, 0.15, 1));
+      if (ui?.aim != null) g.reticle(ui.aim, ui.aimZ ?? 1, cam, px);
+      else if (pass?.q) g.target(b.x, b.y, pass.x, pass.y, true, false, true);
+      return;
+    }
+    if (ui?.hold === 'pass') { this.#passTo(u, b, pass, ui.pull); return; }
+    const to = ui?.preview ? readFlick(e, u, ui.preview) : null;
+    if (to?.type === 'shot') { g.frame(0.8); g.reticle(to.x * u.dir, 1, cam, px); }
+    this.#mates(e, u, to ? to.to ?? null : pass?.q ?? null, 46);
+    if (!ui?.preview) return;
+    const l = hypot(ui.preview.x, ui.preview.y) || 1;
+    if (to.type === 'space') g.flick(b.x, b.y, ui.preview.x / l, ui.preview.y / l, 3 + ui.preview.power * 5);
+  }
+
+  /** パスのボタンを押している間の、渡す相手と、指を引いている向き */
+  #passTo(u, b, pass, pull) {
+    if (!pass) return;
+    if (pass.q) this.guides.target(b.x, b.y, pass.x, pass.y, true, true, this.#low);
+    if (pull) { const l = hypot(pull.x, pull.y) || 1; this.guides.flick(b.x, b.y, pull.x / l, pull.y / l, 2.6); }
   }
 
   /** 自分がGKのとき：打たれた球の通り道、手の届く先、配球の相手 */
