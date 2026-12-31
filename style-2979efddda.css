@@ -1328,6 +1328,16 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .lefty .ez-sub { right: auto; left: calc(134px + var(--left)); }
 .easy .lefty .hud-low { left: auto; right: 0; justify-items: end; padding: 0 calc(10px + var(--right)) 0 0; }
 
+/* はじいて蹴る場面（フリーキック・コーナー・PK）：大きなボタンはしまい、小さな「パス」だけを端に残す。
+   ゴール前へ蹴るときは、レーダーと名札もしまうので（.aiming）、案内とボタンをいちばん下へ下ろして、ボールの前を空ける */
+.swiping .ez-sub { right: calc(14px + var(--right)); bottom: calc(82px + var(--bottom)); }
+.swiping.aiming .ez-sub { bottom: calc(18px + var(--bottom)); }
+.easy.swiping .hud-low { bottom: calc(104px + var(--bottom)); max-width: calc(100% - 104px - var(--right)); }
+.easy.swiping.aiming .hud-low { bottom: calc(18px + var(--bottom)); min-height: 78px; align-content: center; }
+.easy.swiping .hint { text-align: left; }
+.swiping .lefty .ez-sub { right: auto; left: calc(14px + var(--left)); }
+.easy.swiping .lefty .hud-low { max-width: calc(100% - 104px - var(--left)); }
+
 /* 自分がGKのとき：ピンチの知らせ。スコアの下を、斜めの帯が横切って止まる */
 .alarm { position: absolute; left: 0; right: 0; top: 21%; height: 58px; overflow: hidden; display: grid; place-items: center; visibility: hidden; opacity: 0; }
 .alarm i { position: absolute; inset: 0 -6%; background: linear-gradient(90deg, rgba(8, 15, 31, 0) 4%, rgba(8, 15, 31, .86) 24%, rgba(8, 15, 31, .86) 76%, rgba(8, 15, 31, 0) 96%); transform: skewX(-18deg); }
