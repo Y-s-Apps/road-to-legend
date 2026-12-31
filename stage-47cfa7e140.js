@@ -5854,14 +5854,10 @@ function lines() {
   g.beginPath(); g.arc(X(0), Y(0), (P.CIRCLE - h) * s, 0, Math.PI * 2); g.stroke(); // センターサークル
   g.beginPath(); g.arc(X(0), Y(0), 0.15 * s, 0, 7); g.fill();
   g.beginPath(); g.arc(X(0), Y(P.HL - P.SPOT), 0.13 * s, 0, 7); g.fill();
-  g.save(); // ペナルティアーク：エリアの外側だけ
-  g.beginPath(); g.rect(0, 0, c.width, Y(P.HL - P.BOX_D)); g.clip();
-  g.beginPath(); g.arc(X(0), Y(P.HL - P.SPOT), (P.CIRCLE - h) * s, 0, Math.PI * 2); g.stroke();
-  g.restore();
-  g.save(); // コーナーアーク
-  g.beginPath(); g.rect(X(P.HW), 0, P.HW * s, Y(P.HL)); g.clip();
-  g.beginPath(); g.arc(X(P.HW), Y(P.HL), (1 - h) * s, 0, Math.PI * 2); g.stroke();
-  g.restore();
+  // 弧は、描く範囲を角度で決める。円を描いて切り抜き（clip）で消すと、切り抜きが効かない iPhone で、エリアの中まで円が残る
+  const end = Math.asin((P.BOX_D - h - P.SPOT) / (P.CIRCLE - h)); // エリアの線の太さの真ん中で止め、弧の端を線の中に隠す
+  g.beginPath(); g.arc(X(0), Y(P.HL - P.SPOT), (P.CIRCLE - h) * s, end - Math.PI, -end); g.stroke(); // ペナルティアーク：エリアの外側だけ
+  g.beginPath(); g.arc(X(P.HW), Y(P.HL), (1 - h) * s, -Math.PI / 2, 0); g.stroke(); // コーナーアーク：ピッチの内側の4分の1だけ
   const t = new CanvasTexture(c);
   t.colorSpace = NoColorSpace; t.format = RedFormat;
   return t;
@@ -6568,13 +6564,11 @@ function panel(g, p, x, y, w, h, size) {
 /**
  * 看板の絵。
  * @param o {c1, c2, league, name}  @param size {w, h: 絵の大きさ(px), band: [上, 下] LEDの部分（0〜1。外は暗い壁）, led: 電光か（布の看板ならfalse）}
- * @returns {map, metres(高さm): 絵1枚ぶんの長さ, spill: 芝に落ちる光の絵, dispose()}
+ * @returns {map, metres(高さm): 絵1枚ぶんの長さ, dispose()}
  */
 function boardArt(o, { w = 4096, h = 128, band = [0, 1], led = true } = {}) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
-  const glow = document.createElement('canvas');
-  glow.width = 256; glow.height = 16;
   const list = panels(o);
   const [y0, y1] = [Math.round(band[0] * h), Math.round(band[1] * h)];
   const draw = () => {
@@ -6592,23 +6586,15 @@ function boardArt(o, { w = 4096, h = 128, band = [0, 1], led = true } = {}) {
     for (let n = 0; n < laps; n++) list.forEach((p, i) => { panel(g, p, x, y0, need[i] + extra + 1, bh, size); x += need[i] + extra; });
     if (band[0] > 0) { g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(0, y0 - 2, w, 2); g.fillRect(0, y1, w, 2); }
     if (led) { g.fillStyle = 'rgba(0,0,0,.1)'; for (let y = y0; y < y1; y += 3) g.fillRect(0, y, w, 1); } else { const k = g.createLinearGradient(0, 0, 0, h); k.addColorStop(0, 'rgba(255,255,255,.08)'); k.addColorStop(1, 'rgba(0,0,0,.22)'); g.fillStyle = k; g.fillRect(0, 0, w, h); }
-    // 芝に落ちる光：看板をぼかして、手前へ薄くなる絵
-    const s = glow.getContext('2d');
-    s.globalCompositeOperation = 'source-over'; s.clearRect(0, 0, 256, 16); s.imageSmoothingQuality = 'high';
-    s.drawImage(c, 0, y0, w, bh, 0, 0, 256, 16);
-    const fade = s.createLinearGradient(0, 0, 0, 16);
-    fade.addColorStop(0, 'rgba(0,0,0,1)'); fade.addColorStop(1, 'rgba(0,0,0,0)');
-    s.globalCompositeOperation = 'source-over'; s.fillStyle = fade; s.fillRect(0, 0, 256, 16);
   };
   draw();
-  const make = (canvas, sharp) => { const t = new CanvasTexture(canvas); t.colorSpace = SRGBColorSpace; t.wrapS = RepeatWrapping; t.minFilter = LinearMipmapLinearFilter; t.anisotropy = sharp; return t; };
-  const map = make(c, 8);
-  const spill = make(glow, 1);
+  const map = new CanvasTexture(c);
+  map.colorSpace = SRGBColorSpace; map.wrapS = RepeatWrapping; map.minFilter = LinearMipmapLinearFilter; map.anisotropy = 8;
   let alive = true;
   // 書体がまだ届いていなければ、届いたところで描き直す
   const text = list.map((p) => p.text).join('');
-  if (document.fonts && !document.fonts.check(font(40), text)) document.fonts.load(font(40), text).then(() => { if (!alive) return; draw(); map.needsUpdate = true; spill.needsUpdate = true; }, () => {});
-  return { map, spill, metres: (high) => (high * w) / h, dispose() { alive = false; map.dispose(); spill.dispose(); } };
+  if (document.fonts && !document.fonts.check(font(40), text)) document.fonts.load(font(40), text).then(() => { if (!alive) return; draw(); map.needsUpdate = true; }, () => {});
+  return { map, metres: (high) => (high * w) / h, dispose() { alive = false; map.dispose(); } };
 }
 },
 
@@ -6779,7 +6765,7 @@ function lookOf({ time, div, rain }) {
 //   J3 : 低いメインスタンドと芝生席、四隅の照明塔、布の看板、遠くの山並み
 //   J2 : 四方のスタンド、照明塔、動く看板
 //   J1 : ぐるりと囲む2層のスタンドと屋根、電光看板、大型ビジョン
-const { Group, Mesh, BufferGeometry, Float32BufferAttribute, ShaderMaterial, MeshLambertMaterial, MeshBasicMaterial, PlaneGeometry, CylinderGeometry, CanvasTexture, SRGBColorSpace, RepeatWrapping, Color, Vector3, UniformsUtils, UniformsLib, SphereGeometry, BackSide, DoubleSide, AdditiveBlending, LineSegments, LineBasicMaterial, BoxGeometry, InstancedMesh, Object3D } = $use('vendor/three/three.module.min.js');
+const { Group, Mesh, BufferGeometry, Float32BufferAttribute, ShaderMaterial, MeshLambertMaterial, MeshBasicMaterial, PlaneGeometry, CylinderGeometry, CanvasTexture, SRGBColorSpace, RepeatWrapping, Color, Vector3, UniformsUtils, UniformsLib, SphereGeometry, BackSide, DoubleSide, LineSegments, LineBasicMaterial, BoxGeometry, InstancedMesh, Object3D } = $use('vendor/three/three.module.min.js');
 const { Rng } = $use('js/core/rng.js');
 const { clamp, inkOn, lerp, luminance, shade } = $use('js/core/util.js');
 const { P } = $use('js/match/constants.js');
@@ -7124,14 +7110,12 @@ class Stadium3D {
     if (led) mat.color.setScalar(this.time === 'day' ? 0.92 : 1);
     const wrap = (g) => { const { uv } = g.attributes; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / span, i % 2); return g; };
     const back = this.#keep(new MeshLambertMaterial({ color: '#14171d', side: DoubleSide }));
-    const spill = led && this.look.lamps > 0 ? this.#keep(new MeshBasicMaterial({ map: art.spill, transparent: true, depthWrite: false, blending: AdditiveBlending, opacity: this.rain ? 0.34 : 0.17, side: DoubleSide })) : null;
     const x = P.HW + 4.2;
     const y = P.HL + 4.6;
     // どの辺でも、ピッチから見て文字が左から右へ読める向きに並べる
     for (const [name, line] of [['west', this.#line(-x, -y + 3, -x, y - 3, -1, 0)], ['east', this.#line(x, y - 3, x, -y + 3, 1, 0)], ['north', this.#line(-x + 3, y, x - 3, y, 0, 1)], ['south', this.#line(x - 3, -y, -x + 3, -y, 0, -1)]]) {
       this.#add(wrap(this.#sweep(line, [0, low], [0, high])), mat, name);
       this.#add(this.#sweep(line, [0, high], [0.22, high]), back, name); // 上のふちの厚み
-      if (spill) { const m = this.#add(wrap(this.#sweep(line, [-3.4, 0.02], [0, 0.02])), spill, name); m.renderOrder = 1; }
     }
   }
 
@@ -7367,7 +7351,7 @@ class Stadium3D {
     const u = this.crowdMat.uniforms;
     u.uTime.value = this.clock; u.uExcite.value += (clamp(0.12 + excite, 0, 1) - u.uExcite.value) * Math.min(1, dt * 4); u.uFlash.value = this.time === 'day' ? 0 : flash;
     this.flagMat.uniforms.uTime.value = this.clock; this.flagMat.uniforms.uExcite.value = excite;
-    if (this.boardArt) this.boardArt.map.offset.x = this.boardArt.spill.offset.x = (this.clock * 0.018) % 1;
+    if (this.boardArt) this.boardArt.map.offset.x = (this.clock * 0.018) % 1;
     if (this.ribbonArt) this.ribbonArt.map.offset.x = -(this.clock * 0.01) % 1;
     this.flood.update(this.clock);
     this.#watchScreen(dt, camera);
