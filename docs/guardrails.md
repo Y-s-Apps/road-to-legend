@@ -145,6 +145,7 @@ ROAD TO LEGEND で、絶対に越えてはいけない線と、守り続ける�
 | キャリア、移籍、昇降格、日程 | `career.test.mjs 4`、`story.test.mjs`（記録と文章が事実と合っているか）、`life.test.mjs`、`transfer.test.mjs` |
 | 試合エンジン、AI選手 | `rules.test.mjs`（試合の決まり）、`engine.test.mjs`、`balance.sh`、`control.mjs`、GKなら `goalie.test.mjs` |
 | GKの姿勢、GKが止める範囲、フリックのシュート | `reach.test.mjs`（止めた球に、絵の手や体が触れているか）、`kamiashi.test.mjs`（決まりやすさ） |
+| キックの動き、助走、蹴る人の立つ所 | `strike.test.mjs`（足とボールのずれ、軸足のすべり、旗、助走中の操作、AIの蹴る時刻と乱数）、`body.test.mjs`、`easy.test.mjs`、`camera.test.mjs` |
 | 操作 | `easy.test.mjs`（簡単操作のボタンと、はじいて蹴るセットプレー）、`assist.test.mjs`、`e2e.mjs layout` の easy・tech・keeper、実機 |
 | 成長、練習 | `growth-sim.mjs`、`life-balance.mjs` |
 | セーブ、引き継ぎ | `save.test.mjs`、`transfer.test.mjs`、`hostile.test.mjs` |
