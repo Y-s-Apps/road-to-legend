@@ -1341,6 +1341,12 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .tech.swiping .pad-pass { right: 14px; bottom: -54px; }
 .tech.swiping .hud-low { left: 0; right: auto; bottom: calc(18px + var(--bottom)); min-height: 68px; align-content: center; justify-items: start; padding: 0 0 0 calc(10px + var(--left)); max-width: calc(100% - 94px - var(--right)); }
 .tech.swiping .hint { text-align: left; }
+/* テクニカル操作で直接ねらうフリーキック：「パス」はコーナーと同じ右下の端。左から「やめる」、案内、「パス」を1列に並べて、ボールと、蹴る人の体（どちらの足で蹴っても）にかからないようにする */
+.tech.facing .pad-pass { right: 14px; bottom: -54px; }
+.tech.facing .pad-cancel { width: 76px; bottom: calc(28px + var(--bottom)); }
+.tech.facing .hud-low { grid-template-columns: minmax(0, 1fr); left: calc(94px + var(--left)); right: calc(88px + var(--right)); bottom: calc(18px + var(--bottom)); min-height: 68px; align-content: center; padding: 0; }
+.tech.facing .hint { padding: 5px 12px; }
+.tech.facing .slow { display: none; }
 
 /* 自分がGKのとき：ピンチの知らせ。スコアの下を、斜めの帯が横切って止まる */
 .alarm { position: absolute; left: 0; right: 0; top: 21%; height: 58px; overflow: hidden; display: grid; place-items: center; visibility: hidden; opacity: 0; }

@@ -7592,7 +7592,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.14',
+  version: '2.14.1',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -27034,6 +27034,7 @@ function matchScreen(app, { day }) {
     hud.trail(live ? input.trail : null, Kick.flickHeight(view.h, input.safeTop ?? 0, globalThis.innerHeight));
     el.classList.toggle('aiming', steady || lifts || swipe === 'shot');
     el.classList.toggle('swiping', Boolean(swipe) || lifts);
+    el.classList.toggle('facing', steady && e.restart?.type === 'fk'); // テクニカル操作で、直接ねらうフリーキック
     el.classList.toggle('can-cancel', steady && input.aiming && e.restart?.type !== 'pk');
     el.classList.toggle('saving', Boolean(e.shot?.save?.read)); // 自分がGKで、打たれている間
     if ((heatT -= dt) <= 0) { heatT = 0.3; crowdHeat(clamp((Math.abs(e.ball.y) - 22) / 26 + view.excite * 0.5, 0, 1)); }
