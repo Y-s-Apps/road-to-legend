@@ -1328,25 +1328,25 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
 .lefty .ez-sub { right: auto; left: calc(134px + var(--left)); }
 .easy .lefty .hud-low { left: auto; right: 0; justify-items: end; padding: 0 calc(10px + var(--right)) 0 0; }
 
-/* 簡単操作の、はじいて蹴る場面（フリーキック・コーナー・PK）：大きなボタンはしまい、小さな「パス」だけを端に残す。
-   ゴール前へ蹴るときは、レーダーと名札もしまうので（.aiming）、案内とボタンをいちばん下へ下ろして、ボールの前を空ける */
+/* 止まったボールを、はじいて蹴る場面。大きなボタンはしまい、小さな「パス」だけを端に残す */
 .swiping .ez-sub { right: calc(14px + var(--right)); bottom: calc(82px + var(--bottom)); }
-.swiping.aiming .ez-sub { bottom: calc(18px + var(--bottom)); }
-.easy.swiping .hud-low { bottom: calc(104px + var(--bottom)); max-width: calc(100% - 104px - var(--right)); }
-.easy.swiping.aiming .hud-low { bottom: calc(18px + var(--bottom)); min-height: 78px; align-content: center; }
-.easy.swiping .hint { text-align: left; }
 .swiping .lefty .ez-sub { right: auto; left: calc(14px + var(--left)); }
+.easy.swiping .hud-low { bottom: calc(104px + var(--bottom)); max-width: calc(100% - 104px - var(--right)); }
 .easy.swiping .lefty .hud-low { max-width: calc(100% - 104px - var(--left)); }
-/* テクニカル操作でコーナーなどを上げる場面も、同じ並びにする */
-.tech.swiping .pad-pass { right: 14px; bottom: -54px; }
-.tech.swiping .hud-low { left: 0; right: auto; bottom: calc(18px + var(--bottom)); min-height: 68px; align-content: center; justify-items: start; padding: 0 0 0 calc(10px + var(--left)); max-width: calc(100% - 94px - var(--right)); }
-.tech.swiping .hint { text-align: left; }
-/* テクニカル操作で直接ねらうフリーキック：「パス」はコーナーと同じ右下の端。左から「やめる」、案内、「パス」を1列に並べて、ボールと、蹴る人の体（どちらの足で蹴っても）にかからないようにする */
-.tech.facing .pad-pass { right: 14px; bottom: -54px; }
-.tech.facing .pad-cancel { width: 76px; bottom: calc(28px + var(--bottom)); }
-.tech.facing .hud-low { grid-template-columns: minmax(0, 1fr); left: calc(94px + var(--left)); right: calc(88px + var(--right)); bottom: calc(18px + var(--bottom)); min-height: 68px; align-content: center; padding: 0; }
-.tech.facing .hint { padding: 5px 12px; }
-.tech.facing .slow { display: none; }
+.easy.swiping .hint { text-align: left; }
+/* ゴール前へ上げる場面（コーナーなど。どちらの操作でも同じ並び）：レーダーと名札もしまうので（.aiming）、「パス」をいちばん下の端へ下ろして、ボールの前を空ける。
+   案内は、蹴る人の足もとより下へ、できるだけ1行で置く */
+.swiping.aiming .ez-sub { bottom: calc(18px + var(--bottom)); width: 68px; height: 68px; }
+.tech:is(.swiping, .facing) .pad-pass { right: 14px; bottom: -54px; }
+.match.swiping.aiming .hud-low { left: 0; right: auto; bottom: calc(8px + var(--bottom)); justify-items: start; padding: 0 0 0 calc(10px + var(--left)); max-width: calc(100% - 88px - var(--right)); }
+.match.swiping.aiming .lefty .hud-low { left: auto; right: 0; justify-items: end; padding: 0 calc(10px + var(--right)) 0 0; max-width: calc(100% - 88px - var(--left)); }
+.match.swiping.aiming .hint { padding: 5px 12px; text-align: left; }
+.match.swiping.aiming .slow { display: none; }
+/* ゴールを直接ねらう場面（フリーキックとPK。どちらの操作でも）：蹴る人の足が画面の下の端まで来るので、案内はスコアの下の、ゴールより上の空いた所へ上げる。課題の帯は、構えている間だけしまう */
+.match.facing .hud .hud-low { top: calc(83px + var(--top)); bottom: auto; left: 0; right: calc(50px + var(--right)); max-width: none; justify-items: start; align-content: start; padding: 0 0 0 calc(10px + var(--left)); }
+.match.facing .hint { padding: 5px 16px; text-align: left; background: rgba(8, 15, 31, .9); }
+.match.facing :is(.slow, .mission-line) { display: none; }
+.tech.facing .pad-cancel { left: calc(10px + var(--left)); width: 66px; bottom: calc(28px + var(--bottom)); }
 
 /* 自分がGKのとき：ピンチの知らせ。スコアの下を、斜めの帯が横切って止まる */
 .alarm { position: absolute; left: 0; right: 0; top: 21%; height: 58px; overflow: hidden; display: grid; place-items: center; visibility: hidden; opacity: 0; }
@@ -1493,8 +1493,15 @@ button.spot b { min-width: 52px; height: 44px; font-size: 21px; }
   .wide .plate-name { --most: 13px; }
   .tech:not(.aiming):not(.saving) .hud-low { right: 34%; bottom: calc(262px + var(--bottom)); }
   .plate-name { --most: 14px; }
+  .match:is(.swiping.aiming, .facing) .hint { font-size: 13px; line-height: 1.4; }
 }
-@media (max-width: 350px) { .plate-name { --least: 12px; } }
+@media (max-width: 350px) {
+  .plate-name { --least: 12px; }
+  .match.swiping.aiming .hud-low { bottom: calc(4px + var(--bottom)); }
+  .match.swiping.aiming .hint { padding: 3px 10px; line-height: 1.3; }
+  .match.facing .hud .hud-low { padding-left: calc(6px + var(--left)); }
+  .match.facing .hint { padding: 5px 8px; }
+}
 
 /* 選手エディットと引き継ぎの共通部品。見た目はほかの画面と同じ：面は濃いネイビー、斜めの切り口は主ボタンだけ。
    色と文字の変数は本体と同じ名前。本体に組み込むと、本体側の値がそのまま使われる。 */
