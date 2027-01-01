@@ -2,6 +2,77 @@ import * as outside0 from './three.module.min.js';
 // 試合・特訓・見せ場などの3Dの部品。はじめて使うとき（か、タイトルでの先読み）に、起動の分が読みこむ。
 export const outside = { 'vendor/three/three.module.min.js': outside0 };
 export const parts = ($use) => ({
+'js/view3d/kicker.js': ($out) => {
+Object.assign($out, { kickMark, kickerAt, runnerAt, moved });
+// 止まった球を蹴る人の、見た目の置き場所。助走を始める所から、踏み込み、振り抜いて止まる所までを、ピッチの座標に直す。
+// 動きの形そのものは core/strike.js、関節の角度は player/motion.js が持つ。試合と特訓が、同じこの計算を使う。
+const { clamp, hypot } = $use('js/core/util.js');
+const { CONTACT, GATHER, RUNUPS, SETTLED, bodyAt, markOf } = $use('js/core/strike.js');
+const { P } = $use('js/match/constants.js');
+
+const CLEAR = 0.42; // コーナーの旗から、体の中心がこれだけ離れた所を通る（m）
+const TURNS = Object.freeze(Array.from({ length: 11 }, (_, i) => i * 0.1)); // 入る角度の試し方。ふだんの角度から、軸足側へ少しずつ広げる（rad）。狭めると、ボールが体に隠れる
+
+/** 点 (px, py) と、線分 a-b の近さ */
+function reach(px, py, [ax, ay], [bx, by]) {
+  const [dx, dy] = [bx - ax, by - ay];
+  const k = clamp(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+  return hypot(px - ax - dx * k, py - ay - dy * k);
+}
+
+/** ボール (x, y) から dir へ蹴る人の見方 [f, l] を、ピッチの座標へ直す。side=右足で蹴るなら1、左足なら-1 */
+const toPitch = (x, y, dir, side, f, l) => [x + Math.cos(dir) * f - Math.sin(dir) * side * l, y + Math.sin(dir) * f + Math.cos(dir) * side * l];
+/** その逆 */
+function toKick(x, y, dir, side, px, py) {
+  const [dx, dy] = [px - x, py - y];
+  return [Math.cos(dir) * dx + Math.sin(dir) * dy, (Math.cos(dir) * dy - Math.sin(dir) * dx) * side];
+}
+
+/**
+ * 助走を始める所。ふつうは軸足側の斜め後ろ。コーナーの旗をまたぐことになるときは、旗をよける角度から入る
+ * @returns {{x, y, face}} ピッチの座標と、体の向き
+ */
+function kickMark(x, y, dir, side, way) {
+  const end = toPitch(x, y, dir, side, ...CONTACT);
+  const flag = [Math.sign(x) * P.HW, Math.sign(y) * P.HL];
+  const ways = TURNS.map((a) => { const from = markOf(way, RUNUPS[way].turn + a); const at = toPitch(x, y, dir, side, ...from); return { from, at, gap: reach(...flag, at, end) }; });
+  const { from, at } = ways.find((w) => w.gap >= CLEAR) ?? ways.reduce((m, w) => (w.gap > m.gap ? w : m));
+  return { x: at[0], y: at[1], face: dir + side * bodyAt(-9, { way, from }).yaw };
+}
+
+/**
+ * 蹴る人の、いまの置き場所と、姿勢のもと。
+ * @param t ボールに当たる瞬間を 0 とした秒数  @param k {x, y ボール, dir 蹴る向き, side, way, mark 助走を始めた所}
+ * @returns {{x, y, face, strike}|null} 立ち姿に戻ったあとは strike が null
+ */
+function kickerAt(t, { x, y, dir, side, way, mark }) {
+  const from = toKick(x, y, dir, side, mark.x, mark.y);
+  const body = bodyAt(t, { way, from });
+  const [px, py] = toPitch(x, y, dir, side, body.f, body.l);
+  return { x: px, y: py, face: dir + side * body.yaw, strike: t < SETTLED ? { t, way, from, v: 0, lift: 0, body } : null };
+}
+
+const BRAKE = 0.16; // 走ってきて蹴った体が、止まるまでの流れ方（秒）
+
+/**
+ * 遠くから走ってきて、止まらずに蹴る人の置き場所と姿勢のもと。助走の長さや速さが決まっている、GKの特訓のキッカーに使う。
+ * @param t ボールに当たる瞬間を 0 とした秒数（負は助走）  @param k {x, y ボール, dir 蹴る向き, side, v 走る速さ(m/s), far 走る距離(m), wide 走りだす所の、軸足の側へのずれ(m)}
+ * @returns {{x, y, speed, strike}} speed は、いまの体の速さ
+ */
+function runnerAt(t, { x, y, dir, side, v, far, wide }) {
+  const gone = BRAKE * (1 - Math.exp(-Math.max(0, t) / BRAKE)); // 当たったあとは、だんだん止まる
+  const [f, l] = [CONTACT[0] + v * (t < 0 ? t : gone), CONTACT[1] + wide * clamp((-t * v) / far, 0, 1)];
+  const [px, py] = toPitch(x, y, dir, side, f, l);
+  return { x: px, y: py, speed: t < 0 ? v : v * Math.exp(-t / BRAKE), strike: t > GATHER && t < SETTLED ? { t, way: null, v: t > 0 ? (v * gone) / t : v, lift: 0, body: { f, l, yaw: 0 } } : null };
+}
+
+/** 置き場所がずれたとき（蹴ってすぐに走りだしたなど）の、体の場所を strike に書き直す */
+function moved(strike, { x, y, dir, side }, px, py, face) {
+  const [f, l] = toKick(x, y, dir, side, px, py);
+  return { ...strike, body: { f, l, yaw: (face - dir) * side } };
+}
+},
+
 'js/view3d/space.js': ($out) => {
 Object.assign($out, { easeAngle });
 // 試合の座標と3D空間の座標をつなぐ。
@@ -31,13 +102,15 @@ Object.assign($out, { kickStance, readPlayer, readBall });
 // 試合の選手1人の状態を、3Dモデルが読める形（位置・向き・姿勢）へ訳す。録画とリプレイもこの形で残す。
 const { angDiff, clamp, hypot, lerp } = $use('js/core/util.js');
 const { strideRate } = $use('js/core/gait.js');
-const { lifting } = $use('js/match/assist.js');
+const { CONTACT, RUNUPS } = $use('js/core/strike.js');
 const { P } = $use('js/match/constants.js');
 const { jumpHeight } = $use('js/match/kick.js');
+const { footOf, wayOf } = $use('js/match/runup.js');
+const { kickMark, kickerAt, moved } = $use('js/view3d/kicker.js');
 const { headingOf } = $use('js/view3d/space.js');
 
 /**
- * ボールを蹴る前の立ち位置。軸足側の斜め後ろに立つので、ボールとゴールが体に隠れない。
+ * 流れの中でシュートを構えたときの立ち位置。軸足側の斜め後ろに立つので、ボールとゴールが体に隠れない。
  * @param gx,gy ゴールへの向き  @param side 右足で蹴るなら1、左足なら-1  @param wind 踏み込みの深さ（0=構え、1=軸足をボールの横に置いた）
  */
 function kickStance(x, y, gx, gy, side, wind) {
@@ -48,10 +121,8 @@ function kickStance(x, y, gx, gy, side, wind) {
   return { x: x - fy * side * wide - fx * back, y: y + fx * side * wide - fy * back, face: Math.atan2(fy, fx) };
 }
 
-const BOX_MID = 8; // コーナーなどを上げるときに体を向ける所。ゴールラインから何m手前か
-
 /** 描画のためだけに覚えておくこと（選手ごと）。試合の状態は書き換えない */
-const memory = () => ({ face: null, lean: 0, header: false, volley: false, kicked: 0, leap: 0, stance: 0, ox: 0, oy: 0, wind: 0, drawn: false, block: 0, blockSide: 1, hop: 0, reach: 0, wide: 0, wideSide: 1 });
+const memory = () => ({ face: null, lean: 0, header: false, volley: false, thrown: false, kicked: 0, leap: 0, stance: 0, ox: 0, oy: 0, wind: 0, drawn: false, set: null, kick: null, x: 0, y: 0, px: 0, py: 0, pace: 0, block: 0, blockSide: 1, hop: 0, reach: 0, wide: 0, wideSide: 1 });
 
 /** ヘディングの踏み切りにかける秒数 */
 const LEAP = 0.24;
@@ -118,6 +189,81 @@ function facingShot(e, p) {
 /** 足もとへ滑りこまれているか（ボールを運んでいる選手だけ） */
 const slidUnder = (e, p) => e.owner === p && p.kicked <= 0 && p.stun <= 0 && p.down <= 0 && e.players.some((q) => q.team !== p.team && q.slide > 0.05 && !q.off && hypot(q.x - p.x, q.y - p.y) < 2.4);
 
+/** 止まった球を、これから蹴る人か。並び直して、蹴る人がボールの後ろへ来てからの、再開の中身を返す */
+function setOf(e, p) {
+  const set = e.restart ?? e.dead;
+  return set && (e.restart ? set.taker : set.plan.taker) === p && set.type !== 'throw' && (e.restart || set.t >= set.dur * 0.35) ? set : null;
+}
+
+const STROLL = 1.9; // 助走を始める所まで歩く速さ（m/s）
+const NEAR = 1.6; // 再開のときに、助走を始める所からこれより離れていたら、歩かずに並び直す（m）
+const LUNGE = 0.6; // 流れの中で蹴った瞬間に、ボールへ踏み込める距離（m）
+
+/**
+ * 止まった球を蹴る人の置き場所。助走を始める所に立ち、踏み出したら core/strike.js の通り道を進む。
+ * 試合の計算では、蹴る人はずっとボールのすぐ後ろにいる。絵だけを動かし、蹴ったあとは、走りながら計算の場所へ戻す
+ */
+function setPiece(e, p, m, s, set, lead, dt) {
+  const { swing = null } = set;
+  if (m.set?.x !== set.x || m.set.y !== set.y || m.set.type !== set.type) {
+    m.set = { x: set.x, y: set.y, type: set.type, dir: set.plan.face, way: null, side: 0, mark: null, walk: Boolean(e.dead) && !set.cut, face: p.face }; // 遠くのフリーキックは、並び直さず歩いてくる
+    m.kick = null;
+  }
+  const k = m.set;
+  if (!swing) {
+    const side = footOf(e, p) === 'L' ? -1 : 1;
+    const way = wayOf(e, p, set);
+    if (side !== k.side || way !== k.way) Object.assign(k, { side, way, mark: kickMark(k.x, k.y, k.dir, side, way) });
+    const [dx, dy] = [k.mark.x - m.x, k.mark.y - m.y];
+    const d = hypot(dx, dy);
+    if (e.restart && d > NEAR) k.walk = false; // 間に合わなければ、計算の並び直しに合わせる
+    const step = k.walk ? Math.min(d, (STROLL + s.speed) * dt) : d;
+    const going = k.walk && d > step + 0.01;
+    s.x = m.x + (d ? (dx / d) * step : 0); s.y = m.y + (d ? (dy / d) * step : 0);
+    const want = going ? Math.atan2(dy, dx) : k.mark.face;
+    k.face = k.walk ? k.face + clamp(angDiff(want, k.face), -10 * dt, 10 * dt) : want;
+    s.face = k.face;
+    if (going) { m.pace += strideRate(STROLL) * dt; s.speed = STROLL; s.stride = m.pace; }
+    k.going = going;
+    return false;
+  }
+  if (!m.kick) m.kick = { x: k.x, y: k.y, dir: k.dir + clamp(angDiff(swing.dir, k.dir), -1.2, 1.2), side: swing.foot === 'L' ? -1 : 1, way: swing.way, mark: { x: m.x, y: m.y }, style: swing.style, t: 0, free: 0 };
+  m.kick.t = swing.t - RUNUPS[swing.way].dur + lead;
+  const at = kickerAt(m.kick.t, m.kick);
+  s.x = at.x; s.y = at.y; s.face = at.face; s.strike = at.strike;
+  s.kick = { foot: swing.foot, type: swing.style, pow: 0.85 };
+  return true;
+}
+
+/** 蹴ったあと。その場なら振り抜いて止まり、走りだしたら、軸足を離してそのまま走りへ移る */
+function follow(p, m, s, lead, dt) {
+  const k = m.kick;
+  const before = k.t;
+  k.t = p.kicked > 0 ? Math.max(k.t, 0.3 - p.kicked + lead) : k.t + dt;
+  k.free = Math.max(k.free, clamp(s.speed / 2.5, 0, 1) * clamp((k.t - 0.08) / 0.17, 0, 1));
+  const [a, b] = [kickerAt(before, k), kickerAt(k.t, k)];
+  s.x = m.x + (b.x - a.x) * (1 - k.free) + p.vx * dt * k.free;
+  s.y = m.y + (b.y - a.y) * (1 - k.free) + p.vy * dt * k.free;
+  s.face = b.face + angDiff(p.face, b.face) * clamp((k.t - 0.15) / 0.3, 0, 1);
+  s.strike = b.strike && moved(b.strike, k, s.x, s.y, s.face);
+  if (!b.strike) m.kick = null;
+}
+
+/** 流れの中で蹴った。ボールの横へ踏み込んだ形から振り抜く */
+function volleyed(e, p, m, lead) {
+  const b = e.ball;
+  const t = 0.3 - p.kicked;
+  const lift = clamp(b.z - b.vz * t, 0, 1.05);
+  const [bx, by] = [b.x - b.vx * t, b.y - b.vy * t]; // 当たった所
+  const side = p.shoe?.foot === 'L' ? -1 : 1;
+  const f = CONTACT[0] - 0.4 * lift;
+  const [dx, dy] = [bx + Math.cos(p.face) * f - Math.sin(p.face) * side * CONTACT[1] - p.x + p.vx * t, by + Math.sin(p.face) * f + Math.cos(p.face) * side * CONTACT[1] - p.y + p.vy * t];
+  const d = hypot(dx, dy);
+  const near = Math.min(1, LUNGE / (d || 1));
+  m.ox = dx * near; m.oy = dy * near; m.stance = 1;
+  m.kick = { way: null, t: t + lead, v: hypot(p.vx, p.vy), lift: lift < 0.1 ? 0 : lift };
+}
+
 /**
  * @param m memory()  @param lead 次の1コマまでの端数（秒）  @param dt 試合の時間  @param joy 喜んでいるチーム（なければ-1）  @param real 実時間
  */
@@ -128,26 +274,50 @@ function readPlayer(e, p, m, lead, dt, joy, real) {
   const turn = angDiff(p.face, m.face);
   m.face = p.face;
   if (dt > 0) m.lean += (clamp((turn / dt) * speed * 0.16, -5, 5) - m.lean) * Math.min(1, dt * 9);
-  if (p.kicked > m.kicked + 0.05) { m.header = b.z > 1.05; m.volley = !m.header && b.z > 0.38; }
+  const struck = p.kicked > m.kicked + 0.05;
   m.kicked = p.kicked;
+  if (struck) { // 何で打ったか。スローインは手、高い球は頭、少し浮いた球はボレー
+    m.thrown = e.pass?.set === 'throw' && e.pass.from === p; m.header = !m.thrown && b.z > 1.05; m.volley = !m.thrown && !m.header && b.z > 0.38;
+  }
 
   const s = {
     x: p.x + p.vx * lead, y: p.y + p.vy * lead, z: jumpHeight(p), face: p.face,
     speed, stride: p.stride + strideRate(speed) * lead, kicked: p.kicked, kick: m.volley && p.shoe ? { ...p.shoe, type: 'volley' } : p.shoe, slide: p.slide, down: p.down, stun: p.stun,
-    lean: m.lean, look: clamp(angDiff(Math.atan2(b.y - p.y, b.x - p.x), p.face), -1, 1),
+    lean: m.lean, look: 0,
     dive: null, act: null, ready: 0, joy: joy === p.team, sad: joy >= 0 && joy !== p.team, holds: null, ball: false,
   };
-  // シュートを構えたときと、FK・PKを蹴る前は、軸足側の斜め後ろへ立つ。ボールとゴールが体に隠れない。コーナーなどをはじいて上げるときは、ゴール前へ向かって立つ
-  const lifts = p === e.user && lifting(e);
-  const aiming = lifts || (e.owner === p && p === e.user && (Boolean(e.aim) || e.restart?.type === 'fk' || e.restart?.type === 'pk'));
-  if (aiming) {
-    m.wind += ((m.drawn ? 1 : e.aim ? 0.35 : 0) - m.wind) * Math.min(1, real * 14); // 指を引いたら踏み込む
-    const at = kickStance(b.x, b.y, -b.x, p.dir * (P.HL - (lifts ? BOX_MID : 0)) - b.y, (e.aim?.foot ?? p.foot) === 'L' ? -1 : 1, m.wind);
-    m.ox = at.x - p.x;
-    m.oy = at.y - p.y;
-  } else m.wind = 0;
-  m.stance += ((aiming ? 1 : 0) - m.stance) * Math.min(1, real * (aiming ? 9 : 3));
-  if (m.stance > 0.01) { s.x += m.ox * m.stance; s.y += m.oy * m.stance; }
+  // 蹴る人の置き場所。止まった球は助走の始めから、流れの中のシュートは、構えたら軸足側の斜め後ろへ立つ（ボールとゴールが体に隠れない）
+  const set = setOf(e, p);
+  const busy = p.slide > 0 || p.down > 0 || p.stun > 0 || Boolean(p.dive) || m.header || m.thrown || Boolean(p.sent && p.sent.kind !== 'punt');
+  const [px, py] = [s.x, s.y];
+  if (hypot(px - m.px, py - m.py) > 2) { m.stance = 0; m.kick = null; } // 並び直した
+  m.px = px; m.py = py;
+  let swinging = false;
+  if (set) swinging = setPiece(e, p, m, s, set, lead, dt); else {
+    if (m.kick?.way && p.kicked <= 0 && m.kick.t < 0) m.kick = null; // 助走の途中で、笛が鳴った
+    if (struck && !m.kick && !busy) volleyed(e, p, m, lead);
+    if (m.kick && busy) m.kick = null;
+    if (m.kick?.way) follow(p, m, s, lead, dt);
+    else {
+      const aiming = e.owner === p && p === e.user && Boolean(e.aim);
+      if (aiming) {
+        m.wind += ((m.drawn ? 1 : 0.35) - m.wind) * Math.min(1, real * 14); // 指を引いたら踏み込む
+        const at = kickStance(b.x, b.y, -b.x, p.dir * P.HL - b.y, (e.aim.foot ?? p.foot) === 'L' ? -1 : 1, m.wind);
+        m.ox = at.x - p.x;
+        m.oy = at.y - p.y;
+        m.stance += (1 - m.stance) * Math.min(1, real * 9);
+      } else {
+        m.wind = 0;
+        if (m.kick) { m.kick.t = p.kicked > 0 ? 0.3 - p.kicked + lead : m.kick.t + dt; if (m.kick.t > 0.68) m.kick = null; else s.strike = { ...m.kick }; }
+        m.stance = Math.max(0, m.stance - (dt * 0.45 * speed) / Math.max(0.25, hypot(m.ox, m.oy))); // ずれは、動きながら埋める。立ったまますべらない
+      }
+      if (m.stance > 0.01) { s.x += m.ox * m.stance; s.y += m.oy * m.stance; }
+    }
+    m.set = null;
+  }
+  if (set || m.kick?.way) { m.ox = s.x - px; m.oy = s.y - py; m.stance = 1; }
+  m.x = s.x; m.y = s.y;
+  s.look = clamp(angDiff(Math.atan2(b.y - s.y, b.x - s.x), s.face), -1, 1);
 
   const heading = headingOf(p.face);
   const local = (side) => (side * Math.cos(heading) >= 0 ? 1 : -1); // 左右を、選手から見た左(+)右(−)へ直す
@@ -164,13 +334,14 @@ function readPlayer(e, p, m, lead, dt, joy, real) {
   }
 
   const mine = e.owner === p;
-  const set = mine ? e.restart?.type : null;
-  s.ball = mine && !set;
-  if (p.pos === 'GK' && !set && (s.act || keeperState(e, p, m, s, dt))) return s;
-  if (p.pos === 'GK' && mine && !set && p.grip) { s.act = { kind: 'hold', t: 0, side: 1 }; s.holds = 'hands'; }
-  else if (set === 'throw') { s.act = { kind: 'throw', t: 0, side: 1 }; s.holds = 'over'; }
-  else if (mine && (e.aim || lifts) && p === e.user) s.act = { kind: 'aim', t: m.wind, side: 1, foot: e.aim?.foot ?? p.foot };
-  else if (set) s.act = { kind: 'ready', t: 0, side: 1 };
+  const still = mine ? e.restart?.type : null;
+  s.ball = mine && !still;
+  if (p.pos === 'GK' && !still && (s.act || keeperState(e, p, m, s, dt))) { s.strike = null; return s; }
+  if (p.pos === 'GK' && mine && !still && p.grip) { s.act = { kind: 'hold', t: 0, side: 1 }; s.holds = 'hands'; }
+  else if (still === 'throw') { s.act = { kind: 'throw', t: 0, side: 1 }; s.holds = 'over'; }
+  else if (swinging) m.leap = 0;
+  else if (set) { if (!m.set.going) s.act = { kind: p === e.user ? 'aim' : 'ready', t: 0, side: 1, foot: m.set.side < 0 ? 'L' : 'R' }; } // 助走を始める所で、息を整える
+  else if (mine && e.aim && p === e.user) s.act = { kind: 'aim', t: m.wind, side: 1, foot: e.aim.foot ?? p.foot };
   else if (p.feint) s.act = { kind: p.feint.kind, t: p.feint.t / p.feint.dur, side: p.feint.side };
   else if (p.fooled) s.act = { kind: 'fooled', t: p.fooled.t / p.fooled.dur, side: p.fooled.side };
   else if (p.jump > 0) s.act = { kind: 'wall', t: 1 - p.jump / 0.55, side: 1 };
@@ -190,7 +361,9 @@ function readPlayer(e, p, m, lead, dt, joy, real) {
   else if (!s.act && p.kicked <= 0 && steady && m.block > 0) s.act = { kind: 'block', t: m.block, side: m.blockSide };
   if (s.act || p.kicked > 0) m.leap = 0;
   else if (m.leap > 0) s.act = { kind: 'leap', t: m.leap, side: 1 }; // 頭で合わせる少し前から、沈んで跳ぶ
-  if (set === 'throw' && p.kicked <= 0) s.speed = 0;
+  if (still === 'throw' && p.kicked <= 0) s.speed = 0;
+  if (m.thrown) s.kicked = 0; // 投げた手を下ろす。蹴りも、頭でも打たない
+  if (s.act && s.strike?.t > 0.3) { s.strike = null; m.kick = null; } // 次の動きに入ったら、蹴り終わりの形は残さない
 
   if (p.pos === 'GK' && !s.dive && !s.act && e.poss !== p.team && joy < 0) {
     const near = hypot(b.x, b.y + p.dir * P.HL);
@@ -472,7 +645,7 @@ const KEEP = Object.freeze({
   shot: Object.freeze({ h: 6.8, back: 9, feet: 0.745, turn: 0.95 }), feed: Object.freeze({ h: 7.4, back: 9.5, feet: 0.74, turn: 0.4 }), drill: Object.freeze({ h: 6.8, back: 9, feet: 0.745, turn: 0.95 }),
 });
 // コーナーなど：ボールからの距離と高さ、足もとのボールを置く高さ（画面の上から）と、上の欄に選手が隠れるときに下げてよい限度、横に入れる余白の割合、入れる場所の幅（ゴールの中央から左右に。ふつう競り合う範囲）と奥行き、画角の上限と下限
-const CROSS = Object.freeze({ back: 7.6, high: 5.4, ball: 0.79, low: 0.87, side: 0.05, wide: 9.5, deep: 14, most: 78, least: 52 });
+const CROSS = Object.freeze({ back: 7.6, high: 5.4, ball: 0.765, low: 0.87, side: 0.05, wide: 9.5, deep: 14, most: 78, least: 52 });
 const GUARD = 24; // サイドカメラでGKを操作しているとき、自分から何m先のボールまでを必ず画面に入れるか
 const BODY = 1.8;
 const MODES = Object.freeze(['fix', 'pro', 'tv']);
@@ -4236,10 +4409,12 @@ Object.assign($out, { DETAIL });
 //
 // 作り方：
 //   1. 走りは、歩き・ジョグ・全力疾走の3つの型（1周ぶんの、腿・ひざ・足の裏の角度）を速さで混ぜる
-//   2. キックや滑りこみは、型に上書きする姿勢を時間の割合で決める
-//   3. 角度をなめらかに寄せたあと、体の各部の高さを実際に計算し（#reach）、いちばん低い所がちょうど芝に触れる高さへ腰を置く。
+//   2. 滑りこみやフェイントは、型に上書きする姿勢を時間の割合で決める
+//   3. キックだけは、足が芝に着く場所とボールに当たる場所（core/strike.js）を先に決め、そこへ足が届くように脚の角度を求める（#legTo）
+//   4. 角度をなめらかに寄せたあと、体の各部の高さを実際に計算し（#reach）、いちばん低い所がちょうど芝に触れる高さへ腰を置く。
 //      立っていても倒れていても同じ計算なので、浮いたり沈んだりしない
 const { jumpUp, leapPose, overhead } = $use('js/core/leap.js');
+const { GATHER, RUNUPS, SETTLED, bodyAt, feetAt, hipsAt, insideOf, sizeOf } = $use('js/core/strike.js');
 const { J, JOINTS, RIG } = $use('js/player/rig-3d.js');
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -4254,7 +4429,7 @@ const RIGHT = Object.freeze({ side: -1, hip: J.hipR, hipZ: J.hipRz, hipY: J.hipR
 const BOTH = Object.freeze([LEFT, RIGHT]);
 
 /** 立っているときに何も指定がない状態 */
-const REST = Object.freeze({ speed: 0, stride: 0, kicked: 0, kick: null, slide: 0, down: 0, stun: 0, lean: 0, look: 0, dive: null, act: null, ready: 0, joy: false, sad: false, tilt: 0, ball: false });
+const REST = Object.freeze({ speed: 0, stride: 0, kicked: 0, kick: null, strike: null, slide: 0, down: 0, stun: 0, lean: 0, look: 0, dive: null, act: null, ready: 0, joy: false, sad: false, tilt: 0, ball: false });
 
 // ---- 走りの型 ---------------------------------------------------------------
 // [1周の中の時（0=その足が着く）, 腿の前への振り, ひざの曲げ, 足の裏の傾き（つま先が下がると＋）] 角度は度。
@@ -4341,6 +4516,9 @@ function turn(p, x, y, z) {
   if (x) { const c = Math.cos(x); const s = Math.sin(x); const a = p[1] * c - p[2] * s; p[2] = p[1] * s + p[2] * c; p[1] = a; }
   return p;
 }
+const TRAIL = 0.26; // 蹴ったあと、軸足の足首が腰より後ろへ残れる長さ（m）
+/** turn の逆向き */
+const unturn = (p, x, y, z) => turn(turn(turn(p, -x, 0, 0), 0, -y, 0), 0, 0, -z);
 const at = (p, x, y, z) => { p[0] = x; p[1] = y; p[2] = z; return p; };
 
 class Motion {
@@ -4350,6 +4528,7 @@ class Motion {
     this.seed = Math.abs(Math.trunc(seed)) || 0;
     this.j = new Float32Array(JOINTS);
     this.w = new Float32Array(JOINTS);
+    this.calm = new Float32Array(JOINTS); // 蹴る動きに入る前と、蹴り終わったあとの姿勢
     this.leg = new Float32Array(3);
     this.p = [0, 0, 0];
     this.y = RIG.hips; // 腰の関節の、足もとからの長さ
@@ -4367,6 +4546,7 @@ class Motion {
     this.hug = 0; // ボールを胸に抱えこんでいる度合い（ボールの置き場所。footballer.js の grab）
     this.hand = 1; // 片手で投げる手。1=左、-1=右
     this.wrap = 0;
+    this.struck = false; // 助走なしのキックが、いま出ているか
     this.fell = ''; // 倒れ方：'slide' | 'dive' | 'trip'
     this.air = 0; // 飛びついてから、体が伸びきったあとの秒数
     this.hover = 0; // 飛びついているときの、腰の高さ（0なら、体のいちばん低い所が芝に触れる高さ）
@@ -4376,6 +4556,7 @@ class Motion {
   /**
    * 1コマ進める。
    * @param s {speed, stride:歩みの位相（core/gait.js）, kicked:0.3→0, kick:{foot:'R'|'L', type:'shot'|'curve'|'pass'|'lob'|'touch'|'volley', pow:0〜1}|null,
+   *   strike:蹴る動きの続き {t:ボールに当たる瞬間を0とした秒, way, from, v, lift, body:{f,l,yaw} 体の置き場所}|null（core/strike.js。なければ kicked から作る）,
    *   slide:0.42→0, down:起き上がるまでの秒数, stun, dive:{k,side,z,big,reach?:体の原点から手までの横の距離(m)}, act, ready, joy, sad, lean, look, tilt, foot?, ball:足もとにボールがあるか}
    *   act: {kind, t:0〜1, side:±1, foot?:'R'|'L'}（kind は #act を見る）
    *   tilt: 体を横へ傾ける角度（rad。＋で選手の左手側へ倒れる）
@@ -4402,7 +4583,8 @@ class Motion {
     w[J.headY] = clamp(s.look ?? 0, -0.95, 0.95) * (1 - clamp(s.speed / 7, 0, 1) * 0.35) - (w[J.torsoY] + w[J.twist]);
 
     // 蹴る足（この1本だけの指定 → 状態の指定 → 利き足）
-    const foot = s.kicked > 0 && s.kick?.foot ? s.kick.foot : s.act?.foot ?? s.foot ?? this.foot;
+    const blow = s.strike ?? (s.kicked > 0 ? { t: 0.3 - s.kicked, way: null, v: s.speed } : null);
+    const foot = blow && s.kick?.foot ? s.kick.foot : s.act?.foot ?? s.foot ?? this.foot;
     const leg = foot === 'L' ? LEFT : RIGHT;
     const plant = foot === 'L' ? RIGHT : LEFT;
     this.hand = leg.side;
@@ -4410,7 +4592,10 @@ class Motion {
 
     if (s.ready) this.#keeperReady(w, clamp(s.ready, 0, 1));
     if (s.joy) { const r = this.#joy(w, s); lift = r.lift; fast = r.fast; } else if (s.sad) this.#sad(w, s);
-    if (s.kicked > 0) { this.#kick(w, clamp(1 - s.kicked / 0.3, 0, 1), s.kick, leg, plant); fast = 34; }
+    const hit = Boolean(blow) && !blow.way && blow.t >= 0;
+    const snap = hit && !this.struck; // 流れの中で蹴った、その瞬間。足がボールに当たった形へすぐに移る（当たったときの一瞬の止めも、この形で見える）
+    this.struck = hit;
+    if (blow) { const r = this.#strike(w, blow, s.kick, leg, plant, s.speed); fast = r.fast; hover = r.hover; }
     const a = s.act;
     this.spin = a?.kind === 'roulette' ? a.side * TAU * ease(a.t ?? 0) : 0;
     if (a) { const r = this.#act(a, w, leg, plant); if (r) { lift = r.lift ?? lift; fast = r.fast ?? fast; } }
@@ -4424,14 +4609,14 @@ class Motion {
 
     // なめらかに寄せる
     const j = this.j;
-    const k = this.fresh ? 1 : 1 - Math.exp(-fast * dt);
+    const k = this.fresh || snap ? 1 : 1 - Math.exp(-fast * dt);
     for (let i = 0; i < JOINTS; i++) j[i] += (w[i] - j[i]) * k;
     const soft = this.fresh ? 1 : 1 - Math.exp(-(fast + 6) * dt);
     this.hug += (this.wrap - this.hug) * k;
     this.lift += (lift - this.lift) * soft;
     this.hover += (hover - this.hover) * soft;
     this.hub += (hub - this.hub) * (this.fresh ? 1 : 1 - Math.exp(-fast * 1.1 * dt));
-    this.#ground(s.speed * (diving || s.slide > 0 || s.down > 0 || a || s.kicked > 0 ? 0 : 1));
+    this.#ground(s.speed * (diving || s.slide > 0 || s.down > 0 || a || blow ? 0 : 1));
     this.fresh = false;
     return this;
   }
@@ -4540,37 +4725,87 @@ class Motion {
   }
 
   /**
-   * 蹴る。u=0 がボールに当たる瞬間。腰が先に回り、ひざが伸びて当たり、脚は低めの弧で前へ抜けてから、ひざをたたんで降りる。
-   * type と pow で、振りの大きさと形が変わる
+   * 脚の角度を、足首が決めた場所へ届くように求める。腰と体の傾きを決めたあとに呼ぶ。
+   * @param m 脚  @param x,y,z 足首の場所（体の置き場所から。x=左、y=高さ、z=前）  @param pitch つま先の下がり  @param out ひざとつま先を外へ向ける角度  @param hips 腰の関節の高さ
    */
-  #kick(w, u, kick, leg, plant) {
+  #legTo(w, m, x, y, z, pitch, out, hips) {
+    const up = turn([0, 1, 0], w[J.rootX], 0, w[J.rootZ]);
+    const o = turn(turn([RIG.hip[0] * m.side, RIG.hip[1], RIG.hip[2]], w[J.hipsX], w[J.twist], w[J.hipsZ]), w[J.rootX], 0, w[J.rootZ]);
+    const r = hips / up[1];
+    const d = unturn(unturn([x - o[0] - up[0] * r, y - o[1] - hips, z - o[2] - up[2] * r], w[J.rootX], 0, w[J.rootZ]), w[J.hipsX], w[J.twist], w[J.hipsZ]);
+    const far = clamp(Math.hypot(...d), 0.24, RIG.thigh + RIG.shin - 0.004);
+    const knee = Math.PI - Math.acos(clamp((RIG.thigh ** 2 + RIG.shin ** 2 - far * far) / (2 * RIG.thigh * RIG.shin), -1, 1));
+    const [ky, kz] = [RIG.thigh + RIG.shin * Math.cos(knee), -RIG.shin * Math.sin(knee)];
+    const turned = m.side * out;
+    const aside = Math.asin(clamp((d[0] - kz * Math.sin(turned)) / Math.cos(turned) / ky, -0.8, 0.8));
+    const fore = -ky * Math.sin(aside) * Math.sin(turned) + kz * Math.cos(turned);
+    const swing = Math.atan2(d[2], d[1]) - Math.atan2(fore, -ky * Math.cos(aside));
+    w[m.hip] = Math.atan2(Math.sin(swing), Math.cos(swing));
+    w[m.hipY] = turned; w[m.hipZ] = aside; w[m.knee] = knee;
+    w[m.ank] = pitch - (w[m.hip] + w[J.hipsX] + knee) - w[J.rootX];
+  }
+
+  /**
+   * 蹴る。t=0 がボールに当たる瞬間。助走から踏み込み、腰が先に回り、ひざが伸びて当たり、脚は低めの弧で前へ抜けてから、ひざをたたんで降りる。
+   * 両足の場所は core/strike.js が決める。kick の type と pow で、振りの大きさと形が変わる。
+   * @returns {{fast:number, hover:number}} 関節を寄せる速さと、腰をこれより下げない高さ（0なら決めない）
+   */
+  #strike(w, s, kick, leg, plant, speed) {
+    const { t } = s;
     const type = kick?.type ?? 'shot';
-    const pow = clamp(kick?.pow ?? 0.8, 0, 1);
+    const k = { way: s.way ?? null, from: s.from, v: s.v ?? 0, lift: s.lift ?? 0, type, pow: clamp(kick?.pow ?? 0.8, 0, 1) };
+    const start = k.way ? -RUNUPS[k.way].dur : 0;
+    // 動きだすときと、蹴り終えたあとは、ふつうの姿勢とつなぐ。走っていれば、早めに次の1歩へ移る
+    const move = clamp(speed / 2.5, 0, 1);
+    const on = lerp(0.42, 0.13, move);
+    const over = span(on, lerp(SETTLED, 0.32, move), t);
+    const calm = this.calm;
+    calm.set(w);
     const d = leg.side;
-    const inside = type === 'pass' ? 1 : type === 'curve' ? 0.55 : type === 'touch' ? 0.7 : 0; // 足の内側で当てる
-    const big = type === 'touch' ? 0.3 : type === 'pass' ? lerp(0.45, 0.68, pow) : type === 'lob' ? 0.86 : lerp(0.82, 1.06, pow);
-    const out = span(0, 0.4, u); // 振り抜き
-    const back = span(0.5, 1, u); // 足を降ろす
-    const go = out * (1 - back * 0.75);
-    const volley = type === 'volley' ? 1 - back * 0.8 : 0;
-    const thigh = lerp(0.52, 0.42 + (0.9 - 0.24 * volley) * big, go) + 0.14 * volley;
-    const knee = lerp(1, 0.14, span(0, 0.24, u)) + back * 0.85;
-    w[J.hipsX] = 0.02; w[J.rootX] = type === 'lob' ? -0.1 : -0.05 * (1 - out);
-    w[leg.hip] = -thigh; w[leg.knee] = knee;
-    w[leg.hipZ] = d * (lerp(0.1 + 0.26 * inside, type === 'curve' ? -0.3 : -0.1, go) + 0.42 * volley); w[leg.hipY] = d * (0.95 * inside * (1 - go * 0.6) + 0.1);
-    const toe = inside ? 0.02 : 0.62 * (1 - back * 0.7); // 甲で当てるときは、足首を伸ばして固める
-    w[leg.ank] = toe;
-    const pk = lerp(0.46, 0.26, out);
-    const ph = 0.1 * out * big;
-    w[plant.hip] = ph; w[plant.knee] = pk; w[plant.ank] = -(ph + pk) + 0.02 + 0.3 * span(0.3, 0.7, u) * (1 - back) * clamp(big - 0.6, 0, 1); w[plant.hipZ] = plant.side * 0.05; w[plant.hipY] = plant.side * 0.1;
+    const p = plant.side;
+    const inside = insideOf(type);
+    const big = sizeOf(type, k.pow);
+    const volley = type === 'volley' ? 1 : 0;
+    const wind = k.way ? span(start, -0.08, t) : 1; // 助走しながら、後ろへためる
+    const go = span(-0.05, 0.13, t); // 振り抜き
+    const back = span(0.16, 0.42, t); // 足を降ろす
+    const open = wind * (1 - back * 0.7);
     // 軸足の側へ倒れて、蹴り足の通り道をあける。蹴る側の腰が前へ、反対の肩が前へ出て、体がねじれる
-    w[J.rootZ] = d * ((type === 'curve' ? 0.26 : 0.2) * big + 0.36 * volley);
-    w[J.twist] = -d * lerp(-0.24, 0.34, go) * big; w[J.torsoY] = d * lerp(-0.3, 0.62, go) * big; w[J.torsoZ] = -d * 0.05 * big;
-    w[J.torsoX] = type === 'lob' ? lerp(-0.12, 0.08, go) : lerp(0.02, 0.36, go) * big;
+    const lean = span(-0.16, -0.01, t) * (1 - span(0.1, 0.34, t));
+    w[J.hipsX] = 0.02 + 0.05 * (1 - wind); w[J.hipsZ] = 0;
+    w[J.rootX] = k.way ? lerp(0.1 * Math.sin(wind * Math.PI), type === 'lob' ? -0.1 : -0.05, span(-0.14, -0.04, t)) * (1 - back) : -0.05 * (1 - go);
+    w[J.rootZ] = d * ((type === 'curve' ? 0.26 : 0.2) * lerp(0.6, 1, big) + 0.3 * volley) * lean;
+    w[J.twist] = -d * lerp(-0.24, 0.34, go) * big * open; w[J.torsoY] = d * lerp(-0.3, 0.62, go) * big * open; w[J.torsoZ] = -d * 0.05 * big * open;
+    w[J.torsoX] = lerp(0.12, type === 'lob' ? lerp(-0.12, 0.08, go) : lerp(0.02, 0.36, go) * big, wind) * (1 - back * 0.5);
     // 反対の腕は横へ大きく振って前へ、蹴る側の腕は後ろへ流す。両腕が体から離れるほど、振り抜いた形に見える
-    w[plant.arm] = lerp(0.16, -0.92, go) * big; w[plant.armZ] = plant.side * lerp(1.22, 0.86, go); w[plant.el] = lerp(-0.26, -0.62, go); w[plant.fore] = 0.3;
-    w[leg.arm] = lerp(-0.1, 0.92, go) * big; w[leg.armZ] = d * lerp(0.6, 0.72, go); w[leg.el] = lerp(-0.72, -0.44, go); w[leg.fore] = 0.1;
-    w[J.headX] = lerp(0.3, 0.02, back); w[J.headY] = -(w[J.twist] + w[J.torsoY]) * 0.8;
+    const arm = (i, v) => { w[i] = lerp(calm[i], v, wind); };
+    arm(plant.arm, lerp(0.16, -0.92, go) * big); arm(plant.armZ, p * lerp(1.22, 0.86, go)); arm(plant.el, lerp(-0.26, -0.62, go)); arm(plant.fore, 0.3);
+    arm(leg.arm, lerp(-0.1, 0.92, go) * big); arm(leg.armZ, d * lerp(0.6, 0.72, go)); arm(leg.el, lerp(-0.72, -0.44, go)); arm(leg.fore, 0.1);
+    w[J.headX] = lerp(0.3 * wind, 0.02, back); w[J.headY] = -(w[J.twist] + w[J.torsoY]) * 0.8;
+
+    // 両足。軸足は芝に止めたまま、体のほうを動かす
+    const b = bodyAt(t, k);
+    const real = s.body ?? b;
+    const feet = feetAt(t, k);
+    const hips = hipsAt(t, k.way);
+    const put = (m, f, from, out) => {
+      const [df, dl] = [f.f - from.f, f.l - from.l];
+      const fwd = df * Math.cos(from.yaw) + dl * Math.sin(from.yaw);
+      const side = dl * Math.cos(from.yaw) - df * Math.sin(from.yaw);
+      const left = Math.max(0, -TRAIL - fwd); // 体が先へ行って、もう芝に着けていられない長さ。つま先で芝を離れ、後ろへ流れる
+      this.#legTo(w, m, p * side, f.h + left * 0.5, fwd + left * 0.85, f.pitch + Math.min(0.6, left * 1.5), out, hips);
+    };
+    put(plant, feet.plant, real, 0.1);
+    put(leg, feet.kick, b, 0.1 + 0.85 * inside * span(-0.1, -0.01, t) * (1 - span(0.02, 0.2, t)));
+    if (over > 0) {
+      for (let i = 0; i < JOINTS; i++) w[i] = lerp(w[i], calm[i], over);
+      const step = Math.sin(over * Math.PI) * (1 - move); // 軸足を引きよせる1歩
+      w[plant.hip] -= 0.34 * step; w[plant.knee] += 0.72 * step; w[plant.ank] += 0.1 * step;
+    }
+    return {
+      fast: lerp(lerp(16, 160, k.way ? span(start, start + 0.08, t) : span(GATHER, GATHER + 0.14, t)), 16, over),
+      hover: move * span(0.03, 0.12, t) * hips, // 走りながら蹴ったあとは、軸足が芝を離れても、腰が落ちこまない
+    };
   }
 
   /**
@@ -4801,7 +5036,7 @@ class Motion {
         w[leg.hip] = 0.12 * back; w[leg.knee] = lerp(0.9, 1.24, go) * back; w[leg.ank] = 0.5 * back; w[leg.hipZ] = d * 0.1; w[leg.hipY] = d * 0.2;
         return { fast: 28 };
       }
-      case 'punt': { // 両手でボールを前へ差しだし、落としながら蹴り足を引く。蹴る瞬間からは #kick の形へつながる
+      case 'punt': { // 両手でボールを前へ差しだし、落としながら蹴り足を引く。蹴る瞬間からは #strike の形へつながる
         const k = ease(t * 2);
         const drop = span(0.24, 0.5, t);
         arms((m, s) => { w[m.arm] = lerp(-0.62, -1.02, k) + 0.5 * drop * (m === leg ? 1 : 0); w[m.armZ] = s * (0.02 + 0.6 * drop); w[m.el] = lerp(-1.5, -0.42, k); w[m.fore] = lerp(0.45, 0.12, k); });
@@ -6006,6 +6241,7 @@ Object.assign($out, { castPress, takePress });
 //
 // 座標は写真の中のもの：x=右、y=奥、z=高さ。主役の足もとが (0, 0)、カメラは手前（−y）にいる。向き（face）は度で、0=カメラのほう、＋で写真の右を向く。
 // 主役は写真の左寄りに置き、右は縦の見出しのために空ける。
+const { markOf } = $use('js/core/strike.js');
 const { REST, Motion } = $use('js/player/motion.js');
 const { heroAt } = $use('js/view3d/lens.js');
 const { headingOf } = $use('js/view3d/space.js');
@@ -6014,7 +6250,7 @@ const DEG = Math.PI / 180;
 const joy = (speed = 0, stride = 0) => ({ joy: true, speed, stride });
 const sad = (speed = 0, stride = 0) => ({ sad: true, speed, stride });
 const run = (speed, stride, more) => ({ speed, stride, ...more });
-const kick = (type, pow, left) => ({ speed: 3, kicked: left, kick: { type, pow } });
+const kick = (type, pow, t) => ({ strike: { t, way: 'step', from: markOf('step') }, kick: { type, pow } }); // t=ボールに当たってからの秒数（core/strike.js）
 const act = (kind, t = 0, side = 1, more) => ({ act: { kind, t, side }, ...more });
 
 /**
@@ -6031,9 +6267,9 @@ const SHOTS = Object.freeze({
   finger: { spot: [17, 18, 80], cam: { d: 6, z: 0.95, fov: 16.5, top: 0.23, left: 0.36 }, me: { face: 18, seed: 1, ...joy(4.2, 0.4) }, mates: [{ x: 1.05, y: 2.4, face: -14, seed: 2, ...joy(5, 3) }], foes: [] },
   ballhold: { spot: [0, 14, 22], cam: { d: 5.6, z: 1, fov: 19, top: 0.29, left: 0.36 }, me: { face: 10, seed: 0, ...act('lift', 0) }, mates: [{ x: 1.15, y: 2.6, face: -16, seed: 2, ...act('clap') }, { x: -1.15, y: 3.2, face: 18, seed: 2, ...joy() }], foes: [], ball: 'hands' },
   // ---- 攻める
-  strike: { spot: [6, 24, 74], cam: { d: 7.4, z: 0.42, fov: 17.2, top: 0.17, left: 0.33 }, me: { face: 26, ...kick('shot', 1, 0.17) }, foes: [{ x: 1.25, y: 2.4, face: -60, ...act('block', 1, 1) }], ball: [0.5, -2.7, 0.42] },
+  strike: { spot: [6, 24, 74], cam: { d: 7.4, z: 0.42, fov: 17.2, top: 0.17, left: 0.33 }, me: { face: 26, ...kick('shot', 1, 0.14) }, foes: [{ x: 1.25, y: 2.4, face: -60, ...act('block', 1, 1) }], ball: [0.5, -2.7, 0.42] },
   dribble: { spot: [15, 10, 62], cam: { d: 7, z: 0.5, fov: 17, top: 0.17, left: 0.37 }, me: { face: 20, ...run(6.6, 2.1, { ball: true, lean: 2 }) }, foes: [{ x: 1.0, y: 1.7, face: 12, ...run(6.6, 4.6) }], ball: [0.45, -0.95, 0] },
-  pass: { spot: [-8, 4, -58], cam: { d: 7, z: 0.55, fov: 17, top: 0.17, left: 0.34 }, me: { face: 24, ...kick('curve', 0.85, 0.2) }, foes: [{ x: 1.15, y: 2.6, face: -20, ...run(4.6, 1.2) }], ball: [0.5, -2.2, 0.12] },
+  pass: { spot: [-8, 4, -58], cam: { d: 7, z: 0.55, fov: 17, top: 0.17, left: 0.34 }, me: { face: 24, ...kick('curve', 0.85, 0.12) }, foes: [{ x: 1.15, y: 2.6, face: -20, ...run(4.6, 1.2) }], ball: [0.5, -2.2, 0.12] },
   // ---- 守る
   tackle: { spot: [-12, -18, -66], cam: { d: 7, z: 0.46, fov: 15.8, top: 0.44, left: 0.33 }, me: { face: 52, slide: 0.2 }, foes: [{ x: 0.5, y: 1.1, face: 34, ...run(6, 0.9, { stun: 0.1 }) }], ball: [0.5, -0.8, 0.05] },
   header: { spot: [6, -26, 160], cam: { d: 6.4, z: 0.7, fov: 19, top: 0.24, left: 0.36 }, me: { face: 26, z: 0.3, ...act('head', 0.06) }, foes: [{ x: 0.7, y: 0.75, z: 0.05, face: 20, ...act('leap', 0.8) }], ball: [0.3, -0.45, 'brow'] },
@@ -7663,6 +7899,7 @@ const { Scene, Fog, Color, Matrix4, Frustum, Sphere, Vector3 } = $use('vendor/th
 const { clamp, dist, hypot, lerp } = $use('js/core/util.js');
 const { hash32 } = $use('js/core/rng.js');
 const { lifting } = $use('js/match/assist.js');
+const { striding } = $use('js/match/runup.js');
 const { P, PHY } = $use('js/match/constants.js');
 const { keeperSpot, laneSafety } = $use('js/match/ai.js');
 const { feedPlan, ripeness } = $use('js/match/goalie.js');
@@ -7800,7 +8037,7 @@ class MatchView {
     for (const p of e.players) {
       if (p.off) { const a = this.actors.get(p.i); if (a) a.body.group.visible = false; continue; }
       const a = this.#actor(p);
-      if (p === e.user) a.memory.drawn = ui?.aim != null || Boolean(ui?.preview && (e.plan?.swipe || lifting(e))); // 狙いを付けている指に合わせて、足を引く
+      if (p === e.user) a.memory.drawn = ui?.aim != null; // 狙いを付けている指に合わせて、足を引く
       const st = readPlayer(e, p, a.memory, lead, gdt, joy, running ? dt : 0);
       states.push(st); st.i = p.i;
       if (st.holds) holder = st;
@@ -8053,7 +8290,7 @@ class MatchView {
       const { plan } = e;
       this.#pointTo(b, me, opt.guide && plan?.pass?.q && (ui?.hold ?? plan.main) === 'pass' ? plan.pass.q : null);
     }
-    if (!opt.guide) return;
+    if (!opt.guide || striding(e)) return; // もう踏み出している
     if (u.pos === 'GK') { this.#guideKeeper(s, u, b, ui); return; }
     const mine = e.owner === u;
     if (!mine && e.phase === 'play' && !e.restart && e.owner) { const z = s.homeSpot(); if (hypot(z.x - u.x, z.y - u.y) > 7) g.homeSpot(z.x, z.y); }
@@ -8268,7 +8505,7 @@ class MatchView {
     const states = c.s.map((q) => {
       const p = a.s.find((x) => x.i === q.i);
       if (!p || Math.abs(p.x - q.x) + Math.abs(p.y - q.y) > 4) return q;
-      return { ...q, x: mix(p.x, q.x), y: mix(p.y, q.y), z: mix(p.z, q.z), face: easeAngle(p.face, q.face, k), stride: mix(p.stride, q.stride) };
+      return { ...q, x: mix(p.x, q.x), y: mix(p.y, q.y), z: mix(p.z, q.z), face: easeAngle(p.face, q.face, k), stride: mix(p.stride, q.stride), strike: p.strike && q.strike && p.strike.way === q.strike.way ? { ...q.strike, t: mix(p.strike.t, q.strike.t), body: p.strike.body && q.strike.body ? { f: mix(p.strike.body.f, q.strike.body.f), l: mix(p.strike.body.l, q.strike.body.l), yaw: mix(p.strike.body.yaw, q.strike.body.yaw) } : null } : q.strike };
     });
     const b = { ...c.b, x: mix(a.b.x, c.b.x), y: mix(a.b.y, c.b.y), z: mix(a.b.z, c.b.z) };
     const me = states.find((p) => p.i === r.scorer);
@@ -8606,13 +8843,15 @@ const { Mesh, Group, TorusGeometry, CircleGeometry, RingGeometry, MeshBasicMater
 const { clamp } = $use('js/core/util.js');
 const { P } = $use('js/match/constants.js');
 const { Kick, fromKick } = $use('js/match/kamiashi.js');
+const { RUNUPS } = $use('js/core/strike.js');
 const { DrillStage } = $use('js/view3d/drill-stage.js');
-const { kickStance } = $use('js/view3d/actor.js');
+const { kickMark, kickerAt } = $use('js/view3d/kicker.js');
 const { WallDummies } = $use('js/view3d/wall-dummy.js');
 const { keepColors } = $use('js/view3d/render-kit.js');
 
 const WALL_MAX = 5;
 const MARK = '#ffe600';
+const WAY = 'step'; // 助走の型（core/strike.js の RUNUPS）
 
 class CurveView {
   /** @param o {host, drill, club, div, quality, me, keeper}  me・keeper は DrillStage.person の引数 */
@@ -8629,8 +8868,6 @@ class CurveView {
     this.wall = Array.from({ length: WALL_MAX }, () => { const g = dummies.make(); stage.scene.add(g); return { g, hit: 0 }; });
     this.#ring();
     this.clock = 0;
-    this.kicked = 0;
-    this.wind = 0; // 足をどこまで引いたか（0=構え、1=引ききった）
     this.flash = 0;
     this.punch = 0; // 的に当てたとき、的へ寄る度合い
     this.points = null;
@@ -8663,7 +8900,11 @@ class CurveView {
       if (m) { w.g.position.set(m.x, 0, -(m.z + P.HL)); w.g.rotation.set(0, Math.atan2(drill.task.spot.x - m.x, -(drill.task.spot.z - m.z)), 0); }
     });
     this.gk.visible = Boolean(drill.gk);
-    this.kicked = 0;
+    if (drill.task) { // 助走を始める所。軸足側の斜め後ろに立つので、ボールとゴールが体に隠れない
+      const [x, y] = [drill.task.spot.x, drill.task.spot.z + P.HL];
+      const dir = Math.atan2(P.HL - y, -x);
+      this.run = { x, y, dir, side: this.side, way: WAY, mark: kickMark(x, y, dir, this.side, WAY) };
+    }
     this.flash = 0;
     this.aim = null;
     this.stage.ball.cut();
@@ -8698,8 +8939,9 @@ class CurveView {
     if (!pts || this.drill.phase !== 'aim') return null;
     const f = Kick.readFlick(pts, this.HF);
     if (!f.ok) return f.reason === 'down' ? 'down' : 'short';
-    this.drill.shoot(f, this.rig.aimAt(this.#ball(), 1, f.dx, f.dy));
-    this.kicked = 0.3;
+    const x = this.rig.aimAt(this.#ball(), 1, f.dx, f.dy);
+    this.run.dir = Math.atan2(P.HL - this.run.y, x - this.run.x); // ねらった所へ体を向けて踏み込む
+    this.drill.shoot(f, x, RUNUPS[WAY].dur);
     return 'kick';
   }
 
@@ -8721,7 +8963,7 @@ class CurveView {
     const { stage, rig } = this;
     const b = this.#ball();
     this.clock += dt;
-    if (d.phase !== 'done') rig.update('kick', { b, dir: 1, aiming: d.phase === 'aim', t: this.clock }, dt);
+    if (d.phase !== 'done') rig.update('kick', { b, dir: 1, aiming: d.phase === 'aim' || d.phase === 'run', t: this.clock }, dt);
 
     // 的に当てたら、ゴールへぐっと寄る
     const won = d.phase === 'settle' && Boolean(d.result?.ring) && !this.calm;
@@ -8734,16 +8976,13 @@ class CurveView {
       rig.pose({ fov: cur.fov * (1 - 0.3 * k), yaw: cur.yaw + (Math.atan2(t.x - cur.x, far) - cur.yaw) * 0.6 * k, pitch: cur.pitch + (Math.atan2(cur.y - t.y, far) - cur.pitch) * 0.6 * k });
     }
 
-    // 指を置く前は、軸足側の斜め後ろで息を整える。指を動かしはじめたら踏み込みながら足を引き、離した瞬間に振り抜く
-    this.kicked = Math.max(0, this.kicked - dt);
-    const drawn = d.phase === 'aim' ? (this.points?.length > 1 ? 1 : 0) : this.kicked > 0 ? 1 : 0.8;
-    this.wind += (drawn - this.wind) * Math.min(1, dt * (drawn ? 15 : 7));
-    const spot = d.task?.spot ?? { x: 0, z: -22 };
-    const at = kickStance(spot.x, spot.z + P.HL, -spot.x, -spot.z, this.side, this.wind);
+    // はじくまでは、軸足側の斜め後ろで息を整える。はじいたら踏み込み、足がボールに当たった時に球が飛ぶ（d.t は、当たった時を 0 とした秒数）
     const me = this.me;
+    const waiting = d.phase === 'aim' || d.phase === 'done';
+    const at = waiting ? this.run.mark : kickerAt(d.t, this.run);
     me.x = at.x; me.y = at.y; me.face = at.face;
-    me.state = d.phase === 'aim' ? { speed: 0, act: { kind: 'aim', t: this.wind, side: 1 } }
-      : { speed: 0, kicked: this.kicked, kick: { foot: me.foot, type: 'curve', pow: 0.9 }, joy: d.phase === 'settle' && Boolean(d.result?.ring), sad: false };
+    me.state = waiting ? { speed: 0, act: { kind: 'aim', t: 0, side: 1 } }
+      : { speed: 0, strike: at.strike, kick: { foot: me.foot, type: 'curve', pow: 0.9 }, joy: d.phase === 'settle' && Boolean(d.result?.ring), sad: false };
     me.visible = d.phase !== 'done';
 
     for (const w of this.wall) {
@@ -8773,7 +9012,7 @@ class CurveView {
     // ゴールまではピントを合わせ、その先の客席をぼかす。蹴った瞬間は、景色がゴールへ向かって流れる
     const from = Math.max(12, rig.goalDepth + 2.4);
     stage.film = { from, to: from + 12, blur: 1, radius: 8, edge: 0.4 };
-    stage.rush = this.calm ? 0 : clamp(this.kicked / 0.3, 0, 1) * 0.6;
+    stage.rush = this.calm || d.phase !== 'fly' ? 0 : clamp(1 - d.t / 0.3, 0, 1) * 0.6;
     stage.guides.begin(dt);
     if (this.aim !== null) stage.guides.reticle(this.aim, 1.1, rig.cam, rig.px);
     stage.render(b, { x: clamp(b.x, -6, 6), y: clamp(b.y + 3, P.HL - 24, P.HL + 1) }, dt);
@@ -9009,7 +9248,7 @@ const { fromKick } = $use('js/match/kamiashi.js');
 const { BODY } = $use('js/match/saving.js');
 const { DrillStage } = $use('js/view3d/drill-stage.js');
 const { SeeThrough, hiddenBehind } = $use('js/view3d/see-through.js');
-const { kickStance } = $use('js/view3d/actor.js');
+const { runnerAt } = $use('js/view3d/kicker.js');
 const { headingOf } = $use('js/view3d/space.js');
 
 const GOAL = -P.HL;
@@ -9031,7 +9270,6 @@ class SaveView {
     this.kicker = stage.person(kicker);
     this.side = kicker.foot === 'L' ? -1 : 1;
     this.foot = kicker.foot === 'L' ? 'L' : 'R';
-    this.kicked = 0;
     this.flash = 0;
     this.veil = new SeeThrough();
     this.reach = null; // テクニカル操作で、指を離したら手が届く所 {x, z}
@@ -9040,8 +9278,7 @@ class SaveView {
 
   /** 起きたことを見た目に反映する */
   react(e) {
-    if (e.type === 'next') { this.kicked = 0; this.stage.ball.cut(); }
-    if (e.type === 'kick') this.kicked = 0.3;
+    if (e.type === 'next') this.stage.ball.cut();
     if (e.type === 'result') {
       if (e.kind === 'goal') this.stage.goal.shake(e.x, e.y, 1);
       if (e.saved) this.rig.shake = Math.max(this.rig.shake, e.kind === 'catch' ? 0.24 : 0.4);
@@ -9057,7 +9294,6 @@ class SaveView {
     const line = GOAL - d.line; // GKの立つ y（line は負）
     me.x = d.x; me.y = line;
     if (d.phase !== 'done') rig.update('keep', { u: { x: d.x0 ?? 0, y: line }, b: d.phase === 'wait' ? b : { x: b.x * 0.4, y: Math.max(b.y, line + 4) }, state: d.phase === 'wait' ? 'drill' : 'shot', goal: GOAL, dir: 1, pass: d.live && d.cross ? d.cross.x - d.x0 : null }, dt);
-    this.kicked = Math.max(0, this.kicked - dt);
     me.state = this.#keeper(d);
     me.holds = d.held;
     this.#runUp(d);
@@ -9094,19 +9330,15 @@ class SaveView {
     if (!k.visible) return;
     const from = fromKick({ x: d.task.from.x, y: 0.11, z: d.task.from.z, vx: 0, vy: 0, vz: 0 }, -1, {});
     const look = d.spot ? d.task.look * 3.2 : 0;
-    const at = kickStance(from.x, from.y, look - from.x, GOAL - from.y, this.side, d.phase === 'wait' ? 0.9 : 1);
     const far = RUN[d.spot ? 'spot' : 'shot'];
-    const start = d.spot ? HOLD : 0;
-    const left = d.phase === 'wait' ? clamp((d.runUp - d.t) / (d.runUp - start), 0, 1) : 0;
-    const wide = d.spot ? -d.task.look * 0.9 * left : 0.7 * left * this.side; // 斜めから入る
-    k.x = at.x - Math.cos(at.face) * far * left - Math.sin(at.face) * wide;
-    k.y = at.y - Math.sin(at.face) * far * left + Math.cos(at.face) * wide;
-    k.face = at.face;
-    const running = d.phase === 'wait' && d.t > start;
-    const wind = running ? clamp((0.16 - left) / 0.16, 0, 1) : 0;
-    if (this.kicked > 0) k.state = { speed: 0, kicked: this.kicked, kick: { foot: this.foot, type: Math.abs(d.task.spin) > 0.4 ? 'curve' : 'shot', pow: 0.9 } };
-    else if (d.phase === 'wait') k.state = wind > 0 ? { speed: far / (d.runUp - start) * (1 - wind), act: { kind: 'aim', t: wind, side: 1 }, foot: this.foot } : { speed: running ? far / (d.runUp - start) : 0, foot: this.foot };
-    else k.state = { speed: 0, joy: d.phase === 'settle' && d.result.kind === 'goal', sad: d.phase === 'settle' && d.result.saved };
+    const v = far / (d.runUp - (d.spot ? HOLD : 0));
+    const wide = d.spot ? -d.task.look * 0.9 * this.side : 0.7; // 斜めから入る
+    const t = d.phase === 'wait' ? Math.max(d.t - d.runUp, -far / v) : d.t; // 足がボールに当たる時を 0 とした秒数
+    k.face = Math.atan2(GOAL - from.y, look - from.x);
+    const at = runnerAt(t, { x: from.x, y: from.y, dir: k.face, side: this.side, v, far, wide });
+    k.x = at.x; k.y = at.y;
+    const over = d.phase === 'settle' && !at.strike;
+    k.state = { speed: t > -far / v ? at.speed : 0, strike: at.strike, kick: { foot: this.foot, type: Math.abs(d.task.spin) > 0.4 ? 'curve' : 'shot', pow: 0.9 }, foot: this.foot, joy: over && d.result.kind === 'goal', sad: over && d.result.saved };
   }
 
   /** GKの体の中心の、画面上の位置と、そこでの1mのpx数（指でさした場所を、跳ぶ向きに直すため） */
