@@ -1137,6 +1137,15 @@ class CameraRig {
     return { x: r.x * m.x + f.x * m.y, y: r.y * m.x + f.y * m.y };
   }
 
+  /**
+   * mapMove の逆。ピッチの d の向きへ走るには、スティックを画面のどちらへ倒すか（画面の右・上）。
+   * 斜めから見下ろすと奥行きが縮んで見えるので、画面に見えている向き（project の差）とは違う
+   */
+  stickFor(d) {
+    const { yaw } = this.cur;
+    return { x: d.x * Math.cos(yaw) - d.y * Math.sin(yaw), y: d.x * Math.sin(yaw) + d.y * Math.cos(yaw) };
+  }
+
   /** ボールから画面の (dx, dy) へはじいたとき、ピッチの上ではどの向きか。画面に見えている相手へそのまま向かう */
   mapFlick(b, dx, dy) {
     const l = Math.hypot(dx, dy) || 1;
