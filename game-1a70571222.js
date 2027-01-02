@@ -6929,7 +6929,7 @@ Object.assign($out, { SCENES, INTERVIEWS });
 'js/config.js': ($out) => {
 const GAME = Object.freeze({
   title: 'ROAD TO LEGEND',
-  version: '2.15.2',
+  version: '2.16',
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   sub: 'ONE PLAYER, ONE LIFE',
   paper: 'イレブンスポーツ',
@@ -14247,7 +14247,7 @@ Object.assign($out, { Kick, NO_FX });
 },
 
 'js/match/foot.js': ($out) => {
-Object.assign($out, { chooseFoot, carrySide, useFoot });
+Object.assign($out, { chooseFoot, shade, carrySide, useFoot });
 const { angDiff, clamp, hypot } = $use('js/core/util.js');
 const { weakSkill } = $use('js/data/feet.js');
 const { pressureOn } = $use('js/match/kick.js');
@@ -14285,19 +14285,24 @@ function chooseFoot(e, p, ang, { first = false, still = false, fixed = null } = 
   };
 }
 
+function shade(e, p) {
+  const { q, d } = e.nearestFoe(p, 3.8);
+  return q ? -(toRight(p, q.x - p.x, q.y - p.y) / Math.max(0.5, d)) * clamp((3.8 - d) / 2.2, 0, 1) : 0;
+}
+
 function carrySide(e, p, dt) {
   const home = sideOf(p.foot);
-  let want = home * clamp([0, 0.95, 0.7, 0.5, 0.25][p.weak.freq] + weakSkill('keep', p.weak.acc) * 0.5, 0.1, 1);
-  const { q, d } = e.nearestFoe(p, 3.8);
-  if (q) want -= (toRight(p, q.x - p.x, q.y - p.y) / Math.max(0.5, d)) * clamp((3.8 - d) / 2.2, 0, 1) * 1.35;
+  const want = home * clamp([0, 0.95, 0.7, 0.5, 0.25][p.weak.freq] + weakSkill('keep', p.weak.acc) * 0.5, 0.1, 1) + shade(e, p) * 1.35;
   p.side += (clamp(want, -1, 1) - p.side) * Math.min(1, 5 * dt);
 }
+
+const carryAt = (e, p) => ({ reach: (p.grip ? 0.35 : (p === e.user && e.close ? 0.5 : 0.62) + hypot(p.vx, p.vy) * 0.055), wide: p.side * 0.16 });
 
 function useFoot(p, shoe, type, pow) {
   p.shoe = { foot: shoe.foot, weak: shoe.weak, type, pow: clamp(pow, 0, 1) };
   if (shoe.weak) p.stats.weak++;
 }
-Object.assign($out, { sideOf });
+Object.assign($out, { sideOf, carryAt });
 },
 
 'js/core/leap.js': ($out) => {
@@ -17547,7 +17552,7 @@ const { resolveBall } = $use('js/match/contact.js');
 const { userStep } = $use('js/match/user.js');
 const { placeFor, snapPlayers } = $use('js/match/setpiece.js');
 const { stepFlight } = $use('js/match/kamiashi.js');
-const { carrySide } = $use('js/match/foot.js');
+const { carryAt, carrySide } = $use('js/match/foot.js');
 
 const APART = 0.85;
 const UNLOCK = Object.freeze({ from: 0.6, to: 1.2 });
@@ -17863,10 +17868,9 @@ class Engine {
       if (this.restart.swing) stepRunUp(this, dt);
       if (this.restart && !striding(this)) restartKick(this);
     } else if (o) {
-      const reach = o.grip ? 0.35 : (o === this.user && this.close ? 0.5 : 0.62) + hypot(o.vx, o.vy) * 0.055;
       const k = Math.min(1, 16 * dt);
       carrySide(this, o, dt);
-      const wide = o.side * 0.16;
+      const { reach, wide } = carryAt(this, o);
       b.x += (o.x + Math.cos(o.face) * reach + Math.sin(o.face) * wide - b.x) * k + o.vx * dt * (1 - k);
       b.y += (o.y + Math.sin(o.face) * reach - Math.cos(o.face) * wide - b.y) * k + o.vy * dt * (1 - k);
       if (o.pos === 'GK' && this.inOwnBox(o)) b.y = clamp(b.y, -P.HL + 0.12, P.HL - 0.12);
@@ -25281,7 +25285,7 @@ function $use(path) {
   return out;
 }
 async function $far(path) {
-  const stage = await import('./stage-ef4b7a4384.js');
+  const stage = await import('./stage-3a100cc1ed.js');
   if (!$made.has(path) && !$parts[path]) {
     for (const [name, it] of Object.entries(stage.outside)) $made.set(name, it);
     Object.assign($parts, stage.parts($use));

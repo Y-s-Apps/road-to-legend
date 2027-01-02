@@ -1110,6 +1110,109 @@ class CameraRig {
 Object.assign($out, { CameraRig });
 },
 
+'js/view3d/dribble.js': ($out) => {
+Object.assign($out, { dribbleStep });
+const { angDiff, clamp, hypot, lerp } = $use('js/core/util.js');
+const { strideLength } = $use('js/core/gait.js');
+const { carryAt, shade, sideOf } = $use('js/match/foot.js');
+const { easeK } = $use('js/view3d/space.js');
+
+const REACHED = 0.94;
+const touchAt = (speed) => 0.44 + 0.018 * Math.min(speed, 8);
+
+const SIDE = Object.freeze({ near: 0.17, legs: 0.22, clear: 0.45 });
+const ASIDE = 0.35;
+const AWAY = 0.5;
+const LEAN = 0.12;
+const ROLL = 0.5;
+const KEEP = 2;
+const TURNED = 0.35;
+const PULL = 7;
+const SLOW = 2.8;
+const STILL = 0.6;
+const CUTTING = 0.14;
+const SETTLE = 10;
+const LEAVE = 40;
+const JUMP = 12;
+const PACE = 5;
+
+const dribble = () => ({ who: null, from: 0, to: 1, len: 1, way: 0, a: 1, b: 1, guard: false, same: 0, held: false, x: 0, y: 0, ox: 0, oy: 0, rx: 0, ry: 0, vx: 0, vy: 0 });
+
+const footAt = (step) => (Math.abs(step) % 2 === 0 ? 1 : -1);
+
+function plan(m, e, p, { speed, face }, lean) {
+  const guard = shade(e, p);
+  const tight = speed < SLOW || (p === e.user && e.close);
+  const want = Math.abs(guard) > 0.35 ? Math.sign(guard) : Math.abs(lean) > LEAN ? Math.sign(lean) : m.same >= KEEP && m.a * lean < LEAN / 2 ? -m.a : m.a;
+  m.same = want === m.a ? m.same + 1 : 0;
+  m.b = want;
+  let to = Math.ceil(m.from + (tight ? 1 : 3) - 1e-6);
+  if (footAt(to) !== want) to++;
+  m.to = to;
+  m.len = to - m.from;
+  m.way = face;
+  m.guard = Math.abs(guard) > 0.35;
+}
+
+function dribbleStep(m, e, s, { yaw, size }, dt) {
+  const p = s && e.owner;
+  if (!p) {
+    if (m.who !== null) { m.rx = m.ox; m.ry = m.oy; m.who = null; }
+    const k = 1 - easeK(LEAVE, dt);
+    m.rx *= k; m.ry *= k;
+    if (hypot(m.rx, m.ry) < 0.004) { m.rx = 0; m.ry = 0; }
+    Object.assign(m, { x: 0, y: 0, ox: m.rx, oy: m.ry, vx: 0, vy: 0 });
+    return { x: m.rx, y: m.ry, nx: m.rx, ny: m.ry, vx: 0, vy: 0 };
+  }
+  const beat = s.stride / Math.PI - REACHED;
+  const { speed } = s;
+  const [fx, fy] = [Math.cos(s.face), Math.sin(s.face)];
+  const lean = fx * Math.cos(yaw) - fy * Math.sin(yaw);
+  const ahead = fx * Math.sin(yaw) + fy * Math.cos(yaw) > AWAY;
+  const fresh = m.who !== p.i || beat < m.from - 1 || beat > m.to + 1;
+  const held = speed < STILL || p.turn > CUTTING || Boolean(p.trap);
+  let moved = fresh || (held && !m.held);
+  if (fresh) { m.who = p.i; m.same = 0; m.a = p.trap ? sideOf(p.trap.foot) : Math.sign(p.side) || sideOf(p.foot); }
+  if (held) {
+    const slip = p.dash ? p.vx * fy - p.vy * fx : 0;
+    const turn = angDiff(Math.atan2(p.vy, p.vx), s.face);
+    const to = Math.abs(slip) > 1 ? Math.sign(slip) : !m.held && p.turn > CUTTING && Math.abs(turn) > 0.3 ? Math.sign(turn) : m.a;
+    if (to !== m.a) { m.a = to; moved = true; }
+  }
+  if (held || fresh) { m.from = beat; m.same = 0; plan(m, e, p, s, ahead ? lean : 0); }
+  while (beat >= m.to) { m.from = m.to; m.a = m.b; plan(m, e, p, s, ahead ? lean : 0); }
+  m.held = held;
+
+  const u = held ? 0 : clamp((beat - m.from) / (m.to - m.from), 0, 1);
+  const behind = ahead && !m.guard && m.b * lean < -LEAN;
+  if (!held && (behind || Math.abs(angDiff(s.face, m.way)) > TURNED)) {
+    let to = Math.ceil(beat + 0.4);
+    if (footAt(to) !== m.b) to++;
+    if (to < m.to && u < 1) { m.to = to; m.from = (beat - u * to) / (1 - u); }
+  }
+  const { reach, wide } = carryAt(e, p);
+  const near = touchAt(speed);
+  const time = (m.len * strideLength(speed)) / 2 / Math.max(speed, STILL);
+  const gap = clamp((reach - near) * 1.5, 0, Math.min(ROLL, (PULL * time * time) / 8));
+  const fore = near + 4 * gap * u * (1 - u) - reach;
+  const side = lerp(m.a, m.b, 1 - (1 - u) ** 3);
+  const room = ahead ? lerp(SIDE.legs + SIDE.clear * size, SIDE.near, clamp(Math.abs(lean) / ASIDE, 0, 1)) : SIDE.near;
+  const at = (w) => [fx * fore + fy * (side * w - wide), fy * fore - fx * (side * w - wide)];
+  const [x, y] = at(room);
+  const [nx, ny] = at(SIDE.near);
+  if (moved || hypot(x - m.x, y - m.y) > JUMP * dt + 1e-6) { m.rx = m.ox - x; m.ry = m.oy - y; } else if (dt > 0) {
+    const k = 1 - easeK(SETTLE, dt);
+    m.rx *= k; m.ry *= k;
+    const [vx, vy] = [(x - m.x) / dt, (y - m.y) / dt];
+    const l = Math.max(1, hypot(vx, vy) / PACE);
+    m.vx = vx / l; m.vy = vy / l;
+  }
+  Object.assign(m, { x, y, ox: x + m.rx, oy: y + m.ry });
+  return { x: m.ox, y: m.oy, nx: nx + m.rx, ny: ny + m.ry, vx: m.vx, vy: m.vy };
+}
+Object.assign($out, { touchAt, dribble });
+},
+
 'js/player/mesh-kit.js': ($out) => {
 Object.assign($out, { spline, seeded });
 
@@ -7255,6 +7358,7 @@ const { passTarget } = $use('js/match/technical.js');
 const { memory, readBall, readPlayer } = $use('js/view3d/actor.js');
 const { Ball3D } = $use('js/view3d/ball3d.js');
 const { CameraRig } = $use('js/view3d/camera3d.js');
+const { dribble, dribbleStep } = $use('js/view3d/dribble.js');
 const { Footballer } = $use('js/view3d/footballer.js');
 const { Goal3D } = $use('js/view3d/goal3d.js');
 const { Guides } = $use('js/view3d/guides3d.js');
@@ -7265,7 +7369,7 @@ const { makePitch, wornOf } = $use('js/view3d/pitch.js');
 const { castPress, takePress } = $use('js/view3d/press-shots.js');
 const { Pace, QUALITY, closeRenderer, cutTies, keepColors, letGo, lightScene, openRenderer, watchLoss } = $use('js/view3d/render-kit.js');
 const { SeeThrough, hiddenBehind } = $use('js/view3d/see-through.js');
-const { easeAngle, easeK, headingOf } = $use('js/view3d/space.js');
+const { BALL_R, easeAngle, easeK, headingOf } = $use('js/view3d/space.js');
 const { FootShadows, SunRig } = $use('js/view3d/stage-kit.js');
 const { Stadium3D } = $use('js/view3d/stadium3d.js');
 const { Spray } = $use('js/view3d/spray.js');
@@ -7328,7 +7432,7 @@ class MatchView {
     this.at = null;
     this.footfalls = 0;
     this.done = false;
-    this.out = { x: 0, side: 1, owner: null };
+    this.roll = dribble();
     this.hold = new Vector3();
     this.frustum = new Frustum(); this.m4 = new Matrix4(); this.ball0 = new Sphere(new Vector3(), 1.6);
     keepColors(this.scene);
@@ -7386,37 +7490,23 @@ class MatchView {
     }
     this.spray.update(e, gdt);
     const real = readBall(e, lead, holder);
-    if (running) this.#record(e, states, real, dt);
     this.#camera(s, real, dt, opt, ui);
     const read = e.shot?.save?.read;
     this.coming = Boolean(read) && !read.done && read.gk === e.user && this.rig.kind === 'keep';
-    const b = this.#beside(e, real, states, dt);
+    const { shown, kept } = this.#carried(e, real, states, gdt);
+    if (running) this.#record(e, states, kept, dt);
     const u = s.mode === 'play' ? e.user : null;
     const me = u ? states.find((x) => x.i === u.i) : null;
-    if (me && !opt.tour && !opt.bare) this.#guide(s, u, me, b, ui, opt);
-    this.#stage(states, b, gdt, dt, me ?? b);
+    if (me && !opt.tour && !opt.bare) this.#guide(s, u, me, real, ui, opt);
+    this.#stage(states, shown, gdt, dt, me ?? shown);
   }
 
-  #beside(e, b, states, dt) {
-    const o = this.out;
-    const width = this.rig.kind === 'fix' ? 0.6 : this.rig.kind === 'pro' ? 0.45 : 0;
+  #carried(e, b, states, gdt) {
     const p = e.owner;
-    let want = 0;
-    const { yaw } = this.rig.cur;
-    if (width && p && !e.restart && !e.aim && b.z < 0.4) {
-      const q = states.find((x) => x.i === p.i);
-      const dx = b.x - q.x;
-      const dy = b.y - q.y;
-      const lat = dx * Math.cos(yaw) - dy * Math.sin(yaw);
-      const away = dx * Math.sin(yaw) + dy * Math.cos(yaw);
-      const held = p.side * (Math.sin(p.face) * Math.cos(yaw) + Math.cos(p.face) * Math.sin(yaw));
-      if (o.owner !== p.i || Math.abs(held) > 0.15) { o.owner = p.i; o.side = held < 0 ? -1 : 1; }
-      const need = width * clamp(away / 0.4, 0, 1);
-      if (lat * o.side < need) want = o.side * need - lat;
-    } else if (!p) o.owner = null;
-    o.x += (want - o.x) * easeK(9, dt);
-    if (Math.abs(o.x) < 0.004) return b;
-    return { ...b, x: b.x + Math.cos(yaw) * o.x, y: b.y - Math.sin(yaw) * o.x };
+    const rolls = p && !p.grip && !e.restart && !e.aim && b.z < 0.4;
+    const r = dribbleStep(this.roll, e, rolls ? states.find((x) => x.i === p.i) : null, { yaw: this.rig.cur.yaw, size: BALL_R * this.ball.mesh.scale.x }, gdt);
+    const put = (x, y) => ({ ...b, x: b.x + x, y: b.y + y, vx: b.vx + r.vx, vy: b.vy + r.vy });
+    return { shown: put(r.x, r.y), kept: put(r.nx, r.ny) };
   }
 
   #stage(states, b, gdt, dt, focus) {
