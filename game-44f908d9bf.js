@@ -1,15 +1,6 @@
-// 起動の分の部品。もとは1つずつ別のファイルで、中身は変えていない（tools/bundle.mjs）。
 const $parts = {
 'js/ui/phrase.js': ($out) => {
 Object.assign($out, { phrases, headLines, phraseNode, setText });
-// 日本語の改行位置。文を「読みの切れ目（文節）」で区切り、単語や助詞の途中で行が変わらないようにする。
-//
-// CSSの word-break: keep-all は、日本語の文字どうしの間では改行しない指定。そこへ、ここで求めた切れ目だけに
-// <wbr>（ここで折り返してよい、という印）を挟む。
-//
-// 日本語の文節は、ほとんどが「漢字・カタカナ・数字のまとまり＋ひらがな」の形をしている。だから、ひらがなの後に
-// 漢字などが現れた所を切れ目とし、「駆け上がる」のような複合語や「お前」「この男」のような例外だけを規則で守る。
-// 辞書を使う方法（Intl.Segmenter）は、端末によって「くだ｜さい」のように切ることがあったので使っていない。
 
 const HIRA = /[ぁ-ゖ]/;
 const BODY = /[\p{Script=Han}\p{Script=Katakana}々〆ヶA-Za-z0-9０-９#$]/u;
@@ -19,23 +10,15 @@ const OPEN = /[（(「『【〈《“‘]/;
 const STOP = /[、。，．！？!?）)」』】〉》”’…：:]/;
 const JA = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
 
-/** 「走り｜切る」のように、動詞の後ろに付いて1語になる漢字 */
 const SECOND = new Set('切上合込出抜直付返始終続下落回越継替換勝負手起押止崩立倒放渡寄離分締待戻詰追抑捨取味先着');
-/** 途中で切らない語 */
 const KEEP = ['引き継ぎコード', '当たり負け', 'いつもどおり', 'ゴールキック'];
-/** 長い固有名詞の中でも、その前でなら折り返してよい語（会場の名前） */
 const LEAD = ['スタジアム', '陸上競技場', 'サッカー場', 'ラグビー場', '三ツ沢球技場', '長良川競技場', 'スポーツパーク', 'スポーツガーデン', 'ガーデン', 'フィールド', '厚別公園競技場', '総合運動公園', 'センター', 'アリーナ', 'ピースウイング', 'ビッグスワン', 'ゴーゴーカレー', 'ワールドスタジアム', 'みんなの', 'いわき', 'とちぎ', 'STADIUM'];
-/** 後ろに漢字が続くとき、その後ろで折り返してよい語 */
 const TRAIL = ['スタジアム', 'ドーム', 'ウイング', 'フィールド', 'フロンテア'];
-/** 動詞の連用形の終わり。助詞にもなる「に・て・で・と・も・の」などは含めない */
 const STEM = new Set('いきしちひみりぎじびけせめれげえべ');
-/** 次の語と離すと読みにくい語 */
 const BIND = new Set(['この', 'その', 'あの', 'どの', 'もう', 'ある', 'わが', 'お', 'ご', 'いい', 'ただ']);
-/** ひらがなが長く続くとき、その前で切ってよい語 */
 const HEAD = ['この', 'その', 'ここ', 'そこ', 'これ', 'それ', 'どこ', 'いつ', 'もう', 'まだ', 'まず', 'すべて', 'すぐ', 'また', 'あと', 'いま', 'さらに', 'はじ', 'なぞ', 'おまかせ', 'ゆっくり', 'しっかり', 'もっと', 'いちばん', 'あなた', 'そのまま', 'ひとつ', 'ひとり', 'ください', 'やり', 'やれ', 'なる', 'なり', 'できる', 'できます', 'つな', 'どおり', 'うなず', 'かき'];
 const PARTICLE = /[はがをにでともへのくてりえいし、]/;
 
-/** ひらがなだけの長い並びの中の、切ってよい位置 */
 function innerCuts(run) {
   const cuts = [];
   let from = 0;
@@ -47,36 +30,34 @@ function innerCuts(run) {
   return cuts;
 }
 
-/** 文を文節の配列にする。つなげると元の文に戻る */
 function phrases(text) {
   if (text.length < 5 || !JA.test(text)) return [text];
   const cut = new Set();
   const n = text.length;
-  let start = 0; // いまの文節の始まり
+  let start = 0;
   const at = (i) => { if (i > 0 && i < n && !cut.has(i)) { cut.add(i); start = Math.max(start, i); } };
   for (let i = 1; i < n; i++) {
     const a = text[i - 1];
     const b = text[i];
-    if (STOP.test(b) || b === 'ー' || /\s/.test(b)) continue; // 行の頭に来てはいけない文字
+    if (STOP.test(b) || b === 'ー' || /\s/.test(b)) continue;
     if (OPEN.test(a)) continue;
-    if (/[」』）)]/.test(a) && HIRA.test(b)) continue; // 「くれ」と、のように助詞が続く
+    if (/[」』）)]/.test(a) && HIRA.test(b)) continue;
     if (STOP.test(a) || /\s/.test(a)) { at(i); continue; }
     if (OPEN.test(b)) { at(i); continue; }
     if (HIRA.test(a) && BODY.test(b)) {
       const piece = text.slice(start, i);
       const run = piece.match(/[ぁ-ゖ]+$/)[0];
       if (BIND.has(piece)) continue;
-      if (/[おご]$/.test(run) && run.length > 1 && /[はがをにでともの]/.test(run[run.length - 2])) { at(i - 1); continue; } // 監督は｜お前を
-      if (run.length === 1 && STEM.has(run) && SECOND.has(b) && piece.length > 1) continue; // 駆け上がる
+      if (/[おご]$/.test(run) && run.length > 1 && /[はがをにでともの]/.test(run[run.length - 2])) { at(i - 1); continue; }
+      if (run.length === 1 && STEM.has(run) && SECOND.has(b) && piece.length > 1) continue;
       if (a === 'お' || a === 'ご') continue;
-      if (/(やり|のみ)$/.test(run) && SECOND.has(b)) continue; // やり直す・のみ込む
+      if (/(やり|のみ)$/.test(run) && SECOND.has(b)) continue;
       at(i);
     }
   }
   for (const w of KEEP) for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) for (let k = i + 1; k < i + w.length; k++) cut.delete(k);
   for (const w of LEAD) for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) if (i > 0 && !OPEN.test(text[i - 1])) cut.add(i);
   for (const w of TRAIL) for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) if (i + w.length < n && HAN.test(text[i + w.length])) cut.add(i + w.length);
-  // 長すぎる文節だけ、さらに分ける
   const points = [0, ...[...cut].sort((x, y) => x - y), n];
   const out = [];
   for (let k = 0; k + 1 < points.length; k++) {
@@ -92,14 +73,11 @@ function phrases(text) {
   return out;
 }
 
-/** 新聞の大見出しを1行で組む文字数の上限。超えたら2行に分けて、字を大きく保つ */
 const HEAD_LINE = 6;
 
-/** 新聞の大見出しを、読みの切れ目で1行か2行に分ける。1文字だけの行ができる分け方しかなければ、1行のまま */
 function headLines(text) {
   const size = (x) => [...x].length;
   if (size(text) <= HEAD_LINE) return [text];
-  // 文節の切れ目に加えて、「○○ダービー｜落とす」のように、カタカナの後に漢字が来る所でも分けてよい
   const parts = phrases(text).flatMap((x) => [...x].reduce((list, ch, i, all) => { if (i && KATA.test(all[i - 1]) && HAN.test(ch)) list.push(ch); else list[list.length - 1] += ch; return list; }, ['']));
   let best = [text];
   for (let i = 1; i < parts.length; i++) {
@@ -111,10 +89,8 @@ function headLines(text) {
 
 const cache = new Map();
 
-/** 「ア.ペトロヴィッチ」の点の後ろで行が変わらないよう、目に見えない「つなぎ」の文字（U+2060）を挟む。ブラウザは、点の後ろをいつも切れ目と見なす */
 const joinDots = (text) => (text.includes('.') ? text.replace(/([\p{Script=Katakana}ー])\.(?=\p{Script=Katakana})/gu, '$1.\u2060') : text);
 
-/** 文節の間に <wbr> を挟んだノード。横並び（flex）の中でも1つのまとまりとして扱われるよう、要素1つに包んで返す */
 function phraseNode(text) {
   let list = cache.get(text);
   if (!list) {
@@ -128,25 +104,20 @@ function phraseNode(text) {
   return box;
 }
 
-/** 要素の中身を、改行位置つきの文で置き換える */
 function setText(el, text) { el.replaceChildren(phraseNode(String(text))); }
 
-/** 文字列の横幅を、全角1文字＝1として数える（見出しの大きさを、幅に合わせて決めるため）。latin は英字1文字の幅。大文字ばかりの略称は広い */
 const widthOf = (text, latin = 0.52) => [...text].reduce((n, ch) => n + (ch.charCodeAt(0) < 0x2000 ? latin : 1), 0);
 Object.assign($out, { widthOf });
 },
 
 'js/ui/dom.js': ($out) => {
 Object.assign($out, { h, s, replace, lockTaps, guard, releaseTaps });
-// DOMを組み立てる小さな道具。文字列は必ずテキストとして入れるので、入力された名前がHTMLとして解釈されることはない。
-// 文字列には、文節の切れ目で折り返すための印も入れる（phrase.js）。
 const { phraseNode } = $use('js/ui/phrase.js');
 
 const $pass0 = $use('js/ui/phrase.js');
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-/** h('button.primary', {onclick, disabled}, '文字', 子要素...) */
 function h(spec, props, ...kids) {
   return build(document.createElement(spec.match(/^[a-z0-9]+/i)[0]), spec, props, kids);
 }
@@ -182,15 +153,12 @@ function add(el, kids) {
 
 function replace(el, ...kids) { el.replaceChildren(); add(el, kids); return el; }
 
-// ---- 連打よけ ----------------------------------------------------------
 
 let lockUntil = 0;
 let running = false;
 
-/** ms のあいだ、すべてのボタンを受け付けない（画面の切り替え中に使う） */
 function lockTaps(ms) { lockUntil = Math.max(lockUntil, performance.now() + ms); }
 
-/** 処理中・切り替え直後のタップを捨てる。非同期の処理が終わるまで次を受け付けない */
 function guard(fn) {
   return async (ev) => {
     if (running || performance.now() < lockUntil) return;
@@ -199,7 +167,6 @@ function guard(fn) {
   };
 }
 
-/** 処理の途中でダイアログを出すとき、そのダイアログのボタンだけは押せるようにする */
 function releaseTaps() { running = false; }
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -208,13 +175,11 @@ Object.assign($out, { setText: $pass0.setText, wait });
 
 'js/ui/drag-sheet.js': ($out) => {
 Object.assign($out, { grabber });
-// 下から出る面を、つまみを下へ引いて閉じる。指を離した位置か速さで、閉じるか戻すかを決める
 const { h } = $use('js/ui/dom.js');
 
 const FAR = 84;
 const FAST = 0.55;
 
-/** 面のいちばん上に置くつまみ。押すだけでも閉じる */
 function grabber(box, close) {
   let from = null;
   let last = null;
@@ -259,7 +224,6 @@ function grabber(box, close) {
 
 'js/ui/lazy.js': ($out) => {
 Object.assign($out, { part, warmUp });
-// あとから読みこむ3Dの部品。three.js と合わせて大きいので、起動のときには待たせず、タイトルを見ているあいだに先に済ませておく。
 const PARTS = Object.freeze({
   match: () => $far('js/view3d/view.js'),
   curve: () => $far('js/view3d/drill-curve.js'),
@@ -271,21 +235,18 @@ const PARTS = Object.freeze({
   creator: () => $far('js/player/creator.js'),
   three: () => $far('vendor/three/three.module.min.js'),
 });
-const START = 1500; // 起動してから、先読みを始めるまで（ms）。タイトルの表示と最初のタップを邪魔しない
-const GAP = 120; // 1つ読むごとに空ける間（ms）
+const START = 1500;
+const GAP = 120;
 
-/** 通信が切れて、部品を読みこめなかった。ゲームの不具合とは分けて案内する */
 class PartError extends Error {
   constructor(name, cause) { super(`${name} を読みこめませんでした`, { cause }); this.name = 'PartError'; }
 }
 
-/** 部品を借りる。一度読めたものは、通信が切れても使える */
 async function part(name) {
   try { return await PARTS[name](); } catch (err) { throw new PartError(name, err); }
 }
 
 let begun = false;
-/** 先に全部読んでおく。あとで電波が切れても、試合と特訓を開けるように。読めなくても、使うときにもう一度読みにいく */
 async function warmUp() {
   if (begun) return;
   begun = true;
@@ -301,7 +262,6 @@ Object.assign($out, { PartError });
 
 'js/core/util.js': ($out) => {
 Object.assign($out, { angDiff, segDist, luminance, colorDistance, shade, formatMan, cleanName, cleanText });
-// どの層からも使う小さな純粋関数
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -310,7 +270,6 @@ const dist = (a, b) => hypot(a.x - b.x, a.y - b.y);
 const sigmoid = (x) => 1 / (1 + Math.exp(-x));
 const sum = (arr, f = (x) => x) => arr.reduce((t, x) => t + f(x), 0);
 
-/** 角度差を -PI〜PI に収める */
 function angDiff(a, b) {
   let d = (a - b) % (Math.PI * 2);
   if (d > Math.PI) d -= Math.PI * 2;
@@ -318,7 +277,6 @@ function angDiff(a, b) {
   return d;
 }
 
-/** 点pと線分abの距離と、線分上の位置(0〜1) */
 function segDist(px, py, ax, ay, bx, by) {
   const dx = bx - ax;
   const dy = by - ay;
@@ -327,7 +285,6 @@ function segDist(px, py, ax, ay, bx, by) {
   return { d: hypot(px - (ax + dx * t), py - (ay + dy * t)), t };
 }
 
-/** 相対輝度。背景色の上に置く文字の色を決めるのに使う */
 function luminance(hex) {
   const n = parseInt(hex.slice(1), 16);
   const f = (c) => {
@@ -354,10 +311,9 @@ function shade(hex, k) {
   return `#${((f((n >> 16) & 255) << 16) | (f((n >> 8) & 255) << 8) | f(n & 255)).toString(16).padStart(6, '0')}`;
 }
 
-/** 年俸などの金額（万円）を読みやすくする */
 function formatMan(v) {
   if (v >= 10000) {
-    const whole = Math.round(v / 100) * 100; // 先に丸める。億と分けてから丸めると、19,960万円が「1億10,000万円」になる
+    const whole = Math.round(v / 100) * 100;
     const oku = Math.floor(whole / 10000);
     const man = whole % 10000;
     return man > 0 ? `${oku}億${man.toLocaleString('ja-JP')}万円` : `${oku}億円`;
@@ -365,22 +321,19 @@ function formatMan(v) {
   return `${Math.round(v).toLocaleString('ja-JP')}万円`;
 }
 
-// 画面に出しても見えない文字（制御文字、幅のない文字、文字の向きを変える記号、相手のいないサロゲート、割り当てのない特殊文字）
 const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\uffff\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]|\p{Cs}/gu;
 
-/** 名前など自由入力の整形。文字列でなければ空として扱い、見えない文字と記号（< > & " ' ` \）を除き、長さを制限する */
 function cleanName(raw, max = 10) {
   const s = (typeof raw === 'string' ? raw : '').slice(0, 400)
     .normalize('NFKC')
     .replace(HIDDEN, '')
     .replace(/[<>&"'`\\]/g, '')
-    .replace(/\p{M}{3,}/gu, (m) => Array.from(m).slice(0, 2).join('')) // 濁点などを際限なく重ねて、行からはみ出させない
+    .replace(/\p{M}{3,}/gu, (m) => Array.from(m).slice(0, 2).join(''))
     .replace(/\s+/g, ' ')
     .trim();
   return Array.from(s).slice(0, max).join('').trim();
 }
 
-/** セーブなど外から来た短い文の整形。文字列でなければ空として扱い、見えない文字と山括弧を除き、長さを制限する */
 function cleanText(raw, max = 60) {
   return Array.from((typeof raw === 'string' ? raw : '').slice(0, max * 4).replace(HIDDEN, '').replace(/[<>]/g, '')).slice(0, max).join('');
 }
@@ -388,18 +341,11 @@ Object.assign($out, { clamp, lerp, hypot, dist, sigmoid, sum, inkOn });
 },
 
 'js/data/clubs.js': ($out) => {
-// J1・J2・J3 全60クラブのマスターデータ（2026/27シーズン開幕時点の所属）
-// 出典: Jリーグ公式サイトのクラブプロフィール（クラブカラー・ホームタウン・スタジアム・入場可能数。2026年12月24日に照合）
-//       八戸と宮崎だけは、公式の入場可能数が椅子席だけの数（1,204人と1,819人）なので、芝生席と立見を含む収容人数を使う
-// str はゲーム内の戦力（主力の平均能力）。格付けはこのゲーム独自の数値。
-// kit: solid=無地 / stripes=縦縞 / halves=左右割り / sash=たすき / hoops=横縞
-// c1=シャツの主色, c2=差し色, shorts=パンツの色
 
 const club = (div, id, name, short, abbr, town, stadium, cap, c1, c2, shorts, kit, str, form) =>
   Object.freeze({ div, id, name, short, abbr, town, stadium, cap, c1, c2, shorts, kit, str, form });
 
 const J_CLUBS = Object.freeze([
-  // ---- J1 -------------------------------------------------------------
   club(0, 'kashima', '鹿島アントラーズ', '鹿島', 'KAS', '茨城県鹿嶋市ほか', 'メルカリスタジアム', 39095, '#b4152f', '#14233f', '#14233f', 'solid', 79, '4-4-2'),
   club(0, 'mito', '水戸ホーリーホック', '水戸', 'MIT', '茨城県水戸市ほか', '水戸信用金庫スタジアム', 17034, '#1d3f94', '#e8c84a', '#1d3f94', 'solid', 71, '4-4-2'),
   club(0, 'urawa', '浦和レッズ', '浦和', 'URA', '埼玉県さいたま市', '埼玉スタジアム2002', 62040, '#e0001b', '#111111', '#ffffff', 'solid', 76, '4-2-3-1'),
@@ -421,7 +367,6 @@ const J_CLUBS = Object.freeze([
   club(0, 'fukuoka', 'アビスパ福岡', '福岡', 'FUK', '福岡県福岡市', 'ベスト電器スタジアム', 21546, '#0d2a5c', '#a9b4bd', '#0d2a5c', 'solid', 72, '3-4-2-1'),
   club(0, 'nagasaki', 'V・ファーレン長崎', '長崎', 'NGS', '長崎県長崎市・諫早市ほか', 'PEACE STADIUM Connected by SoftBank', 20268, '#0b56a4', '#f28a1c', '#0b56a4', 'solid', 72, '4-3-3'),
 
-  // ---- J2 -------------------------------------------------------------
   club(1, 'sapporo', '北海道コンサドーレ札幌', '札幌', 'SAP', '北海道札幌市ほか', '大和ハウス プレミストドーム', 38794, '#d3001f', '#111111', '#111111', 'stripes', 67, '3-4-2-1'),
   club(1, 'hachinohe', 'ヴァンラーレ八戸', '八戸', 'HCN', '青森県八戸市ほか', 'プライフーズスタジアム', 5104, '#15803d', '#ffffff', '#15803d', 'solid', 62, '3-4-2-1'),
   club(1, 'sendai', 'ベガルタ仙台', '仙台', 'SEN', '宮城県仙台市ほか', 'ユアテックスタジアム仙台', 19526, '#f6b800', '#17428f', '#17428f', 'solid', 67, '4-4-2'),
@@ -443,7 +388,6 @@ const J_CLUBS = Object.freeze([
   club(1, 'oita', '大分トリニータ', '大分', 'OIT', '大分県大分市・別府市・佐伯市ほか', 'クラサスドーム大分', 31997, '#0f4fa8', '#f6d31f', '#0f4fa8', 'solid', 64, '3-4-2-1'),
   club(1, 'miyazaki', 'テゲバジャーロ宮崎', '宮崎', 'MYZ', '宮崎県宮崎市・新富町・西都市・綾町', 'いちご宮崎新富サッカー場', 5354, '#ffffff', '#e86c9f', '#ffffff', 'solid', 64, '4-4-2'),
 
-  // ---- J3 -------------------------------------------------------------
   club(2, 'fukushima', '福島ユナイテッドFC', '福島', 'FKS', '福島県福島市・会津若松市・伊達市ほか', 'とうほう・みんなのスタジアム', 5710, '#d21f2b', '#111111', '#111111', 'solid', 56, '4-3-3'),
   club(2, 'tochigi', '栃木SC', '栃木SC', 'TOC', '栃木県宇都宮市', 'カンセキスタジアムとちぎ', 24670, '#f8d000', '#14327a', '#14327a', 'solid', 58, '3-4-2-1'),
   club(2, 'gunma', 'ザスパ群馬', '群馬', 'GUN', '群馬県草津町・前橋市ほか', '正田醤油スタジアム群馬', 15190, '#152a5e', '#f3cf1b', '#152a5e', 'solid', 57, '4-3-3'),
@@ -469,8 +413,6 @@ Object.assign($out, { J_CLUBS });
 },
 
 'js/data/overseas.js': ($out) => {
-// 海外移籍先のデータ。欧州各国のクラブを1つにまとめた、このゲーム独自の「欧州リーグ」（20クラブ）。
-// 実際の大会ではなく、海外挑戦を1つのリーグで遊べるようにした簡略化。昇降格はなし。
 
 const club = (id, name, short, abbr, town, stadium, cap, c1, c2, shorts, kit, str, form) =>
   Object.freeze({ div: 3, id, name, short, abbr, town, stadium, cap, c1, c2, shorts, kit, str, form });
@@ -502,7 +444,6 @@ Object.assign($out, { EU_CLUBS });
 
 'js/clubpack/kit/palette.js': ($out) => {
 Object.assign($out, { toRgb, toHex, mix, luminance, contrast, colorDistance, readableOn, seeded });
-// 色の計算だけを受け持つ小さな道具箱。画面にもThree.jsにも依存しない。
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -519,7 +460,6 @@ function toHex([r, g, b]) {
   return `#${c(r)}${c(g)}${c(b)}`;
 }
 
-/** a から b へ t（0〜1）だけ寄せた色 */
 function mix(a, b, t) {
   const x = toRgb(a);
   const y = toRgb(b);
@@ -529,7 +469,6 @@ function mix(a, b, t) {
 const darken = (hex, t) => mix(hex, '#05070b', t);
 const lighten = (hex, t) => mix(hex, '#ffffff', t);
 
-/** 相対輝度（WCAGの式）。0が黒、1が白 */
 function luminance(hex) {
   const [r, g, b] = toRgb(hex).map((v) => {
     const s = v / 255;
@@ -544,7 +483,6 @@ function contrast(a, b) {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
-/** 見た目の色の差（redmean近似）。0が同色、760前後が最大 */
 function colorDistance(a, b) {
   const [r1, g1, b1] = toRgb(a);
   const [r2, g2, b2] = toRgb(b);
@@ -555,12 +493,10 @@ function colorDistance(a, b) {
   return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
 }
 
-/** 候補のうち、bg の上で一番読みやすい色 */
 function readableOn(bg, candidates = ['#ffffff', '#0c0e13']) {
   return candidates.slice().sort((a, b) => contrast(b, bg) - contrast(a, bg))[0];
 }
 
-/** 文字列から決まる疑似乱数。同じ種なら必ず同じ並びになる */
 function seeded(text) {
   let h = 2166136261;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
@@ -575,26 +511,10 @@ Object.assign($out, { isHex, darken, lighten });
 },
 
 'js/clubpack/data/kits.js': ($out) => {
-// 60クラブのユニフォーム（ホームとアウェイ）。2026/27シーズンの実物をもとにした略画で、
-// スポンサー名・メーカー名・実在のエンブレムは入れていない。
-//
-// 1着の項目（body・shorts・socks が必須。省略した項目は kit/textures.js の resolveKit が補う）
-//   body 胴の地色          back 背中の地色（省略時は body）
-//   pattern 胴の柄         backPattern 背中の柄（省略時は pattern と同じ。null で無地）
-//   shoulder 肩の切替      shoulderLine 肩の切替のふち
-//   sleeve 袖（省略時は shoulder か body）
-//   sleevePattern 袖の柄（右袖は左袖を裏返した柄になる）   cuff 袖口
-//   collar 襟  side 脇の切替  hem 裾の線  chest 胸だけの柄
-//   number 番号  numberEdge 番号のふち
-//   shorts パンツ  shortsTrim パンツの脇線  shortsHem パンツの裾
-//   socks ソックス  socksTrim 折り返し  socksBands ソックスの横縞
-//   basis 何をもとに描いたか（下の KIT_BASIS）
-// 柄の種類と指定は kit/patterns.js を参照。配列にすると重ね塗りになる。
 
 const W = '#ffffff';
 const K = '#101116';
 
-/** basis の意味。シャツの色柄の根拠で、パンツとソックスは写真に写っていないクラブが多く、推定を含む */
 const KIT_BASIS = Object.freeze({
   photo: '2026/27シーズンの実物の写真',
   goods: 'グッズ、または前の季節の写真',
@@ -611,7 +531,6 @@ const freeze = (v) => {
 };
 
 const KITS = freeze({
-  // ---- J1 --------------------------------------------------------------
   kashima: {
     home: { basis: 'text', body: '#a8112c', pattern: { type: 'quarters', colors: ['#141c38'], y: 0.5 }, back: '#a8112c', backPattern: null, sleeve: '#a8112c', collar: '#141c38', cuff: '#141c38', side: '#c6a253', number: W, numberEdge: '#141c38', shorts: '#141c38', shortsTrim: '#c6a253', socks: '#a8112c', socksTrim: '#141c38' },
     away: { basis: 'text', body: W, collar: '#141c38', cuff: '#f2d21b', sleevePattern: { type: 'hoops', colors: ['#0c8a47'], n: 1, w: 0.7, from: 0.76, to: 0.88 }, number: '#141c38', shorts: W, shortsTrim: '#141c38', socks: W, socksTrim: '#a8112c' },
@@ -693,7 +612,6 @@ const KITS = freeze({
     away: { basis: 'text', body: W, pattern: { type: 'flowers', colors: ['#dce9f6', '#fde9d3', '#f8dcdc'], spots: [[0.2, 0.62, 0.26, 0.2], [0.78, 0.82, 0.3, 0.9], [0.86, 0.36, 0.16, 0.5]] }, collar: '#0b56a4', cuff: '#f28a1c', number: '#0b56a4', shorts: W, shortsTrim: '#0b56a4', socks: W, socksTrim: '#0b56a4' },
   },
 
-  // ---- J2 --------------------------------------------------------------
   sapporo: {
     home: { basis: 'guess', body: '#d3001f', pattern: { type: 'stripes', colors: ['#14090c'], n: 4, w: 0.5 }, sleeve: '#d3001f', sleevePattern: { type: 'stripes', colors: ['#14090c'], n: 4, w: 0.45 }, collar: '#14090c', cuff: '#14090c', number: W, numberEdge: '#14090c', shorts: '#14090c', shortsTrim: '#d3001f', socks: '#d3001f', socksTrim: '#14090c' },
     away: { basis: 'guess', body: W, pattern: { type: 'stripes', colors: ['#eef0f3'], n: 4, w: 0.5 }, collar: '#d3001f', cuff: '#14090c', number: '#14090c', shorts: W, shortsTrim: '#d3001f', socks: W, socksTrim: '#d3001f' },
@@ -775,7 +693,6 @@ const KITS = freeze({
     away: { basis: 'guess', body: W, pattern: { type: 'tiles', colors: ['#fce4ef'], n: 8, density: 0.34, seed: 'teg' }, collar: '#ee4a98', cuff: '#ee4a98', number: K, shorts: W, shortsTrim: '#ee4a98', socks: W, socksTrim: '#ee4a98' },
   },
 
-  // ---- J3 --------------------------------------------------------------
   fukushima: {
     home: { basis: 'text', body: '#d21f2b', pattern: { type: 'hex', colors: ['#c21925', '#dc3540'], n: 4 }, shoulder: K, sleeve: K, sleevePattern: { type: 'arrows', colors: [W], n: 3 }, collar: K, cuff: K, number: W, shorts: K, shortsTrim: '#d21f2b', socks: '#d21f2b', socksTrim: K },
     away: { basis: 'photo', body: '#e3e3e4', pattern: { type: 'hex', colors: ['#dadadc', '#ececed'], n: 4 }, shoulder: '#7d7d80', sleeve: '#7d7d80', sleevePattern: { type: 'arrows', colors: [K], n: 3 }, collar: K, cuff: '#7d7d80', number: K, shorts: '#e3e3e4', shortsTrim: K, socks: '#e3e3e4', socksTrim: K },
@@ -862,20 +779,11 @@ Object.assign($out, { KIT_BASIS, KITS });
 
 'js/clubpack/data/clubs-master.js': ($out) => {
 Object.assign($out, { getClubMaster });
-// J1・J2・J3 全60クラブのマスターデータ（2026/27シーズン）。
-//
-// 出典: クラブ名・ホームタウン・スタジアム・入場可能数・監督は Jリーグ公式サイト（2026年12月時点）。
-//       陣形は Football LAB で最も多く使われている形を、ゲームにある4種へ寄せたもの。
-// 独自: str（主力の平均能力）と格付け tier は、このゲーム独自の評価。
-//       クレスト crest は実在のエンブレムの写しではなく、ゆかりの題材で起こしたオリジナル。
-//
-// ユニフォームは kits.js、選手は rosters-j1/j2/j3.js にある。
 const { readableOn } = $use('js/clubpack/kit/palette.js');
 const { KITS } = $use('js/clubpack/data/kits.js');
 
 const DIVISIONS = Object.freeze(['J1', 'J2', 'J3']);
 
-/** 格付け。str の下限と、画面で使う短い説明 */
 const TIERS = Object.freeze([
   Object.freeze({ id: 'S', min: 78, label: '優勝を狙う強豪' }),
   Object.freeze({ id: 'A', min: 75, label: '上位を争う実力派' }),
@@ -886,7 +794,6 @@ const TIERS = Object.freeze([
   Object.freeze({ id: 'F', min: 0, label: 'J3で力をためるクラブ' }),
 ]);
 
-/** 2色以上あるクラブカラーの、足りない項目を補ってクレストの仕様にする */
 function crest(colors, shape, motif, o = {}) {
   const base = o.base ?? colors.main;
   const band = o.band ?? colors.sub;
@@ -915,9 +822,7 @@ function club(div, id, name, short, abbr, town, stadium, cap, str, form, manager
 const W = '#ffffff';
 const K = '#111111';
 
-// club(部, ID, 正式名, 略称, 3文字, ホームタウン, スタジアム, 収容, 戦力, 陣形, 監督, [主色, 副色, 差し色, …], [クレストの形, 紋章, 指定])
 const CLUBS_MASTER = Object.freeze([
-  // ---- J1 --------------------------------------------------------------
   club(0, 'kashima', '鹿島アントラーズ', '鹿島', 'KAS', '茨城県鹿嶋市ほか', 'メルカリスタジアム', 39095, 79, '4-4-2', '鬼木 達',
     ['#a90f2a', '#121f3d', '#c6a253', W], ['shield', 'antlers', { field: { type: 'quarters', colors: ['#7d0a1f'], y: 0.46 }, line: '#c6a253', accent: '#c6a253' }]),
   club(0, 'mito', '水戸ホーリーホック', '水戸', 'MIT', '茨城県水戸市ほか', '水戸信用金庫スタジアム', 17034, 71, '4-4-2', '森 直樹',
@@ -959,7 +864,6 @@ const CLUBS_MASTER = Object.freeze([
   club(0, 'nagasaki', 'V・ファーレン長崎', '長崎', 'NGS', '長崎県長崎市・諫早市ほか', 'PEACE STADIUM Connected by SoftBank', 20268, 72, '3-4-2-1', '齊藤 俊秀',
     ['#0b56a4', '#f28a1c', W, '#0a2b57'], ['kite', 'dove', { field: { type: 'chevrons', colors: ['#0a478a'], n: 4, w: 0.45 }, accent: '#f28a1c' }]),
 
-  // ---- J2 --------------------------------------------------------------
   club(1, 'sapporo', '北海道コンサドーレ札幌', '札幌', 'SAP', '北海道札幌市ほか', '大和ハウス プレミストドーム', 38794, 67, '3-4-2-1', '川井 健太',
     ['#d3001f', K, W, '#c8a24a'], ['hexa', 'snow', { field: { type: 'stripes', colors: ['#14090c'], n: 4, w: 0.5 }, plate: '#d3001f', ink: W, accent: '#c8a24a', line: '#c8a24a' }]),
   club(1, 'hachinohe', 'ヴァンラーレ八戸', '八戸', 'HCN', '青森県八戸市ほか', 'プライフーズスタジアム', 5104, 62, '3-4-2-1', '倉石 圭二',
@@ -1001,7 +905,6 @@ const CLUBS_MASTER = Object.freeze([
   club(1, 'miyazaki', 'テゲバジャーロ宮崎', '宮崎', 'MYZ', '宮崎県宮崎市・新富町・西都市・綾町', 'いちご宮崎新富サッカー場', 5354, 64, '4-2-3-1', '大熊 裕司',
     [W, '#e86c9f', '#1b2b52', '#2f9e5a'], ['shield', 'palm', { base: '#1b2b52', field: { type: 'rays', colors: ['#24376a'], n: 14, cy: 0.7 }, ink: '#ffffff', accent: '#e86c9f', rim: '#e86c9f' }]),
 
-  // ---- J3 --------------------------------------------------------------
   club(2, 'fukushima', '福島ユナイテッドFC', '福島', 'FKS', '福島県福島市・会津若松市・伊達市ほか', 'とうほう・みんなのスタジアム', 5710, 56, '4-3-3', '寺田 周平',
     ['#d21f2b', K, W, '#f2a93b'], ['leaf', 'firebird', { field: { type: 'flames', colors: ['#b3141f'], n: 5, top: 0.4 }, ink: W, accent: '#f2a93b' }]),
   club(2, 'tochigi', '栃木SC', '栃木SC', 'TOC', '栃木県宇都宮市', 'カンセキスタジアムとちぎ', 24670, 58, '3-4-2-1', '濱崎 芳己',
@@ -1046,7 +949,6 @@ const CLUBS_MASTER = Object.freeze([
 
 const BY_ID = new Map(CLUBS_MASTER.map((c) => [c.id, c]));
 
-/** 1クラブの全データ。知らないIDは、描画の途中で壊れないようここで止める */
 function getClubMaster(id) {
   const found = BY_ID.get(id);
   if (!found) throw new Error(`知らないクラブIDです: ${String(id)}`);
@@ -1055,7 +957,6 @@ function getClubMaster(id) {
 
 const hasClubMaster = (id) => BY_ID.has(id);
 
-/** 0=J1、1=J2、2=J3 */
 const clubsInDivision = (div) => CLUBS_MASTER.filter((c) => c.div === div);
 
 const tierOf = (id) => TIERS.find((t) => t.id === getClubMaster(id).tier);
@@ -1063,10 +964,6 @@ Object.assign($out, { DIVISIONS, TIERS, CLUBS_MASTER, hasClubMaster, clubsInDivi
 },
 
 'js/data/index.js': ($out) => {
-// クラブデータの入口。IDからの検索はここだけを通す。
-//
-// Jリーグ60クラブは、日程と結びついた基礎データ（clubs.js）に、実データのマスター（clubpack/data/clubs-master.js）の
-// クラブカラー・監督・陣形・格付け・ホームのパンツの色を重ねたもの。並び順と戦力（str）は clubs.js のまま。
 const { J_CLUBS: BASE } = $use('js/data/clubs.js');
 const { EU_CLUBS } = $use('js/data/overseas.js');
 const { getClubMaster, tierOf } = $use('js/clubpack/data/clubs-master.js');
@@ -1085,14 +982,12 @@ const getClub = (id) => {
   return c;
 };
 const hasClub = (id) => byId.has(id);
-/** 実在の名簿・ユニフォーム・クレスト・監督のデータがあるクラブか（Jリーグの60クラブ） */
 const isReal = (id) => byId.get(id)?.manager != null;
 Object.assign($out, { EU_CLUBS, J_CLUBS, ALL_CLUBS, getClub, hasClub, isReal });
 },
 
 'js/core/rng.js': ($out) => {
 Object.assign($out, { hash32 });
-// 再現できる乱数。状態を1つの32bit整数で持つので、そのままセーブできる。
 
 function hash32(...parts) {
   let h = 2166136261 >>> 0;
@@ -1187,23 +1082,20 @@ Object.assign($out, { Rng });
 
 'js/data/positions.js': ($out) => {
 Object.assign($out, { formationFor, overall });
-// ポジション、総合値の重み、フォーメーション（攻撃方向を上とした座標。単位はメートル）
 
 const STATS = Object.freeze(['spd', 'sho', 'pas', 'dri', 'def', 'phy', 'sta', 'men']);
 
-/** 自分がGKのときに育てる8項目。フィールドの選手とは別の並びで、選手データの stats にこの名前で入る */
 const GK_STATS = Object.freeze(['sav', 'ref', 'cat', 'air', 'one', 'kic', 'spd', 'men']);
 
 const STAT_LABEL = Object.freeze({
   spd: 'スピード', sho: 'シュート', pas: 'パス', dri: 'ドリブル',
   def: '守備', phy: 'フィジカル', sta: 'スタミナ', men: 'メンタル',
-  wf: '逆足精度', // 総合値には入らない、足もとの値（data/feet.js の accValue）
+  wf: '逆足精度',
   sav: 'セービング', ref: '反応速度', cat: 'キャッチング', air: 'ハイボール', one: '1対1', kic: 'キック',
 });
 
 const w = (spd, sho, pas, dri, def, phy, sta, men) => Object.freeze({ spd, sho, pas, dri, def, phy, sta, men });
 
-// 重みの合計は1。総合値(OVR)は能力値の加重平均。
 const POS_WEIGHT = Object.freeze({
   CF: w(0.16, 0.3, 0.08, 0.14, 0.02, 0.14, 0.06, 0.1),
   LWG: w(0.22, 0.16, 0.15, 0.22, 0.04, 0.05, 0.09, 0.07),
@@ -1217,15 +1109,12 @@ const POS_WEIGHT = Object.freeze({
   GK: w(0.05, 0.01, 0.12, 0.02, 0.5, 0.12, 0.03, 0.15),
 });
 
-/** 自分が育てるGKの総合値の重み（合計1）。名簿のGK（AI）は、上の POS_WEIGHT.GK を8能力に掛ける */
 const GK_WEIGHT = Object.freeze({ sav: 0.24, ref: 0.2, cat: 0.14, air: 0.12, one: 0.12, kic: 0.08, spd: 0.04, men: 0.06 });
 
 const isKeeper = (pos) => pos === 'GK';
-/** そのポジションで育てる能力の並びと、総合値の重み */
 const statsOf = (pos) => (isKeeper(pos) ? GK_STATS : STATS);
 const weightsOf = (pos) => (isKeeper(pos) ? GK_WEIGHT : POS_WEIGHT[pos]);
 
-/** フィールドの選手の言葉で書かれた効果（出来事の文章や経歴の得意・不得意）を、GKのどの能力に当てるか */
 const AS_KEEPER = Object.freeze({ spd: 'spd', sho: 'kic', pas: 'kic', dri: 'cat', def: 'sav', phy: 'air', sta: 'ref', men: 'men' });
 const statFor = (pos, k) => (isKeeper(pos) ? AS_KEEPER[k] ?? k : k);
 
@@ -1245,7 +1134,6 @@ const POSITIONS = Object.freeze({
 });
 
 const PLAYABLE = Object.freeze(['CF', 'LWG', 'RWG', 'OMF', 'CMF', 'DMF', 'LSB', 'RSB', 'CB', 'GK']);
-/** フィールドの選手だけ */
 const FIELD = Object.freeze(PLAYABLE.filter((x) => x !== 'GK'));
 
 const s = (pos, x, y) => Object.freeze({ pos, x, y });
@@ -1269,13 +1157,11 @@ const FORMATIONS = Object.freeze({
   ]),
 });
 
-/** 希望ポジションの枠がある陣形を返す。なければ全ポジションを含む4-2-3-1にする */
 function formationFor(form, pos) {
   const slots = FORMATIONS[form] ?? FORMATIONS['4-2-3-1'];
   return slots.some((x) => x.pos === pos) ? form : '4-2-3-1';
 }
 
-/** 総合値。GKは、GKの能力（sav など）を持っていればその重みで、8能力しか持たない名簿の選手なら従来の重みで計算する */
 function overall(stats, pos) {
   let t = 0;
   if (isKeeper(pos) && stats.sav !== undefined) {
@@ -1290,13 +1176,9 @@ Object.assign($out, { STATS, GK_STATS, STAT_LABEL, POS_WEIGHT, GK_WEIGHT, isKeep
 },
 
 'js/data/styles.js': ($out) => {
-// プレースタイル。伸び方と試合中の特長を決める。経歴（ここまでの道）は js/player/backstory.js にある。
 
 const st = (id, name, groups, desc, bonus, trait) => Object.freeze({ id, name, groups: Object.freeze(groups), desc, bonus: Object.freeze(bonus), trait: Object.freeze(trait) });
 
-// trait は試合エンジンが参照する補正。
-//   GKの特長は match/goalie.js が読む … save: 手の届く範囲 / solo: 1対1 / claim: 高い球に届く距離(m) / feed: パントの飛距離 / spot: PKの読み
-//   shot: シュート精度 / through: 裏への初速 / tackle: 奪取率 / pass: パス精度 / keep: 奪われにくさ / head: 競り合い
 const STYLES = Object.freeze([
   st('hunter', 'ゴールハンター', ['CF'], 'ペナルティエリアで仕事をする。', { sho: 5, men: 1, pas: -3 }, { shot: 0.12 }),
   st('breaker', 'ラインブレイカー', ['CF', 'WG'], '最終ラインの裏へ飛び出す。', { spd: 5, phy: -2 }, { through: 0.1 }),
@@ -1325,41 +1207,30 @@ Object.assign($out, { STYLES, stylesFor, styleById });
 
 'js/data/feet.js': ($out) => {
 Object.assign($out, { weakSkill, weakFootOf });
-// 利き足と逆足。逆足は「精度」と「頻度」の2つで表す（どちらも 1〜4）。
-//   精度 … 逆足で蹴ったときの、ぶれ・威力・曲がりと、ためらわずに逆足を選べるか。練習・試合・スキルポイントで少しずつ伸びるので小数を持つ
-//   頻度 … どれだけためらわずに逆足で蹴るか。性格にあたるもので、いつでも変えられる
-// どちらの足で蹴るかを決める計算は match/foot.js にある。
 const { clamp } = $use('js/core/util.js');
 const { Rng } = $use('js/core/rng.js');
 
 const ACC_NAMES = Object.freeze({ 1: '苦手', 2: 'ふつう', 3: '得意', 4: '両足' });
 const FREQ_NAMES = Object.freeze({ 1: 'ひかえめ', 2: '自然に', 3: '積極的', 4: '左右同じ' });
 
-/** 逆足の精度に、はじめから差をつけたときの引きかえ（シュートとパスの初期値に足す） */
 const ACC_COST = Object.freeze({ 1: 1, 2: 0, 3: -2 });
 
 const plainWeak = () => ({ acc: 2, freq: 2 });
 
 const near = (v, lo, hi, def) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : def);
 
-/** 使える値に直す。読めない値は「ふつう・自然に」 */
 const cleanWeak = (w) => ({ acc: Math.round(near(w?.acc, 1, 4, 2) * 1000) / 1000, freq: Math.round(near(w?.freq, 1, 4, 2)) });
 
-/** 表示に使う段階（1〜4） */
 const accLevel = (acc) => clamp(Math.floor(acc + 1e-6), 1, 4);
 
-/** 能力値と同じ物差し（40〜99）で見せるときの「逆足精度」。1段階が20 */
 const ACC_POINT = 20;
 const accValue = (acc) => clamp(40 + (acc - 1) * ACC_POINT, 40, 99);
 
-// 逆足精度の段階1〜4ごとの、利き足を1としたときの倍率。試合も特訓も画面の説明も、この1つの表を使う。
-//   err=ぶれ、pow=威力、curl=曲がり、trap=トラップの失敗しやすさ、keep=利き足へ持ちかえたくなる気持ち
 const WEAK_SKILL = Object.freeze({
   err: Object.freeze([1.85, 1.36, 1.12, 1]), pow: Object.freeze([0.82, 0.91, 0.97, 1]),
   curl: Object.freeze([0.48, 0.7, 0.88, 1]), trap: Object.freeze([0.06, 0.029, 0.011, 0]), keep: Object.freeze([0.3, 0, -0.16, -0.34]),
 });
 
-/** 段階のあいだは、なめらかにつなぐ */
 function weakSkill(key, acc) {
   const list = WEAK_SKILL[key];
   const x = clamp(acc, 1, 4) - 1;
@@ -1367,17 +1238,14 @@ function weakSkill(key, acc) {
   return list[i] + (list[i + 1] - list[i]) * (x - i);
 }
 
-/** スキルポイントで逆足精度を上げるとき。1回で ACC_STEP だけ上がり、うまくなるほど高くつく */
 const ACC_STEP = 0.1;
 const accCost = (acc) => (acc < 2 ? 2 : acc < 3 ? 3 : 5);
 
 const footName = (foot) => (foot === 'L' ? '左足' : '右足');
 const otherFoot = (foot) => (foot === 'L' ? 'R' : 'L');
 
-// 足元の技術で生きるスタイルは逆足もうまく、体を張るスタイルはその逆になりやすい
 const TOUCH = Object.freeze({ DR: 0.5, WS: 0.35, CM: 0.45, PM: 0.4, RG: 0.35, SH: 0.25, IN: 0.2, LB: 0.1, AB: -0.45, HM: -0.35, PO: -0.1, BH: -0.2 });
 
-/** 名簿の選手の逆足。名前から決まるので、どのキャリアでも同じ選手は同じ値になる */
 function weakFootOf(p) {
   if (p.foot === 'B') return { acc: 4, freq: 4 };
   const rng = Rng.from('weak-foot', p.name);
@@ -1390,10 +1258,6 @@ Object.assign($out, { ACC_NAMES, FREQ_NAMES, ACC_COST, plainWeak, cleanWeak, acc
 
 'js/clubpack/data/backnames.js': ($out) => {
 Object.assign($out, { clubBackNames });
-// 背ネームのもとになる、実在選手のアルファベット表記（Jリーグ公式サイトの英語版名簿の綴り。2026-12-25 に写した）。
-// 1クラブ1行で「背番号 姓 名の頭文字」。登録名が一語・複数語のままの選手は頭文字なし（例：LEO CEARA）。
-// 英語版の写しに載っていなかった次の10人は、同じ姓の公式の綴りか、読みから補った:
-//   水戸77 京都27 C大阪37 新潟45 磐田43 滋賀64 鳥取11 北九州95 熊本36 熊本42
 const OFFICIAL_NAMES = Object.freeze({
   kashima: '1 HAYAKAWA T/2 ANZAI K/3 KIM T/4 CHIDA K/5 SEKIGAWA I/6 MISAO K/7 OGAWA R/8 MATHEUS BUENO/9 LEO CEARA/10 SHIBASAKI G/11 TAGAWA K/14 HIGUCHI Y/17 ELBER/18 YAN MATHEUS/19 OMORI S/21 YAMADA T/23 TSUKUI K/24 HAYASHI H/25 KOIKE R/27 MATSUMURA Y/28 OKAWA Y/29 KAJIKAWA Y/30 YOSHIDA M/31 FUJII H/32 MATSUMOTO H/34 TOKUDA H/35 MOTOSUNA A/37 HIROSE R/40 SUZUKI Y/42 ONUKI R/43 FUKUOKA Y/44 HIRASHIMA D/45 KURAHASHI K/46 IWATSUCHI S/47 TAKAKI E/48 TAKISAWA S/55 UEDA N/77 CAVRIC',
   mito: '2 FOFANA M/3 OSAKI K/4 KAWAZURA A/5 IWASAKI H/6 OKAMOTO K/8 KATO C/9 NEMOTO R/10 WATANABE A/11 TORIKAI Y/14 ARAI M/15 KIMOTO Y/16 TAMURA Y/17 ITAKURA K/18 UCHINO K/19 SEMBA T/20 FUNABASHI Y/21 MATSUBARA S/22 TANIGUCHI K/23 SUETANI S/24 YAMAZAKI K/25 MASE T/27 JAKUB SLOWIK/29 TADA K/30 OKUMURA J/33 PATRYCK/34 NISHIKAWA K/37 KAMIYAMA M/38 HUGO/39 YAMAMOTO H/41 SHIMATANI K/44 NISHIHARA M/48 YAMASHITA Y/50 IEIZUMI R/53 YAMASHITA S/58 KATO T/77 HAYAKAWA U/87 GOKITA K',
@@ -1457,21 +1321,18 @@ const OFFICIAL_NAMES = Object.freeze({
   ryukyu: '1 SATO H/3 YOSHIDA H/4 FUJIHARU H/5 MOHAMED BAI KAMARA/7 MOTEGI S/8 HORIUCHI H/9 ASAKAWA H/10 TOMIDOKORO Y/11 ISHIURA T/13 IWAMOTO S/14 SUZUKI J/15 ARAKI R/16 IHORI K/17 KATO Y/18 UENO Y/19 TERUUCHI T/22 KAMIYA K/23 SOTA K/24 KAWAGUCHI N/27 FUNABASHI Y/30 LEE C/31 MIYAZAKI K/32 TAKAYANAGI F/33 MIYAMOTO R/35 CHIBA K/46 IKEDA R/55 KOKI Y/58 YAMATO S/89 TAKAGI D/90 VAVA GUERREIRO',
 });
 
-// 登録名が長い外国籍選手の、背中での呼び名
 const SHIRT = Object.freeze({
   'APPIAH TAWIAH': 'APPIAH', 'BEVIC MOUSSITI OKO': 'MOUSSITI OKO', 'CARLINHOS JUNIOR': 'CARLINHOS', 'EDIGAR JUNIO': 'EDIGAR JUNIO', 'EDOOJON KAWAKAMI': 'KAWAKAMI',
   'JONATHAN JUNIOR': 'JONATHAN', 'KAUNG ZAN MARA': 'ZAN MARA', 'KOUADIO YVES DABILA': 'DABILA', 'MOHAMED BAI KAMARA': 'KAMARA', 'NANTHIPHAT CHAIMAN': 'NANTHIPHAT',
   'RICHARD MONDAY UBONG': 'R. MONDAY', 'SIWAKORN PONSAN': 'SIWAKORN', 'SUPHANAT MUEANTA': 'SUPHANAT', 'THOMAS JOK DENG': 'DENG', 'THALISSON ALVES': 'THALISSON', 'KINGLORD SAFO': 'SAFO', 'MICHAEL JAMES': 'MICHAEL',
 });
 
-/** 登録名をそのまま入れると長い選手は、名を頭文字にする（MATHEUS SAVIO → M. SAVIO） */
 function shorten(name) {
   if (SHIRT[name]) return SHIRT[name];
   const words = name.split(' ');
   return name.length > 11 && words.length === 2 ? `${words[0][0]}. ${words[1]}` : name;
 }
 
-/** 1クラブぶん。背番号 → 背ネーム。同じ姓の選手がいるときは、名の頭文字をつけて見分ける（T. MAEDA） */
 function clubBackNames(clubId) {
   const rows = (OFFICIAL_NAMES[clubId] ?? '').split('/').filter(Boolean).map((s) => {
     const [, num, family, initial] = /^(\d+) (.+?)(?: ([A-Z]))?$/.exec(s);
@@ -1486,13 +1347,6 @@ Object.assign($out, { OFFICIAL_NAMES });
 
 'js/clubpack/data/roster-schema.js': ($out) => {
 Object.assign($out, { ageOn, defineRoster });
-// 選手データの「行」と「選手オブジェクト」の橋渡し。
-// 名簿ファイルは1人1行の配列で持ち、ここで検査しながらオブジェクトにする。背ネームの綴りは backnames.js にある。
-//
-// 1行の並び:
-//   [背番号, 氏名, ポジション, 生年月日, 身長cm, 利き足, 総合力, プレースタイル, 今季リーグ先発数]
-//   ポジション … '主/副/副'。主は1つ、副は0〜2つ
-//   利き足 …… R=右 L=左 B=両。小文字(r / l)は確認できず、右利き・左利きと推定したもの
 
 const { clubBackNames } = $use('js/clubpack/data/backnames.js');
 
@@ -1502,7 +1356,6 @@ const POSITION_IDS = Object.freeze(['GK', 'CB', 'LSB', 'RSB', 'DMF', 'CMF', 'OMF
 
 const S = (name, desc, positions) => Object.freeze({ name, desc, positions: Object.freeze(positions) });
 
-/** プレースタイル。総合力と同じく、このゲーム独自の評価 */
 const STYLES = Object.freeze({
   SS: S('ショットストッパー', '至近距離の反応でゴールを守る', ['GK']),
   SK: S('攻撃的GK', '前に出て守り、足元から攻撃を始める', ['GK']),
@@ -1534,7 +1387,6 @@ const STYLES = Object.freeze({
 const FOOT = Object.freeze({ R: '右', L: '左', B: '両' });
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** 生年月日（YYYY-MM-DD）から、その日の満年齢を出す */
 function ageOn(birth, date = SEASON.open) {
   const b = DATE.exec(birth);
   const d = DATE.exec(date);
@@ -1562,7 +1414,6 @@ function toPlayer(clubId, row, backs) {
   });
 }
 
-/** 名簿1クラブぶんを検査して、背番号順の選手オブジェクトにする */
 function defineRoster(clubId, rows) {
   const used = new Set();
   const backs = clubBackNames(clubId);
@@ -1578,14 +1429,9 @@ Object.assign($out, { SEASON, POSITION_IDS, STYLES });
 },
 
 'js/clubpack/data/rosters-j1.js': ($out) => {
-// J1 20クラブの実在選手名簿（2026/27シーズン、2026-12-23 調査）。
-// 出典: 背番号・氏名・生年月日・身長は Jリーグ公式サイト、先発数とポジションは Football LAB。
-// 利き足の小文字、総合力、プレースタイルは、調査できないためこのゲーム独自に付けた値。
-// 行の並びと意味は roster-schema.js を参照。登録上の「所属選手」が対象で、背番号のない2種登録は含まない。
 const { defineRoster } = $use('js/clubpack/data/roster-schema.js');
 
 const ROSTERS_J1 = Object.freeze({
-  // 鹿島アントラーズ（先発数は第20節までの集計）
   kashima: defineRoster('kashima', [
     [1, '早川 友基', 'GK', '1999-03-03', 187, 'L', 81, 'SS', 20],
     [2, '安西 幸輝', 'LSB/RSB', '1995-05-31', 172, 'R', 78, 'OV', 0],
@@ -1627,7 +1473,6 @@ const ROSTERS_J1 = Object.freeze({
     [77, 'チャヴリッチ', 'LWG/CF/RWG', '1994-05-18', 186, 'R', 78, 'LB', 4],
   ]),
 
-  // 水戸ホーリーホック（先発数は第20節までの集計）
   mito: defineRoster('mito', [
     [2, 'フォファナ マリック', 'CB/RSB', '2000-05-02', 185, 'r', 65, 'CV', 3],
     [3, '大崎 航詩', 'LSB/CMF', '1998-06-30', 178, 'L', 71, 'IN', 13],
@@ -1668,7 +1513,6 @@ const ROSTERS_J1 = Object.freeze({
     [87, '五木田 季晋', 'CF', '2004-07-12', 184, 'r', 64, 'PO', 0],
   ]),
 
-  // 浦和レッズ（先発数は第20節までの集計）
   urawa: defineRoster('urawa', [
     [1, '西川 周作', 'GK', '1986-06-18', 183, 'L', 76, 'SK', 19],
     [2, '宮本 優太', 'CB/RSB/DMF', '1999-12-15', 171, 'R', 75, 'HM', 17],
@@ -1705,7 +1549,6 @@ const ROSTERS_J1 = Object.freeze({
     [88, '長沼 洋一', 'LSB/LWG', '1997-04-14', 178, 'R', 74, 'OV', 12],
   ]),
 
-  // ジェフユナイテッド千葉（先発数は第20節までの集計）
   chiba: defineRoster('chiba', [
     [2, 'ンドカ ボニフェイス', 'CB', '1996-02-15', 183, 'R', 71, 'AB', 11],
     [3, '久保庭 良太', 'CB', '2001-10-14', 182, 'r', 63, 'BU', 0],
@@ -1746,7 +1589,6 @@ const ROSTERS_J1 = Object.freeze({
     [99, 'エリソン', 'CF', '1999-04-13', 180, 'R', 73, 'BX', 16],
   ]),
 
-  // 柏レイソル（先発数は第20節までの集計）
   kashiwa: defineRoster('kashiwa', [
     [1, '猿田 遥己', 'GK', '1999-04-23', 191, 'R', 70, 'SS', 0],
     [2, '三丸 拡', 'CB/LSB', '1993-07-06', 172, 'L', 71, 'CR', 3],
@@ -1792,7 +1634,6 @@ const ROSTERS_J1 = Object.freeze({
     [88, '馬場 晴也', 'CB/DMF', '2001-10-24', 181, 'R', 75, 'BU', 0],
   ]),
 
-  // FC東京（先発数は第19節までの集計）
   ftokyo: defineRoster('ftokyo', [
     [1, '田中 颯', 'GK', '1999-06-10', 184, 'R', 65, 'SS', 0],
     [2, '室屋 成', 'RSB', '1994-04-05', 178, 'R', 73, 'OV', 10],
@@ -1828,7 +1669,6 @@ const ROSTERS_J1 = Object.freeze({
     [99, 'ダニ ゴメス', 'CF', '1998-07-30', 178, 'R', 72, 'BX', 1],
   ]),
 
-  // 東京ヴェルディ（先発数は第20節までの集計）
   tokyov: defineRoster('tokyov', [
     [1, 'マテウス', 'GK', '1993-04-10', 190, 'R', 76, 'SS', 20],
     [2, '柴戸 海', 'DMF', '1995-11-24', 180, 'R', 67, 'BH', 2],
@@ -1875,7 +1715,6 @@ const ROSTERS_J1 = Object.freeze({
     [96, 'チョ ユミン', 'CB', '1996-11-17', 183, 'R', 73, 'CV', 4],
   ]),
 
-  // FC町田ゼルビア（先発数は第20節までの集計）
   machida: defineRoster('machida', [
     [1, '谷 晃生', 'GK', '2000-11-22', 190, 'R', 79, 'SS', 20],
     [2, 'トーマス アウエヤン', 'CB', '1996-09-30', 183, 'r', 73, 'CV', 6],
@@ -1910,7 +1749,6 @@ const ROSTERS_J1 = Object.freeze({
     [99, 'テテ イェンギ', 'CF/OMF', '2000-11-28', 197, 'R', 77, 'PO', 13],
   ]),
 
-  // 川崎フロンターレ（先発数は第20節までの集計）
   kawasakif: defineRoster('kawasakif', [
     [1, '山口 瑠伊', 'GK', '1998-05-28', 187, 'R', 69, 'SK', 2],
     [2, '松長根 悠仁', 'CB/RSB', '2004-09-14', 180, 'R', 65, 'CV', 0],
@@ -1951,7 +1789,6 @@ const ROSTERS_J1 = Object.freeze({
     [97, 'デリキ ラセルダ', 'CF', '1999-09-27', 191, 'R', 75, 'PO', 12],
   ]),
 
-  // 横浜F・マリノス（先発数は第20節までの集計）
   yokohamafm: defineRoster('yokohamafm', [
     [1, '朴 一圭', 'GK', '1989-12-22', 180, 'R', 71, 'SK', 1],
     [7, '遠野 大弥', 'OMF/LWG', '1999-03-14', 166, 'R', 73, 'SH', 6],
@@ -1991,7 +1828,6 @@ const ROSTERS_J1 = Object.freeze({
     [56, '草野 陸', 'CB', '2009-08-04', 182, 'r', 58, 'CV', 0],
   ]),
 
-  // 清水エスパルス（先発数は第20節までの集計）
   shimizu: defineRoster('shimizu', [
     [1, '沖 悠哉', 'GK', '1999-08-22', 186, 'R', 68, 'SK', 4],
     [2, 'ディエギーニョ', 'DMF', '1995-03-31', 175, 'r', 67, 'BH', 0],
@@ -2033,7 +1869,6 @@ const ROSTERS_J1 = Object.freeze({
     [97, '大畑 凜生', 'CMF', '2003-11-23', 177, 'r', 64, 'BB', 0],
   ]),
 
-  // 名古屋グランパス（先発数は第20節までの集計）
   nagoya: defineRoster('nagoya', [
     [1, 'シュミット ダニエル', 'GK', '1992-02-03', 197, 'R', 75, 'SK', 14],
     [2, '野上 結貴', 'CB/RSB', '1991-04-20', 180, 'R', 72, 'BU', 13],
@@ -2069,7 +1904,6 @@ const ROSTERS_J1 = Object.freeze({
     [70, '原 輝綺', 'CB/RSB', '1998-07-30', 180, 'R', 74, 'BU', 15],
   ]),
 
-  // 京都サンガF.C.（先発数は第19節までの集計）
   kyoto: defineRoster('kyoto', [
     [1, '太田 岳志', 'GK', '1990-12-26', 190, 'R', 70, 'SS', 4],
     [5, 'アピアタウィア 久', 'CB', '1998-10-18', 192, 'R', 73, 'AB', 8],
@@ -2113,7 +1947,6 @@ const ROSTERS_J1 = Object.freeze({
     [99, '本田 風智', 'OMF', '2001-05-10', 170, 'R', 69, 'CM', 0],
   ]),
 
-  // ガンバ大阪（先発数は第19節までの集計）
   gosaka: defineRoster('gosaka', [
     [1, '東口 順昭', 'GK', '1986-05-12', 184, 'R', 72, 'SS', 2],
     [2, '福岡 将太', 'CB', '1995-10-24', 180, 'R', 73, 'BU', 8],
@@ -2160,7 +1993,6 @@ const ROSTERS_J1 = Object.freeze({
     [97, 'ウェルトン', 'LWG', '1997-08-06', 175, 'R', 74, 'SP', 4],
   ]),
 
-  // セレッソ大阪（先発数は第20節までの集計）
   cosaka: defineRoster('cosaka', [
     [1, '上林 豪', 'GK', '2002-08-18', 187, 'r', 66, 'SS', 0],
     [2, '中村 拓海', 'RSB', '2001-03-16', 179, 'R', 71, 'CR', 6],
@@ -2196,7 +2028,6 @@ const ROSTERS_J1 = Object.freeze({
     [97, '鷹啄 トラビス', 'CB', '2001-09-17', 187, 'r', 69, 'AB', 4],
   ]),
 
-  // ヴィッセル神戸（先発数は第18節までの集計）
   kobe: defineRoster('kobe', [
     [1, '前川 黛也', 'GK', '1994-09-08', 191, 'R', 75, 'SS', 3],
     [2, '飯野 七聖', 'RWG/RSB', '1996-10-02', 173, 'R', 73, 'SP', 5],
@@ -2240,7 +2071,6 @@ const ROSTERS_J1 = Object.freeze({
     [94, 'エリキ', 'RWG/LWG/CF', '1994-07-18', 170, 'R', 77, 'LB', 4],
   ]),
 
-  // ファジアーノ岡山（先発数は第19節までの集計）
   okayama: defineRoster('okayama', [
     [1, 'レナート モーザー', 'GK', '1999-12-06', 196, 'R', 72, 'SS', 17],
     [4, '小川 遼也', 'CB', '2004-05-21', 184, 'r', 63, 'CV', 0],
@@ -2280,7 +2110,6 @@ const ROSTERS_J1 = Object.freeze({
     [99, 'ルカオ', 'CF', '1995-09-22', 191, 'R', 72, 'PO', 13],
   ]),
 
-  // サンフレッチェ広島（先発数は第20節までの集計）
   hiroshima: defineRoster('hiroshima', [
     [1, '大迫 敬介', 'GK', '1999-07-28', 190, 'R', 79, 'SS', 14],
     [3, '山﨑 大地', 'CB', '2001-01-08', 184, 'R', 68, 'BU', 0],
@@ -2315,7 +2144,6 @@ const ROSTERS_J1 = Object.freeze({
     [99, '大内 一生', 'GK', '2000-09-08', 186, 'R', 72, 'SK', 6],
   ]),
 
-  // アビスパ福岡（先発数は第20節までの集計）
   fukuoka: defineRoster('fukuoka', [
     [1, '永石 拓海', 'GK', '1996-02-16', 191, 'R', 71, 'SS', 11],
     [2, '湯澤 聖人', 'RSB/LSB', '1993-10-10', 180, 'R', 68, 'OV', 5],
@@ -2358,7 +2186,6 @@ const ROSTERS_J1 = Object.freeze({
     [99, 'オビ パウエル オビンナ', 'GK', '1997-12-18', 193, 'R', 64, 'SS', 0],
   ]),
 
-  // V・ファーレン長崎（先発数は第19節までの集計）
   nagasaki: defineRoster('nagasaki', [
     [1, '後藤 雅明', 'GK', '1994-05-24', 191, 'R', 73, 'SS', 19],
     [4, 'エドゥアルド', 'CB', '1993-04-27', 184, 'L', 70, 'BU', 0],
@@ -2400,14 +2227,9 @@ Object.assign($out, { ROSTERS_J1 });
 },
 
 'js/clubpack/data/rosters-j2.js': ($out) => {
-// J2 20クラブの実在選手名簿（2026/27シーズン、2026-12-23 調査）。
-// 出典: 背番号・氏名・生年月日・身長は Jリーグ公式サイト、先発数とポジションは Football LAB。
-// 利き足の小文字、総合力、プレースタイルは、調査できないためこのゲーム独自に付けた値。
-// 行の並びと意味は roster-schema.js を参照。登録上の「所属選手」が対象で、背番号のない2種登録は含まない。
 const { defineRoster } = $use('js/clubpack/data/roster-schema.js');
 
 const ROSTERS_J2 = Object.freeze({
-  // 北海道コンサドーレ札幌（先発数は第22節までの集計）
   sapporo: defineRoster('sapporo', [
     [1, '菅野 孝憲', 'GK', '1984-05-03', 179, 'R', 62, 'SS', 0],
     [2, '髙尾 瑠', 'RSB/CB', '1996-11-09', 181, 'R', 68, 'BU', 5],
@@ -2449,7 +2271,6 @@ const ROSTERS_J2 = Object.freeze({
     [79, 'イッティモン', 'CF', '2007-11-30', 183, 'r', 56, 'BX', 0],
   ]),
 
-  // ヴァンラーレ八戸（先発数は第21節までの集計）
   hachinohe: defineRoster('hachinohe', [
     [1, '吉村 耕一', 'GK', '2003-06-20', 187, 'r', 55, 'SS', 0],
     [2, '平松 航', 'CB', '2000-05-09', 182, 'r', 62, 'HM', 19],
@@ -2482,7 +2303,6 @@ const ROSTERS_J2 = Object.freeze({
     [99, '中野 誠也', 'CF/OMF', '1995-07-23', 173, 'R', 61, 'BX', 9],
   ]),
 
-  // ベガルタ仙台（先発数は第22節までの集計）
   sendai: defineRoster('sendai', [
     [1, '堀田 大暉', 'GK', '1994-10-05', 183, 'R', 59, 'SK', 3],
     [2, '五十嵐 聖己', 'RSB/CB', '2002-04-13', 177, 'R', 65, 'OV', 11],
@@ -2524,7 +2344,6 @@ const ROSTERS_J2 = Object.freeze({
     [80, '浅倉 廉', 'OMF', '2001-04-28', 168, 'R', 65, 'DR', 6],
   ]),
 
-  // ブラウブリッツ秋田（先発数は第22節までの集計）
   akita: defineRoster('akita', [
     [1, '山田 元気', 'GK', '1994-12-16', 187, 'R', 65, 'SS', 22],
     [2, '岡﨑 亮平', 'CB', '1992-04-25', 185, 'R', 62, 'HM', 10],
@@ -2560,7 +2379,6 @@ const ROSTERS_J2 = Object.freeze({
     [77, '中野 嘉大', 'LWG/LSB', '1993-02-24', 176, 'R', 64, 'DR', 17],
   ]),
 
-  // モンテディオ山形（先発数は第21節までの集計）
   yamagata: defineRoster('yamagata', [
     [1, '渋谷 飛翔', 'GK', '1995-01-27', 189, 'R', 60, 'SS', 4],
     [2, 'イ ドンヒ', 'CB', '2000-02-07', 186, 'r', 63, 'HM', 10],
@@ -2598,7 +2416,6 @@ const ROSTERS_J2 = Object.freeze({
     [88, 'タリソン アウベス', 'CMF', '1999-03-02', 183, 'r', 59, 'HW', 0],
   ]),
 
-  // いわきFC（先発数は第21節までの集計）
   iwaki: defineRoster('iwaki', [
     [1, '加藤 有輝', 'GK', '1997-09-20', 188, 'R', 59, 'SS', 0],
     [2, '今野 息吹', 'LSB', '2001-05-10', 179, 'L', 59, 'OV', 2],
@@ -2633,7 +2450,6 @@ const ROSTERS_J2 = Object.freeze({
     [45, '伊師 虎ノ助', 'CF', '2009-11-20', 170, 'r', 49, 'LB', 0],
   ]),
 
-  // 栃木シティ（先発数は第20節までの集計）
   tochigic: defineRoster('tochigic', [
     [1, '原田 欽庸', 'GK', '1986-05-17', 183, 'r', 59, 'SK', 5],
     [2, 'マテイ ヨニッチ', 'CB', '1991-01-29', 187, 'R', 64, 'HM', 11],
@@ -2667,7 +2483,6 @@ const ROSTERS_J2 = Object.freeze({
     [99, '平岡 将豪', 'CF', '1995-05-12', 174, 'r', 58, 'BX', 2],
   ]),
 
-  // RB大宮アルディージャ（先発数は第22節までの集計）
   omiya: defineRoster('omiya', [
     [1, '笠原 昂史', 'GK', '1988-11-21', 191, 'R', 59, 'SS', 0],
     [2, '村上 陽介', 'CB', '2002-02-04', 184, 'L', 59, 'BU', 0],
@@ -2712,7 +2527,6 @@ const ROSTERS_J2 = Object.freeze({
     [88, '西尾 隆矢', 'CB', '2001-05-16', 182, 'R', 67, 'HM', 17],
   ]),
 
-  // 横浜FC（先発数は第22節までの集計）
   yokohamafc: defineRoster('yokohamafc', [
     [4, '小倉 陽太', 'CMF/DMF', '2001-05-03', 183, 'R', 66, 'BB', 13],
     [5, '細井 響', 'CB', '2003-10-31', 184, 'r', 67, 'HM', 22],
@@ -2751,7 +2565,6 @@ const ROSTERS_J2 = Object.freeze({
     [90, 'アダイウトン', 'OMF/LWG', '1990-12-06', 176, 'R', 65, 'WS', 0],
   ]),
 
-  // 湘南ベルマーレ（先発数は第22節までの集計）
   shonan: defineRoster('shonan', [
     [2, '松村 晟怜', 'LSB/CB', '2003-12-03', 184, 'L', 67, 'BU', 19],
     [3, '袴田 裕太郎', 'CB', '1996-06-24', 183, 'L', 69, 'BU', 19],
@@ -2790,7 +2603,6 @@ const ROSTERS_J2 = Object.freeze({
     [99, '上福元 直人', 'GK', '1989-11-17', 182, 'R', 66, 'SK', 0],
   ]),
 
-  // ヴァンフォーレ甲府（先発数は第21節までの集計）
   kofu: defineRoster('kofu', [
     [1, '河田 晃兵', 'GK', '1987-10-13', 184, 'R', 59, 'SS', 0],
     [2, '井上 樹', 'CB', '2001-05-28', 178, 'r', 58, 'HM', 0],
@@ -2833,7 +2645,6 @@ const ROSTERS_J2 = Object.freeze({
     [97, '東 ジョン', 'GK', '2002-05-02', 187, 'r', 65, 'SS', 15],
   ]),
 
-  // アルビレックス新潟（先発数は第22節までの集計）
   niigata: defineRoster('niigata', [
     [2, 'ジェイソン ゲリア', 'CB/RSB', '1993-05-10', 183, 'R', 69, 'HM', 15],
     [3, '加藤 徹也', 'LSB', '1996-03-13', 181, 'L', 68, 'CR', 18],
@@ -2873,7 +2684,6 @@ const ROSTERS_J2 = Object.freeze({
     [99, '小野 裕二', 'CF/OMF', '1992-12-22', 170, 'R', 68, 'AL', 0],
   ]),
 
-  // カターレ富山（先発数は第22節までの集計）
   toyama: defineRoster('toyama', [
     [1, '平尾 駿輝', 'GK', '2003-08-12', 186, 'r', 62, 'SS', 22],
     [3, '香川 勇気', 'CB/LSB', '1992-07-02', 177, 'L', 59, 'CR', 7],
@@ -2912,7 +2722,6 @@ const ROSTERS_J2 = Object.freeze({
     [99, '原田 岳', 'GK', '1998-05-22', 188, 'r', 54, 'SS', 0],
   ]),
 
-  // ジュビロ磐田（先発数は第22節までの集計）
   iwata: defineRoster('iwata', [
     [1, '川島 永嗣', 'GK', '1983-03-20', 185, 'R', 60, 'SS', 1],
     [2, 'ダニーロ', 'CB', '1997-03-27', 183, 'r', 67, 'HM', 22],
@@ -2956,7 +2765,6 @@ const ROSTERS_J2 = Object.freeze({
     [99, 'ジョアン ヴィクトル', 'CF', '1999-09-19', 187, 'r', 65, 'BX', 9],
   ]),
 
-  // 藤枝MYFC（先発数は第22節までの集計）
   fujieda: defineRoster('fujieda', [
     [1, '田口 潤人', 'GK', '1996-09-28', 181, 'R', 55, 'SK', 0],
     [2, '松田 佳大', 'CB', '2000-05-17', 190, 'r', 60, 'AB', 10],
@@ -2993,7 +2801,6 @@ const ROSTERS_J2 = Object.freeze({
     [97, '青木 俊輔', 'LSB/RSB', '2003-01-08', 170, 'r', 58, 'DR', 5],
   ]),
 
-  // 徳島ヴォルティス（先発数は第22節までの集計）
   tokushima: defineRoster('tokushima', [
     [2, '田中 隼人', 'CB', '2003-11-01', 188, 'L', 66, 'BU', 11],
     [3, '山田 奈央', 'CB', '2002-11-18', 183, 'R', 67, 'HM', 22],
@@ -3028,7 +2835,6 @@ const ROSTERS_J2 = Object.freeze({
     [97, 'モヨ マルコム強志', 'CB', '2001-06-03', 181, 'r', 61, 'BU', 6],
   ]),
 
-  // FC今治（先発数は第21節までの集計）
   imabari: defineRoster('imabari', [
     [1, '立川 小太郎', 'GK', '1997-01-04', 188, 'R', 61, 'SS', 6],
     [2, '梅木 怜', 'RSB/LSB', '2005-08-25', 174, 'R', 64, 'OV', 13],
@@ -3068,7 +2874,6 @@ const ROSTERS_J2 = Object.freeze({
     [99, 'ガブリエル ゴメス', 'CB', '1999-08-23', 186, 'L', 66, 'AB', 18],
   ]),
 
-  // サガン鳥栖（先発数は第22節までの集計）
   tosu: defineRoster('tosu', [
     [1, '泉森 涼太', 'GK', '1999-07-21', 181, 'R', 66, 'SK', 12],
     [2, '松本 凪生', 'DMF', '2001-09-04', 171, 'R', 62, 'BH', 2],
@@ -3106,7 +2911,6 @@ const ROSTERS_J2 = Object.freeze({
     [76, '磯谷 駿', 'LSB', '2002-07-30', 181, 'l', 59, 'CR', 0],
   ]),
 
-  // 大分トリニータ（先発数は第21節までの集計）
   oita: defineRoster('oita', [
     [1, '田中 悠也', 'GK', '2000-05-10', 185, 'r', 56, 'SS', 1],
     [2, '小田 逸稀', 'RSB/LSB', '1998-07-16', 173, 'R', 64, 'OV', 13],
@@ -3144,7 +2948,6 @@ const ROSTERS_J2 = Object.freeze({
     [72, '山口 卓己', 'OMF', '2000-07-21', 167, 'r', 57, 'CM', 2],
   ]),
 
-  // テゲバジャーロ宮崎（先発数は第22節までの集計）
   miyazaki: defineRoster('miyazaki', [
     [1, '茂木 秀', 'GK', '1999-01-15', 195, 'R', 63, 'SS', 15],
     [2, '長友 海翔', 'RSB', '2002-04-05', 170, 'r', 56, 'CR', 0],
@@ -3182,14 +2985,9 @@ Object.assign($out, { ROSTERS_J2 });
 },
 
 'js/clubpack/data/rosters-j3.js': ($out) => {
-// J3 20クラブの実在選手名簿（2026/27シーズン、2026-12-23 調査）。
-// 出典: 背番号・氏名・生年月日・身長は Jリーグ公式サイト、先発数とポジションは Football LAB。
-// 利き足の小文字、総合力、プレースタイルは、調査できないためこのゲーム独自に付けた値。
-// 行の並びと意味は roster-schema.js を参照。登録上の「所属選手」が対象で、背番号のない2種登録は含まない。
 const { defineRoster } = $use('js/clubpack/data/roster-schema.js');
 
 const ROSTERS_J3 = Object.freeze({
-  // 福島ユナイテッドFC（先発数は第21節までの集計）
   fukushima: defineRoster('fukushima', [
     [1, '上田 智輝', 'GK', '1996-03-03', 182, 'R', 52, 'SK', 7],
     [3, '本多 康太郎', 'CB', '2006-05-20', 188, 'r', 50, 'AB', 3],
@@ -3226,7 +3024,6 @@ const ROSTERS_J3 = Object.freeze({
     [96, '吉田 陣平', 'CMF', '2003-05-06', 170, 'R', 53, 'HW', 6],
   ]),
 
-  // 栃木SC（先発数は第22節までの集計）
   tochigi: defineRoster('tochigi', [
     [1, '川田 修平', 'GK', '1994-04-05', 189, 'R', 52, 'SS', 0],
     [2, '櫻井 稜', 'RSB', '2005-02-16', 177, 'r', 53, 'OV', 3],
@@ -3267,7 +3064,6 @@ const ROSTERS_J3 = Object.freeze({
     [88, '内田 航平', 'CB', '1993-05-19', 175, 'R', 58, 'CV', 15],
   ]),
 
-  // ザスパ群馬（先発数は第22節までの集計）
   gunma: defineRoster('gunma', [
     [1, '山田 和季', 'GK', '2003-12-30', 185, 'r', 50, 'SS', 0],
     [2, '中村 涼', 'CB/RSB', '2002-07-20', 182, 'r', 55, 'CV', 12],
@@ -3309,7 +3105,6 @@ const ROSTERS_J3 = Object.freeze({
     [99, '中島 大嘉', 'CF', '2002-06-08', 188, 'R', 56, 'SP', 7],
   ]),
 
-  // SC相模原（先発数は第22節までの集計）
   sagamihara: defineRoster('sagamihara', [
     [1, '三浦 基瑛', 'GK', '1996-05-28', 186, 'r', 48, 'SS', 1],
     [2, '綿引 康', 'LSB/CB', '1998-01-21', 174, 'L', 57, 'HM', 21],
@@ -3341,7 +3136,6 @@ const ROSTERS_J3 = Object.freeze({
     [93, 'タナウット', 'LWG/CF', '2005-12-02', 180, 'r', 49, 'WS', 1],
   ]),
 
-  // 松本山雅FC（先発数は第22節までの集計）
   matsumoto: defineRoster('matsumoto', [
     [4, '蓑田 広大', 'CB', '1999-08-10', 180, 'r', 58, 'HM', 16],
     [5, '白井 達也', 'CB', '1997-04-25', 180, 'r', 56, 'HM', 9],
@@ -3378,7 +3172,6 @@ const ROSTERS_J3 = Object.freeze({
     [48, '川上 航立', 'CMF', '2002-09-07', 173, 'r', 51, 'HW', 1],
   ]),
 
-  // AC長野パルセイロ（先発数は第22節までの集計）
   nagano: defineRoster('nagano', [
     [1, '田尻 健', 'GK', '1993-06-11', 182, 'R', 50, 'SK', 5],
     [2, '酒井 崇一', 'CB', '1996-05-13', 184, 'R', 49, 'BU', 0],
@@ -3415,7 +3208,6 @@ const ROSTERS_J3 = Object.freeze({
     [79, '北橋 将治', 'GK', '2004-07-09', 186, 'r', 48, 'SS', 0],
   ]),
 
-  // ツエーゲン金沢（先発数は第22節までの集計）
   kanazawa: defineRoster('kanazawa', [
     [1, '白井 裕人', 'GK', '1988-06-19', 184, 'R', 53, 'SS', 0],
     [2, '山本 義道', 'CB', '1995-07-25', 185, 'R', 61, 'AB', 21],
@@ -3451,7 +3243,6 @@ const ROSTERS_J3 = Object.freeze({
     [83, '西澤 翼', 'GK', '2002-08-29', 189, 'r', 52, 'SS', 0],
   ]),
 
-  // FC岐阜（先発数は第22節までの集計）
   gifu: defineRoster('gifu', [
     [2, 'クアディオ イヴ ダビラ', 'CB', '1997-01-01', 184, 'r', 51, 'HM', 0],
     [3, '萩野 滉大', 'CB/CMF', '2000-06-20', 177, 'R', 50, 'BU', 1],
@@ -3492,7 +3283,6 @@ const ROSTERS_J3 = Object.freeze({
     [98, '屋嘉比 奏汰', 'OMF', '2004-03-11', 170, 'r', 56, 'CM', 12],
   ]),
 
-  // レイラック滋賀（先発数は第22節までの集計）
   shiga: defineRoster('shiga', [
     [1, '伊東 倖希', 'GK', '1996-05-17', 188, 'r', 55, 'SS', 11],
     [2, '平井 駿助', 'CB/RSB', '2002-09-07', 186, 'r', 55, 'HM', 11],
@@ -3535,7 +3325,6 @@ const ROSTERS_J3 = Object.freeze({
     [99, '奥田 陽琉', 'CF', '2001-05-23', 181, 'r', 51, 'PO', 3],
   ]),
 
-  // FC大阪（先発数は第20節までの集計）
   fosaka: defineRoster('fosaka', [
     [1, '菅原 大道', 'GK', '1995-08-10', 190, 'r', 59, 'SS', 20],
     [2, '坂本 翔', 'RSB', '2000-09-06', 174, 'r', 59, 'OV', 16],
@@ -3577,7 +3366,6 @@ const ROSTERS_J3 = Object.freeze({
     [99, 'ヴィニシウス ソウザ', 'CF', '2003-03-26', 189, 'r', 51, 'PO', 0],
   ]),
 
-  // 奈良クラブ（先発数は第22節までの集計）
   nara: defineRoster('nara', [
     [1, '宮澤 樹', 'GK', '2003-05-12', 184, 'r', 50, 'SS', 0],
     [2, '高畠 捷', 'RSB', '2003-07-04', 176, 'r', 50, 'OV', 1],
@@ -3614,7 +3402,6 @@ const ROSTERS_J3 = Object.freeze({
     [99, '森本 ヒマン', 'CF', '1997-05-01', 188, 'R', 50, 'PO', 1],
   ]),
 
-  // ガイナーレ鳥取（先発数は第22節までの集計）
   tottori: defineRoster('tottori', [
     [1, '寺沢 優太', 'GK', '1993-07-31', 185, 'r', 49, 'SS', 0],
     [2, '藤田 一途', 'OMF/CMF', '1999-06-30', 175, 'r', 53, 'HW', 7],
@@ -3654,7 +3441,6 @@ const ROSTERS_J3 = Object.freeze({
     [88, 'バーンズ アントン', 'GK', '2003-10-01', 187, 'r', 49, 'SS', 0],
   ]),
 
-  // レノファ山口FC（先発数は第22節までの集計）
   yamaguchi: defineRoster('yamaguchi', [
     [2, '小澤 亮太', 'RSB/LSB/CB', '2002-12-20', 173, 'r', 61, 'HW', 18],
     [3, '大岩 一貴', 'CB', '1989-08-17', 182, 'R', 57, 'CV', 4],
@@ -3696,7 +3482,6 @@ const ROSTERS_J3 = Object.freeze({
     [99, '遠藤 雅己', 'GK', '2001-03-01', 188, 'r', 54, 'SS', 0],
   ]),
 
-  // カマタマーレ讃岐（先発数は第21節までの集計）
   sanuki: defineRoster('sanuki', [
     [1, '今村 勇介', 'GK', '1999-05-23', 188, 'r', 49, 'SS', 4],
     [5, '國分 将', 'RSB/RWG', '1995-05-14', 174, 'R', 53, 'CR', 9],
@@ -3732,7 +3517,6 @@ const ROSTERS_J3 = Object.freeze({
     [99, '米澤 令衣', 'OMF/LWG/CF', '1996-07-20', 176, 'R', 53, 'WS', 6],
   ]),
 
-  // 愛媛FC（先発数は第21節までの集計）
   ehime: defineRoster('ehime', [
     [1, '徳重 健太', 'GK', '1984-03-09', 187, 'R', 54, 'SS', 0],
     [3, '福島 隼斗', 'RSB/CB', '2000-04-26', 178, 'R', 54, 'HW', 2],
@@ -3772,7 +3556,6 @@ const ROSTERS_J3 = Object.freeze({
     [99, '樺山 諒乃介', 'OMF/RWG', '2002-09-17', 171, 'R', 57, 'DR', 4],
   ]),
 
-  // 高知ユナイテッドSC（先発数は第19節までの集計）
   kochi: defineRoster('kochi', [
     [1, '大野 来生', 'GK', '2001-09-02', 181, 'r', 49, 'SK', 2],
     [3, '福宮 弘乃介', 'CB', '1998-04-08', 180, 'r', 52, 'CV', 3],
@@ -3809,7 +3592,6 @@ const ROSTERS_J3 = Object.freeze({
     [99, '村田 侑大', 'GK', '2005-09-09', 186, 'r', 54, 'SK', 9],
   ]),
 
-  // ギラヴァンツ北九州（先発数は第22節までの集計）
   kitakyushu: defineRoster('kitakyushu', [
     [1, '伊藤 剛', 'GK', '1994-03-23', 191, 'r', 51, 'SS', 0],
     [3, '神橋 良汰', 'CB', '2002-06-16', 193, 'L', 59, 'AB', 12],
@@ -3849,7 +3631,6 @@ const ROSTERS_J3 = Object.freeze({
     [96, '西袋 裕太', 'CB', '1994-09-06', 183, 'r', 51, 'CV', 0],
   ]),
 
-  // ロアッソ熊本（先発数は第22節までの集計）
   kumamoto: defineRoster('kumamoto', [
     [1, '佐藤 史騎', 'GK', '2001-11-01', 183, 'R', 62, 'SK', 21],
     [2, '黒木 晃平', 'RSB/LSB/CB', '1989-07-31', 175, 'R', 56, 'IN', 1],
@@ -3887,7 +3668,6 @@ const ROSTERS_J3 = Object.freeze({
     [42, '保竹 駿斗', 'LSB', '2004-06-15', 168, 'r', 53, 'HW', 0],
   ]),
 
-  // 鹿児島ユナイテッドFC（先発数は第22節までの集計）
   kagoshima: defineRoster('kagoshima', [
     [1, '熊倉 匠', 'GK', '2002-07-30', 180, 'r', 51, 'SK', 0],
     [2, '嵯峨 理久', 'LWG/RWG/RSB', '1998-05-27', 166, 'R', 60, 'HW', 17],
@@ -3924,7 +3704,6 @@ const ROSTERS_J3 = Object.freeze({
     [99, 'フアンマ デルガド', 'CF', '1990-11-17', 188, 'R', 59, 'PO', 1],
   ]),
 
-  // FC琉球（先発数は第21節までの集計）
   ryukyu: defineRoster('ryukyu', [
     [1, '佐藤 久弥', 'GK', '1998-04-04', 180, 'r', 55, 'SS', 21],
     [3, '吉田 温紀', 'CB/DMF', '2003-04-29', 182, 'R', 54, 'BU', 12],
@@ -3963,7 +3742,6 @@ Object.assign($out, { ROSTERS_J3 });
 
 'js/clubpack/data/rosters.js': ($out) => {
 Object.assign($out, { getRoster, findPlayers });
-// 名簿の入口。クラブIDから探すときは、必ずここを通す。
 const { ROSTERS_J1 } = $use('js/clubpack/data/rosters-j1.js');
 const { ROSTERS_J2 } = $use('js/clubpack/data/rosters-j2.js');
 const { ROSTERS_J3 } = $use('js/clubpack/data/rosters-j3.js');
@@ -3972,13 +3750,11 @@ const ROSTERS = Object.freeze({ ...ROSTERS_J1, ...ROSTERS_J2, ...ROSTERS_J3 });
 
 const hasRoster = (clubId) => Object.hasOwn(ROSTERS, clubId);
 
-/** クラブの選手一覧（背番号順、変更不可） */
 function getRoster(clubId) {
   if (!hasRoster(clubId)) throw new Error(`名簿のないクラブです: ${String(clubId)}`);
   return ROSTERS[clubId];
 }
 
-/** 全クラブから氏名の一部で探す */
 function findPlayers(text) {
   const key = String(text).replace(/\s/g, '');
   if (!key) return [];
@@ -3989,27 +3765,18 @@ Object.assign($out, { ROSTERS, hasRoster });
 
 'js/data/romaji.js': ($out) => {
 Object.assign($out, { cleanBack, kanaToRomaji, toBackName, withInitial, nameSquad });
-// 名前のローマ字化。背ネーム（アルファベット大文字）を決めるときに使う。
-//   実在の選手  … Jリーグ公式の英語版の綴り（clubpack/data/backnames.js）。ここでは計算しない
-//   架空の選手  … names.js の名前。姓の辞書と、外国の名前の綴りの表から決める
-//   自分の選手  … 姓の辞書（実在の約1,000姓＋よくある姓）、かな・カタカナの読み、英字の順で見当をつけ、画面で直せる
-// 書き方はヘボン式。長音は書かず（SATO、OTA）、B・M・P の前の「ん」は M（SEMBA）。
 const { ROSTERS } = $use('js/clubpack/data/rosters.js');
 const { OFFICIAL_NAMES } = $use('js/clubpack/data/backnames.js');
 
-/** 背ネームの長さの上限（ユニフォームに無理なく入る幅） */
 const BACK_MAX = 14;
 
-/** 背ネームに使える文字だけに整える（A〜Z、空白、ピリオド、ハイフン、アポストロフィ） */
 function cleanBack(v) {
   return (typeof v === 'string' ? v : '').slice(0, 60).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
     .replace(/[\u2018\u2019\u00b4`]/g, "'").replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\u3002/g, '.')
     .replace(/[^A-Z .'-]/g, '').replace(/\s+/g, ' ').replace(/^[ .'-]+/, '').slice(0, BACK_MAX).replace(/[ '-]+$/, '');
 }
 
-// ---- 辞書 ------------------------------------------------------------------
 
-// 実在の名簿にない、よくある姓。読みが分かれる姓は、いちばん多い読みにする
 const FAMILY = `
 AIBA:相葉 AIKAWA:相川 AKAGI:赤木 AKAMATSU:赤松 AKASAKA:赤坂 AKIMOTO:秋元 AKITA:秋田 AMANO:天野 ANDO:安東 ANNO:庵野 AOYAMA:青山 AOYAGI:青柳 ARAKAWA:荒川 ARAKAKI:新垣 ARAI:荒井 ARIMURA:有村
 ASAI:浅井 ASAHI:旭 ASHIDA:芦田 ASO:麻生 AZUMA:吾妻 BANDO:坂東 BANNO:坂野 CHIBA:千葉 DATE:伊達 DOI:土肥 EGUCHI:江口 EGASHIRA:江頭 ENDO:遠藤 ETO:江藤 EBIHARA:海老原 FUJIMURA:藤村 FUJINO:藤野 FUJISAKI:藤崎 FUJISAWA:藤沢,藤澤 FUJISHIRO:藤代 FUJITA:藤田 FUJII:藤井 FUKAZAWA:深沢 FUKUHARA:福原 FUKUMOTO:福本 FUKUNAGA:福永 FUKUSHI:福士 FUKUYAMA:福山 FUNAKI:船木 FURUHASHI:古橋 FURUICHI:古市 FURUSAWA:古沢,古澤 FURUTA:古田 FUTAMI:二見
@@ -4024,13 +3791,10 @@ TABATA:田畑 TACHIBANA:橘,立花 TADA:多田 TAGAWA:田川 TAGUCHI:田口 TAIR
 UCHIDA:内田 UCHIMURA:内村 UDAGAWA:宇田川 UEDA:植田 UEHARA:植原 UEKI:植木 UEMATSU:植松 UEMURA:植村 UENO:植野 UESUGI:上杉 UJIIE:氏家 UMEHARA:梅原 UMEMOTO:梅本 UMEMURA:梅村 UMEZAKI:梅崎 UMEZAWA:梅沢 UNO:宇野 URANO:浦野 URATA:浦田 USHIJIMA:牛島 USUI:臼井 UTSUMI:内海 UTSUNOMIYA:宇都宮 WADA:和田 WAKABAYASHI:若林 WAKAMATSU:若松 WAKAMOTO:若本 WAKUI:涌井 WASHIO:鷲尾 WATABE:渡部 WATANABE:渡部 YABE:矢部 YABUKI:矢吹 YAEGASHI:八重樫 YAGI:八木 YAGUCHI:矢口 YAJIMA:矢嶋 YAMABE:山辺 YAMADA:山田 YAMAGA:山賀 YAMAGATA:山形,山県 YAMAMURA:山村 YAMANO:山野 YAMAOKA:山岡 YAMASHIRO:山城 YAMATE:山手 YAMAZAKI:山﨑 YANAGIDA:柳田 YANAGIHARA:柳原 YANO:矢野 YASUDA:安田 YASUHARA:安原 YASUI:安井 YASUOKA:安岡 YATA:矢田 YAZAWA:矢沢,矢澤 YODA:依田 YOKOI:横井 YOKOTA:横田 YOKOO:横尾 YONEYAMA:米山 YOSHIDA:𠮷田 YOSHIHARA:吉原 YOSHIIKE:吉池 YOSHIMOTO:吉本 YOSHINAGA:吉永 YOSHIOKA:吉岡 YOSHITAKE:吉武 YOSHIZAWA:吉沢 YOSHIZUMI:吉住 YUKI:結城 YUKAWA:湯川 YUMOTO:湯本 YUZAWA:湯沢 OZORA:大空 HYUGA:日向 MISAKI:岬 TESHIGAWARA:勅使河原 KUWATA:桒田 KAMIYA:紙谷 TAKANASHI:小鳥遊 AMAMIYA:雨宮 KAZAMA:風間 TSUKISHIMA:月島 HOSHIKAWA:星川 KUJO:九条 SAIONJI:西園寺 ICHINOSE:一ノ瀬 NIKAIDO:二階堂 KUROSU:黒須 SHINGUJI:神宮寺 SHINDO:進藤 HAYASAKA:早坂 KIRITANI:桐谷 MINAMI:美波 SHIRAISHI:白石
 `;
 
-// 名簿の読みより、ふつうの読みを優先する姓
 const COMMON = Object.freeze({ 菅野: 'KANNO', 関: 'SEKI', 髙木: 'TAKAGI', 渡部: 'WATANABE', 長田: 'NAGATA', 坂野: 'SAKANO', 角田: 'TSUNODA', 李: 'LEE', 朴: 'PARK', 金: 'KIM', 大野: 'ONO', 大崎: 'OSAKI', 小田: 'ODA' });
 
-// 名簿にない名の頭文字（R. MATSUMOTO の R）
 const GIVEN = Object.freeze({ 湊: 'M', 蒼: 'A', 朔: 'S', 暁: 'A', 慎吾: 'S', 俊: 'S', 奏多: 'K', 琉生: 'R', 晴: 'H', 伊織: 'I', 瑛太: 'E', 伸二: 'S', 英寿: 'H', 知良: 'K', 俊輔: 'S', 圭佑: 'K', 真司: 'S', 薫: 'K', 建英: 'T', 小次郎: 'K', 一真: 'K', 悠真: 'Y', 陽翔: 'H', 晴人: 'H', 直人: 'N', 太郎: 'T', 次郎: 'J', 一郎: 'I' });
 
-// 外国の名前（names.js の架空の選手と、自分の選手をカタカナで登録したとき）
 const LATIN = Object.freeze({
   マルセロ: 'MARCELO', エリク: 'ERIK', ペドロ: 'PEDRO', ルアン: 'LUAN', マテウス: 'MATHEUS', チアゴ: 'THIAGO', ヴィトル: 'VITOR', レオ: 'LEO', ガブリエル: 'GABRIEL', ジョアン: 'JOAO', ラファ: 'RAFA', カイオ: 'CAIO', ウェリントン: 'WELLINGTON', イゴール: 'IGOR', ジエゴ: 'DIEGO', ブルーノ: 'BRUNO', アンデルソン: 'ANDERSON', ファビオ: 'FABIO', ダニーロ: 'DANILO', レナト: 'RENATO', ミカエル: 'MIKAEL', ヨハン: 'JOHAN', アダム: 'ADAM', オスカル: 'OSCAR', 'キム・ジュンホ': 'J. KIM', 'パク・ソンウ': 'S. PARK', チャナティット: 'CHANATHIP', 'イ・ドヒョン': 'D. LEE', サム: 'SAM', マックス: 'MAX',
   マルティン: 'MARTIN', ルーカス: 'LUCAS', トーマス: 'THOMAS', ヤン: 'JAN', ダビド: 'DAVID', セルヒオ: 'SERGIO', アレックス: 'ALEX', ニコラス: 'NICOLAS', フェデリコ: 'FEDERICO', マルコ: 'MARCO', ルカ: 'LUCA', アンドレア: 'ANDREA', ジェイムズ: 'JAMES', ジェームズ: 'JAMES', ハリー: 'HARRY', ジャック: 'JACK', オリヴァー: 'OLIVER', コール: 'COLE', カイ: 'KAI', レオン: 'LEON', フロリアン: 'FLORIAN', ユリアン: 'JULIAN', ヨナス: 'JONAS', ノア: 'NOAH', エリアス: 'ELIAS', ウーゴ: 'HUGO', パウ: 'PAU', イニゴ: 'INIGO', ミケル: 'MIKEL', ピエール: 'PIERRE', テオ: 'THEO', ラヤン: 'RAYAN', ウスマン: 'OUSMANE', アレハンドロ: 'ALEJANDRO', フェラン: 'FERRAN', ティム: 'TIM', ヴィクトル: 'VIKTOR', マーティン: 'MARTIN', ヘンリク: 'HENRIK', アンドレ: 'ANDRE', ルーベン: 'RUBEN',
@@ -4038,7 +3802,6 @@ const LATIN = Object.freeze({
 });
 
 let tables = null;
-/** 辞書は最初に使うときに組み立てる。family: 姓 → 綴り、initial: 名 → 頭文字、whole: 登録名 → 背ネーム */
 function dict() {
   if (tables) return tables;
   const votes = { family: new Map(), initial: new Map() };
@@ -4070,7 +3833,6 @@ function dict() {
 const KANJI = /[\u3400-\u9fff\u{20000}-\u{2fa1f}々]/u;
 const KANA = /^[\u3040-\u30ff・]+$/;
 
-// ---- かなの読み --------------------------------------------------------------
 
 const MONO = Object.freeze({
   あ: 'A', い: 'I', う: 'U', え: 'E', お: 'O', か: 'KA', き: 'KI', く: 'KU', け: 'KE', こ: 'KO', さ: 'SA', し: 'SHI', す: 'SU', せ: 'SE', そ: 'SO',
@@ -4079,13 +3841,11 @@ const MONO = Object.freeze({
   が: 'GA', ぎ: 'GI', ぐ: 'GU', げ: 'GE', ご: 'GO', ざ: 'ZA', じ: 'JI', ず: 'ZU', ぜ: 'ZE', ぞ: 'ZO', だ: 'DA', ぢ: 'JI', づ: 'ZU', で: 'DE', ど: 'DO',
   ば: 'BA', び: 'BI', ぶ: 'BU', べ: 'BE', ぼ: 'BO', ぱ: 'PA', ぴ: 'PI', ぷ: 'PU', ぺ: 'PE', ぽ: 'PO', ゔ: 'VU', ぁ: 'A', ぃ: 'I', ぅ: 'U', ぇ: 'E', ぉ: 'O', ゃ: 'YA', ゅ: 'YU', ょ: 'YO', ゎ: 'WA',
 });
-// 外来の音（ティ、ファ、ウェ…）。きゃ・しゅ のような組は規則で作る
 const PAIR = Object.freeze({
   てぃ: 'TI', でぃ: 'DI', とぅ: 'TU', どぅ: 'DU', ふぁ: 'FA', ふぃ: 'FI', ふぇ: 'FE', ふぉ: 'FO', うぃ: 'WI', うぇ: 'WE', うぉ: 'WO', ゔぁ: 'VA', ゔぃ: 'VI', ゔぇ: 'VE', ゔぉ: 'VO',
   しぇ: 'SHE', じぇ: 'JE', ちぇ: 'CHE', つぁ: 'TSA', つぇ: 'TSE', つぉ: 'TSO', でゅ: 'DYU', ふゅ: 'FYU',
 });
 
-/** ひらがな・カタカナをヘボン式にする。長音は書かない */
 function kanaToRomaji(text) {
   const s = String(text).normalize('NFKC').replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/・/g, '');
   let out = '';
@@ -4105,7 +3865,6 @@ function kanaToRomaji(text) {
       i++;
     } else r = MONO[c] ?? '';
     if (double && r) { r = (r.startsWith('CH') ? 'T' : r[0]) + r; double = false; }
-    // 長音（おう・おお・うう）は書かない。前の音と同じ拍が続くときだけで、「いのうえ」の OUE などは残す
     const long = (c === 'う' && /[OU]$/.test(out)) || (c === 'お' && /O$/.test(out));
     if (long && !(c === 'う' && next === 'え')) continue;
     out += r;
@@ -4113,12 +3872,10 @@ function kanaToRomaji(text) {
   return out.replace(/N(?=[BMP])/g, 'M');
 }
 
-// ---- 背ネームを決める ----------------------------------------------------------
 
 const tidy = (name) => String(name ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
 const LATIN_NAME = /^[\u0000-\u024f\u2018\u2019]+$/;
 
-/** 名前を姓と名に分ける。英字は「名 姓」の順。空白がないときは、辞書にあるいちばん長い姓で切る */
 function split(name) {
   const t = tidy(name);
   if (LATIN_NAME.test(t)) { const words = t.split(' '); return { family: words.at(-1), given: words.slice(0, -1).join(' ') }; }
@@ -4141,19 +3898,17 @@ function spell(part) {
   return '';
 }
 
-/** 名前から見当をつけた背ネーム。読みが分からない漢字なら空文字 */
 function toBackName(name) {
   const t = tidy(name);
   if (!t) return '';
   const d = dict();
   if (d.whole.has(t)) return cleanBack(d.whole.get(t));
   if (LATIN_NAME.test(t)) return cleanBack(split(t).family);
-  const euro = /^[^.．]{1,2}[.．](.+)$/.exec(t); // 「M.シュミット」の形
+  const euro = /^[^.．]{1,2}[.．](.+)$/.exec(t);
   if (euro) return cleanBack(spell(euro[1]));
   return cleanBack(spell(split(t).family));
 }
 
-/** 名の頭文字をつけた形（R. MATSUMOTO）。名の読みが分からなければ空文字 */
 function withInitial(name, back = toBackName(name)) {
   if (!back || /^[A-Z]\. /.test(back)) return '';
   const { given } = split(name);
@@ -4162,7 +3917,6 @@ function withInitial(name, back = toBackName(name)) {
   return first ? cleanBack(`${first}. ${back}`) : '';
 }
 
-/** 名簿の全員に背ネームをつける。同じ背ネームの選手がいるときは名の頭文字で見分ける */
 function nameSquad(squad) {
   const backs = squad.map((p) => p.back || toBackName(p.name));
   const count = new Map();
@@ -4174,8 +3928,6 @@ Object.assign($out, { BACK_MAX });
 
 'js/player/appearance-data.js': ($out) => {
 Object.assign($out, { sanitizeAppearance, weightRange, sanitizeBody, changeBody, bodyEffect, keeperBodyEffect, toSimpleLook, fromSimpleLook, randomAppearance, crowdAppearance, crowdBody });
-// 外見と体格の選択肢、検査、体格と能力の連動。3Dにも画面にも触らない純粋なデータ。
-// 新しい選択肢は配列の最後に足す（色は番号で保存するので、並べ替えると見た目が変わってしまう）。
 
 const opt = (id, name) => Object.freeze({ id, name });
 const list = (...items) => Object.freeze(items);
@@ -4215,7 +3967,6 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const whole = (v, lo, hi, def) => (typeof v === 'number' && Number.isFinite(v) ? clamp(Math.round(v), lo, hi) : def);
 const buildById = (id) => BUILDS.find((b) => b.id === id) ?? BUILDS[1];
 
-/** 外見の検査。知らない値や壊れた値は初期値に直す（セーブの読み込みにも使う） */
 function sanitizeAppearance(v) {
   const src = v !== null && typeof v === 'object' ? v : {};
   const out = {};
@@ -4226,14 +3977,12 @@ function sanitizeAppearance(v) {
   return out;
 }
 
-/** その身長と体型で選べる体重の幅（kg） */
 function weightRange(height, build) {
   const m2 = (height / 100) ** 2;
   const [lo, mid, hi] = buildById(build).bmi;
   return { min: Math.ceil(lo * m2), mid: Math.round(mid * m2), max: Math.floor(hi * m2) };
 }
 
-/** 体格の検査。体重は身長と体型に合う幅に収める */
 function sanitizeBody(v) {
   const src = v !== null && typeof v === 'object' ? v : {};
   const height = whole(src.height, HEIGHT.min, HEIGHT.max, DEFAULT_BODY.height);
@@ -4242,7 +3991,6 @@ function sanitizeBody(v) {
   return { height, weight: whole(src.weight, r.min, r.max, r.mid), build };
 }
 
-/** 身長や体型を変えたときの体重。幅の中での位置（やせ気味・重めなど）を保つ */
 function changeBody(body, change) {
   const now = sanitizeBody(body);
   const from = weightRange(now.height, now.build);
@@ -4254,18 +4002,12 @@ function changeBody(body, change) {
   return sanitizeBody({ height, build: next.build, weight: Math.round(to.min + pos * (to.max - to.min)) });
 }
 
-/** GKの体格の物差しの中心（cm）。フィールドの選手より高い */
 const KEEPER_BASE = 184;
 
-/**
- * 体格から決まる能力の傾向。足し引きの合計はほぼ0で、どの体格にも得意と苦手がある。
- * @returns {{bonus: Record<'spd'|'dri'|'phy'|'sta'|'def', number>, head: number}}
- *   bonus は8能力への足し引き。head はヘディングの補正（試合エンジンの trait.head にそのまま足せる値）
- */
 function bodyEffect(v) {
   const b = sanitizeBody(v);
-  const tall = (b.height - HEIGHT.base) / 10; // 10cmで1
-  const bulk = (b.weight / (b.height / 100) ** 2 - 22.6) / 2; // 標準からの厚み。BMI2つ分で1
+  const tall = (b.height - HEIGHT.base) / 10;
+  const bulk = (b.weight / (b.height / 100) ** 2 - 22.6) / 2;
   const slim = b.build === 'slim' ? 1 : 0;
   const solid = b.build === 'solid' ? 1 : 0;
   const lift = clamp(tall * 0.075 + bulk * 0.012 + solid * 0.012, -0.16, 0.2);
@@ -4281,10 +4023,6 @@ function bodyEffect(v) {
   return { bonus, head: Math.round(lift * 100) / 100 };
 }
 
-/**
- * 体格から決まる、GKの能力の傾向。背が高いほど枠の隅と空中に強く、小柄なほど反応と足が速い。
- * @returns {Record<'sav'|'ref'|'air'|'one'|'kic'|'spd', number>} GKの能力への足し引き
- */
 function keeperBodyEffect(v) {
   const b = sanitizeBody(v);
   const tall = (b.height - KEEPER_BASE) / 10;
@@ -4304,18 +4042,15 @@ function keeperBodyEffect(v) {
   return bonus;
 }
 
-/** 今の試合画面が使う簡易な見た目（肌3色・髪5色）に置き換える */
 function toSimpleLook(appearance) {
   const a = sanitizeAppearance(appearance);
   return { skin: [0, 0, 1, 1, 1, 2, 2, 2][a.skin], hair: [0, 1, 1, 2, 3, 3, 4, 4, 2, 0][a.hairColor] };
 }
 
-/** 古いセーブ（skin 0〜2・hair 0〜4）を新しい外見に直す */
 function fromSimpleLook(skin, hair) {
   return sanitizeAppearance({ ...DEFAULT_APPEARANCE, skin: [1, 3, 5][skin] ?? 1, hairColor: [0, 2, 3, 5, 6][hair] ?? 0 });
 }
 
-/** おまかせ。next は 0以上1未満を返す関数 */
 function randomAppearance(next = Math.random) {
   const pick = (l) => l[Math.floor(next() * l.length)].id;
   const often = (l, def, p) => (next() < p ? def : pick(l));
@@ -4326,12 +4061,10 @@ function randomAppearance(next = Math.random) {
   });
 }
 
-// ---- 自分以外の選手 ---------------------------------------------------------
 
 const CROWD_HAIR = Object.freeze(['short', 'short', 'twoblock', 'short', 'softmohawk', 'twoblock', 'medium', 'short', 'buzz', 'center', 'slick', 'short', 'perm', 'twoblock']);
 const CROWD_BEARD = Object.freeze(['none', 'none', 'none', 'stubble', 'none', 'none', 'goatee', 'none', 'none', 'stubble', 'none']);
 
-/** 肌（0〜2）・髪の色（0〜4）と、選手ごとの数から、その選手だけの顔と髪型を決める。同じ選手はいつも同じ顔になる */
 function crowdAppearance(look, seed) {
   const s = Math.abs(Math.trunc(seed)) || 0;
   const pick = (l, k) => l[Math.floor(s / k) % l.length];
@@ -4342,7 +4075,6 @@ function crowdAppearance(look, seed) {
   });
 }
 
-/** 身長だけが分かっている選手の体格 */
 function crowdBody(height, seed) {
   const build = ['standard', 'solid', 'standard', 'slim', 'standard'][Math.abs(Math.trunc(seed)) % 5] ?? 'standard';
   return sanitizeBody({ height, build });
@@ -4352,25 +4084,12 @@ Object.assign($out, { SKINS, HAIR_COLORS, EYE_COLORS, FACES, EYES, BROWS, NOSES,
 
 'js/player/backstory.js': ($out) => {
 Object.assign($out, { clampAge, growthAt, rookieProfile });
-// 「ここまでの道」（経歴）。開始年齢・初期能力・伸びしろ・成長曲線をひとまとめに決める。
-//
-// 並びは必ず開始年齢の若い順。考え方は1つで、
-//   若く始めるほど → 今の力は低いが、伸びしろが大きく、時間もある
-//   遅く始めるほど → 今すぐ試合で使える力があるが、伸びしろは小さい（社会人組は遅咲きで30歳前後まで伸びる）
-// 文の中の「|」は改行してよい場所。画面側がここでだけ折り返す。
 const { bodyEffect, keeperBodyEffect } = $use('js/player/appearance-data.js');
 const { STAT_LABEL, isKeeper, statFor, statsOf } = $use('js/data/positions.js');
 
 const FIELD_KEYS = statsOf('CF');
 const nameOf = (k) => STAT_LABEL[k];
 
-/**
- * ages   選べる開始年齢 [最年少, 最年長]
- * level  最年少で始めたときの、総合力の足し引き。1歳上がるごとに levelUp ずつ上がる
- * skew   能力の凸凹（合計はほぼ0）
- * pot    伸びしろの上限の足し引き。1歳上がるごとに potDown ずつ下がる
- * curve  [年齢, 成長の倍率] の折れ線。本体の年齢ごとの伸びやすさに掛ける
- */
 const story = (id, title, short, ages, type, line, level, levelUp, pot, potDown, skew, curve) => Object.freeze({
   id, title, name: title.replaceAll('|', ''), short, ages: Object.freeze(ages), type, line, level, levelUp, pot, potDown, skew: Object.freeze(skew), curve: Object.freeze(curve.map((p) => Object.freeze(p))),
 });
@@ -4402,7 +4121,6 @@ const BACKSTORIES = Object.freeze([
 const storyById = (id) => BACKSTORIES.find((s) => s.id === id) ?? BACKSTORIES.find((s) => s.id === 'highschool');
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
-/** その経歴で選べる年齢に収める */
 function clampAge(id, age) {
   const [lo, hi] = storyById(id).ages;
   return clamp(Number.isFinite(age) ? Math.round(age) : lo, lo, hi);
@@ -4410,7 +4128,6 @@ function clampAge(id, age) {
 
 const ageLabel = (s) => (s.ages[0] === s.ages[1] ? `${s.ages[0]}歳` : `${s.ages[0]}〜${s.ages[1]}歳`);
 
-/** 年齢ごとの成長の倍率。本体の originById(p.origin).grow の代わりに使う */
 function growthAt(id, age) {
   const c = storyById(id).curve;
   if (age <= c[0][0]) return c[0][1];
@@ -4422,11 +4139,6 @@ function growthAt(id, age) {
   return c[c.length - 1][1];
 }
 
-/**
- * 経歴・開始年齢・体格から、新人の初期値の補正をまとめて作る。
- * @returns {{age:number, bonus:Record<string,number>, pot:number, head:number}}
- *   bonus をそのポジションの8能力に足し、pot を伸びしろの上限に足し、head をヘディングの補正に使う
- */
 function rookieProfile({ origin, age, body, pos = 'CF' }) {
   const s = storyById(origin);
   const start = clampAge(s.id, age);
@@ -4436,7 +4148,6 @@ function rookieProfile({ origin, age, body, pos = 'CF' }) {
   const bonus = {};
   if (isKeeper(pos)) {
     const own = body ? keeperBodyEffect(body) : {};
-    // 経歴の得意・不得意は、近いGKの能力へ読みかえる（同じ能力に重なったら平均。1対1には当たるものがないので0）
     const lean = {};
     for (const k of FIELD_KEYS) (lean[statFor(pos, k)] ??= []).push(s.skew[k] ?? 0);
     for (const k of statsOf(pos)) bonus[k] = Math.round((level + (lean[k] ? lean[k].reduce((t, x) => t + x, 0) / lean[k].length : 0) + (own[k] ?? 0)) * 10) / 10;
@@ -4447,8 +4158,6 @@ Object.assign($out, { nameOf, BACKSTORIES, storyById, ageLabel });
 },
 
 'js/data/milestones.js': ($out) => {
-// 通算の記録で届く節目。届いた瞬間に1回だけ、スキルポイントがもらえる。need は career/growth.js が数える通算カウンター名。
-// who は届く人。'FP'=フィールドの選手 'GK'=ゴールキーパー null=だれでも
 const k = (id, name, need, count, sp, who = null) => Object.freeze({ id, name, need, count, sp, who });
 
 const MILESTONES = Object.freeze([
@@ -4470,7 +4179,6 @@ const MILESTONES = Object.freeze([
   k('ironwall', '通算40試合の無失点', 'cleans', 40, 14, 'GK'),
 ]);
 
-/** そのポジションで届く節目 */
 const milestonesFor = (pos) => MILESTONES.filter((x) => !x.who || (x.who === 'GK') === (pos === 'GK'));
 const milestoneById = (id) => MILESTONES.find((x) => x.id === id) ?? null;
 Object.assign($out, { MILESTONES, milestonesFor, milestoneById });
@@ -4478,8 +4186,6 @@ Object.assign($out, { MILESTONES, milestonesFor, milestoneById });
 
 'js/data/leagues.js': ($out) => {
 Object.assign($out, { matchDate, formatDate, dayAfter, seasonLabel });
-// ディビジョン定義と、シーズン日程の基準日。
-// 昇降格のルールは2026/27シーズンの大会概要（J1下位3降格、J2・J3上位2自動昇格+3〜6位プレーオフ）に準拠。
 
 const DIV = Object.freeze({ J1: 0, J2: 1, J3: 2, EU: 3 });
 
@@ -4492,24 +4198,20 @@ const DIVISIONS = Object.freeze([
 
 const ROUNDS = 38;
 const CLUBS_PER_DIVISION = 20;
-const WINTER_BREAK_AFTER = 20; // 第20節のあとに冬の中断（第21節は2月再開）
+const WINTER_BREAK_AFTER = 20;
 const YELLOWS_FOR_BAN = 4;
 
-// 開幕日（8月の第2土曜）からの日数。1〜20節は8〜12月、21〜38節は2〜5月。
 const FIRST_HALF_DAYS = [0, 7, 14, 21, 28, 42, 49, 56, 63, 70, 77, 84, 91, 98, 105, 109, 112, 119, 123, 126];
 const SECOND_HALF_START = 189;
 const SECOND_HALF_DAYS = [0, 7, 14, 21, 25, 28, 42, 49, 53, 56, 63, 67, 70, 77, 81, 84, 91, 98];
 
-/** 8月の第2土曜。2026年は8月8日で、年によって14日まで動く */
 const openingDay = (year) => 8 + ((6 - new Date(year, 7, 8).getDay() + 7) % 7);
 
-/** 節番号(0始まり)と開幕年から試合日を返す */
 function matchDate(year, round) {
   const offset = round < 20 ? FIRST_HALF_DAYS[round] : SECOND_HALF_START + (SECOND_HALF_DAYS[round - 20] ?? 98 + (round - 37) * 7);
   return new Date(year, 7, openingDay(year) + offset);
 }
 
-/** 日付を、並べ替えや大小の比較に使う数（20260807 の形）にする／戻す */
 const dayOf = (d) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
 const dateOf = (day) => new Date(Math.floor(day / 10000), Math.floor(day / 100) % 100 - 1, day % 100);
 
@@ -4518,13 +4220,11 @@ function formatDate(d) {
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日(${w})`;
 }
 
-/** 翌日の日付（8月16日(日)）。新聞は試合の次の日に出る */
 function dayAfter(d) {
   const t = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
   return `${t.getMonth() + 1}月${t.getDate()}日(${'日月火水木金土'[t.getDay()]})`;
 }
 
-/** 狭い所に出す日付（9/19(土)） */
 const shortDate = (d) => `${d.getMonth() + 1}/${d.getDate()}(${'日月火水木金土'[d.getDay()]})`;
 
 function seasonLabel(year) {
@@ -4534,18 +4234,6 @@ Object.assign($out, { DIV, DIVISIONS, ROUNDS, CLUBS_PER_DIVISION, WINTER_BREAK_A
 },
 
 'js/data/fixtures2026.js': ($out) => {
-// 2026/27シーズンの実際の日程（J1・J2・J3、各38節380試合）。1年目だけ使い、2年目からは career/schedule.js が作る。
-//
-// 出典：Jリーグ公式の年間対戦カード（2026年6月16日発表）と試合日程（同12月11日発表）、各クラブ公式の日程。2026年12月24日に確かめた内容。
-//
-// 書き方：1行が1節。「月/日 ホーム-アウェイ …」を、日付ごとに | で区切る。
-//   1行の中の試合の順番は、セーブの結果と対応している。日付が変わっても順番は入れ替えず、同じ日付をもう一度書いて区切る。
-//   ほかの週に移った試合は、元の節の日に書き、実際に行う日を @ で付ける（例：kyoto-kobe@4/14 は、第16節の試合を4月14日に行う）。
-//
-// 12月24日の時点で日付が決まっていない試合は、発表されている候補の1日目か、その節のほかの試合と同じ日に置いた。決まったら直す：
-//   J1 第24節 鹿島-千葉（3/5か6）　第26節 京都-川崎F（3/13か14）　第27節 柏-東京V（3/20か21）　第32節 京都-G大阪　第33節 町田-京都
-//      第34節 柏-町田　第35節 京都-広島（5/15か16）　第37節 京都-名古屋（5/29か30）
-//   J3 第32節 相模原-滋賀（4/17か18）　第36節 FC大阪-岐阜
 
 const J1 = [
   '8/7 yokohamafm-kashima gosaka-urawa | 8/8 kashiwa-mito ftokyo-machida nagoya-shimizu cosaka-okayama fukuoka-kobe hiroshima-chiba | 8/9 tokyov-kawasakif nagasaki-kyoto',
@@ -4672,13 +4360,11 @@ const J3 = [
 
 const YEAR = 2026;
 
-/** '8/7' → 20260807。7月からは開幕した年、6月までは翌年 */
 function toDay(text) {
   const [month, date] = text.split('/').map(Number);
   return (month >= 7 ? YEAR : YEAR + 1) * 10000 + month * 100 + date;
 }
 
-/** 1行を、対戦の並びと、同じ並びの日付にする */
 function parse(line) {
   const games = [];
   const days = [];
@@ -4695,10 +4381,9 @@ function parse(line) {
   return Object.freeze({ games: Object.freeze(games), days: Object.freeze(days), moved: Object.freeze(moved) });
 }
 
-/** divs[ディビジョン][節] = { games: [[ホーム, アウェイ]×10], days: [節の本来の日×10], moved: [ほかの週に移った試合だけ、実際の日×10] }。日は 20260807 の形 */
 const REAL_SEASON = Object.freeze({
   year: YEAR,
-  playoff: Object.freeze([toDay('5/29'), toDay('6/5')]), // 昇格プレーオフの準決勝と決勝（発表は「5月29・30日」「6月5・6日」の週末まで）
+  playoff: Object.freeze([toDay('5/29'), toDay('6/5')]),
   divs: Object.freeze([J1, J2, J3].map((lines) => Object.freeze(lines.map(parse)))),
 });
 Object.assign($out, { REAL_SEASON });
@@ -4706,12 +4391,10 @@ Object.assign($out, { REAL_SEASON });
 
 'js/career/schedule.js': ($out) => {
 Object.assign($out, { realRounds, seasonCalendar, buildSchedule });
-// シーズンの日程。1年目（2026/27）は実際の日程、2年目からはホーム&アウェイ総当たり（20クラブ・38節）を自動で作る。
 const { Rng } = $use('js/core/rng.js');
 const { REAL_SEASON } = $use('js/data/fixtures2026.js');
 const { ROUNDS, matchDate, dayOf } = $use('js/data/leagues.js');
 
-/** その年・ディビジョンの実際の日程（節ごとの { games, days, moved }）。なければ null */
 function realRounds(year, div, clubIds) {
   const rounds = year === REAL_SEASON.year ? REAL_SEASON.divs[div] : null;
   if (!rounds) return null;
@@ -4719,12 +4402,6 @@ function realRounds(year, div, clubIds) {
   return clubIds.length === known.size && clubIds.every((id) => known.has(id)) ? rounds : null;
 }
 
-/**
- * 1シーズンの全試合を、行う日の順に並べたもの。
- *   r = 節（0始まり） i = 節の中の番号 day = 行う日（20260807 の形） moved = ほかの週に移った試合か
- * realFrom と movedFrom は、途中で日程の扱いが変わったセーブのための境目（節の番号）。新しいキャリアでは両方 0。
- *   realFrom より前の節：自動で作った日程で終えている　movedFrom より前の節：移った試合も、本来の週に終えている
- */
 function seasonCalendar(seed, year, div, clubIds, realFrom = 0, movedFrom = 0) {
   const real = realRounds(year, div, clubIds);
   const made = !real || realFrom > 0 ? buildSchedule(seed, year, div, clubIds) : null;
@@ -4733,14 +4410,13 @@ function seasonCalendar(seed, year, div, clubIds, realFrom = 0, movedFrom = 0) {
   for (let r = 0; r < ROUNDS; r++) {
     (real && r >= realFrom ? real[r].games : made[r]).forEach(([home, away], i) => {
       const to = real && r >= realFrom && r >= movedFrom ? real[r].moved[i] : null;
-      const moved = to != null && to > past; // 前倒しの日をもう過ぎているセーブでは、本来の週に行う
+      const moved = to != null && to > past;
       list.push({ r, i, home, away, day: moved ? to : real ? real[r].days[i] : dayOf(matchDate(year, r)), moved });
     });
   }
   return list.sort((a, b) => a.day - b.day || a.r - b.r || a.i - b.i);
 }
 
-/** clubIds(20) から38節分の [[home, away]×10] をサークル方式で作る。同じ引数なら必ず同じ日程になる */
 function buildSchedule(seed, year, div, clubIds) {
   const rng = Rng.from('schedule', seed, year, div);
   const ids = rng.shuffle([...clubIds].sort());
@@ -4754,7 +4430,6 @@ function buildSchedule(seed, year, div, clubIds) {
     for (let i = 0; i < half; i++) {
       const a = order[i];
       const b = order[n - 1 - i];
-      // 固定クラブは節ごと、それ以外は組の位置ごとに入れ替えて連戦の偏りを抑える
       const flip = i === 0 ? r % 2 === 1 : i % 2 === 1;
       games.push(flip ? [b, a] : [a, b]);
     }
@@ -4768,7 +4443,6 @@ function buildSchedule(seed, year, div, clubIds) {
 
 'js/career/table.js': ($out) => {
 Object.assign($out, { computeTable });
-// 結果から順位表を作る。順位決定は 勝点→得失点差→総得点→当該チーム間の成績→抽選（大会規定どおり）。
 const { hash32 } = $use('js/core/rng.js');
 
 const blank = (id) => ({ id, p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0, form: [] });
@@ -4782,7 +4456,6 @@ function add(row, gf, ga) {
   else { row.l++; row.form.push('L'); }
 }
 
-/** ids のクラブどうしの試合だけを集計する */
 function tally(ids, calendar, results) {
   const rows = new Map(ids.map((id) => [id, blank(id)]));
   for (const g of calendar) {
@@ -4797,7 +4470,6 @@ function tally(ids, calendar, results) {
   return rows;
 }
 
-/** calendar: 日付順の全試合, results: 節ごとの [h0,a0,h1,a1,...]。まだの試合は null */
 function computeTable(clubIds, calendar, results, lotterySeed = 0) {
   const list = [...tally(clubIds, calendar, results).values()];
   const base = (x, y) => y.pts - x.pts || (y.gf - y.ga) - (x.gf - x.ga) || y.gf - x.gf;
@@ -4821,13 +4493,11 @@ function computeTable(clubIds, calendar, results, lotterySeed = 0) {
 
 'js/clubpack/squad/helpers.js': ($out) => {
 Object.assign($out, { numberStatus, suggestNumbers, rivalsFor, positionBattle, openingScore, engineSquad });
-// 実在の名簿と、入団してくるプレイヤーをつなぐ道具。画面にもThree.jsにも依存しない。
 const { getClubMaster } = $use('js/clubpack/data/clubs-master.js');
 const { getRoster } = $use('js/clubpack/data/rosters.js');
 const { POSITION_IDS } = $use('js/clubpack/data/roster-schema.js');
 const { seeded } = $use('js/clubpack/kit/palette.js');
 
-/** 陣形ごとの、ポジションの枠の数（本体の FORMATIONS と同じ） */
 const FORMATION_SLOTS = Object.freeze({
   '4-2-3-1': Object.freeze({ GK: 1, CB: 2, RSB: 1, LSB: 1, DMF: 1, CMF: 1, LWG: 1, OMF: 1, RWG: 1, CF: 1 }),
   '4-3-3': Object.freeze({ GK: 1, CB: 2, RSB: 1, LSB: 1, DMF: 1, CMF: 2, LWG: 1, RWG: 1, CF: 1 }),
@@ -4837,7 +4507,6 @@ const FORMATION_SLOTS = Object.freeze({
 
 const POS_NAME = Object.freeze({ GK: 'ゴールキーパー', CB: 'センターバック', LSB: '左サイドバック', RSB: '右サイドバック', DMF: 'ボランチ', CMF: 'センターハーフ', OMF: 'トップ下', LWG: '左ウイング', RWG: '右ウイング', CF: 'センターフォワード' });
 
-/** 近いポジション。主・副どちらにも人がいないときの埋め合わせに使う */
 const NEAR = Object.freeze({
   GK: ['GK'], CB: ['CB', 'DMF', 'LSB', 'RSB'], LSB: ['LSB', 'LWG', 'RSB', 'CB'], RSB: ['RSB', 'RWG', 'LSB', 'CB'],
   DMF: ['DMF', 'CMF', 'CB'], CMF: ['CMF', 'DMF', 'OMF'], OMF: ['OMF', 'CMF', 'LWG', 'RWG', 'CF'],
@@ -4848,23 +4517,19 @@ function assertPos(pos) {
   if (!POSITION_IDS.includes(pos)) throw new RangeError(`知らないポジションです: ${String(pos)}`);
 }
 
-// ---- 背番号 --------------------------------------------------------------
 
-/** 空いていても提案しない番号。12は多くのクラブがサポーターの番号にしている */
 const SUPPORTER_NUMBER = 12;
 const KEPT = Object.freeze({
   yokohamafm: Object.freeze({ 3: '松田直樹さんの永久欠番' }),
   matsumoto: Object.freeze({ 3: '松田直樹さんの永久欠番' }),
 });
 
-/** ポジションごとの「らしい」番号。前にあるほど優先 */
 const CLASSIC = Object.freeze({
   GK: [1, 21, 31, 23, 16, 13], CB: [4, 3, 5, 2, 15, 22, 26, 33, 44, 34], LSB: [6, 5, 26, 13, 24, 3, 25, 42], RSB: [2, 22, 13, 25, 24, 28, 32, 37],
   DMF: [6, 5, 16, 4, 8, 17, 15, 20, 30], CMF: [8, 7, 6, 16, 17, 14, 20, 28, 35], OMF: [10, 8, 7, 14, 20, 24, 28, 30, 39], LWG: [11, 7, 17, 19, 14, 27, 23, 38],
   RWG: [7, 11, 17, 18, 14, 27, 19, 38], CF: [9, 11, 10, 18, 19, 20, 29, 13, 39],
 });
 
-/** その番号が使えるか。使えない理由と、つけている選手も返す */
 function numberStatus(clubId, num, { squad = getRoster(clubId), pos = null } = {}) {
   const n = Number(num);
   if (!Number.isInteger(n) || n < 1 || n > 99) return { num: n, free: false, holder: null, reason: '1から99までの番号から選んでね' };
@@ -4876,10 +4541,6 @@ function numberStatus(clubId, num, { squad = getRoster(clubId), pos = null } = {
   return { num: n, free: true, holder: null, reason: '' };
 }
 
-/**
- * 入団時に提案する空き番号。先頭が一番のおすすめ。
- * @returns {{num:number, label:string}[]}
- */
 function suggestNumbers(clubId, pos, { count = 5, favorite = null, squad = getRoster(clubId) } = {}) {
   assertPos(pos);
   const free = (n) => numberStatus(clubId, n, { squad, pos }).free;
@@ -4890,7 +4551,6 @@ function suggestNumbers(clubId, pos, { count = 5, favorite = null, squad = getRo
   if (favorite != null) {
     const f = Number(favorite);
     add(f, '希望の番号');
-    // 希望が埋まっているときは、足して同じになる番号・下1桁が同じ番号で似せる
     if (Number.isInteger(f) && f >= 1 && f <= 99 && !free(f)) {
       for (const n of [f + 10, f + 20, f + 30, f + 40, f * 11]) if (n <= 99) add(n, `${f}番にちなんだ番号`);
     }
@@ -4900,15 +4560,9 @@ function suggestNumbers(clubId, pos, { count = 5, favorite = null, squad = getRo
   return out;
 }
 
-/** 迷わず1つだけ決めたいとき */
 const suggestNumber = (clubId, pos, options = {}) => suggestNumbers(clubId, pos, { ...options, count: 1 })[0]?.num ?? null;
 
-// ---- ポジション争い ------------------------------------------------------
 
-/**
- * そのポジションで競う実在選手を、強い順に並べる。
- * 副ポジションとしてこなせる選手は、少し割り引いて数に入れる。
- */
 function rivalsFor(clubId, pos, { squad = getRoster(clubId), includeSub = true } = {}) {
   assertPos(pos);
   return squad
@@ -4917,16 +4571,10 @@ function rivalsFor(clubId, pos, { squad = getRoster(clubId), includeSub = true }
     .sort((a, b) => b.power - a.power || (b.player.starts ?? 0) - (a.player.starts ?? 0) || a.player.num - b.player.num);
 }
 
-/**
- * プレイヤーが入団したときの序列。
- * @param {{ovr:number}} me  プレイヤー。ovr は本体の playerOvr() の値
- * @returns 枠の数、ライバル（差つき）、何番手か、次に抜く相手、画面にそのまま出せる一文
- */
 function positionBattle(clubId, pos, me, { formation = null, squad = getRoster(clubId) } = {}) {
   assertPos(pos);
   const own = Number(me?.ovr);
   if (!Number.isFinite(own)) throw new TypeError('positionBattle には { ovr: 数値 } を渡してください');
-  // クラブの陣形にその枠がなければ、全ポジションのある4-2-3-1で考える（本体の formationFor と同じ）
   const form = [formation ?? getClubMaster(clubId).form, '4-2-3-1'].find((x) => FORMATION_SLOTS[x]?.[pos]);
   const slots = FORMATION_SLOTS[form][pos];
   const rivals = rivalsFor(clubId, pos, { squad }).map((r, i) => ({
@@ -4954,14 +4602,12 @@ function positionBattle(clubId, pos, me, { formation = null, squad = getRoster(c
   return { clubId, pos, formation: form, slots, rank, total: rivals.length + 1, status, summary, target, starter, rivals };
 }
 
-/** 入団先を選ぶ画面用。そのポジションが手薄なクラブほど数字が大きい（0〜100） */
 function openingScore(clubId, pos, ovr) {
   const b = positionBattle(clubId, pos, { ovr });
   const line = b.rivals[b.slots - 1]?.power ?? ovr;
   return Math.round(Math.max(0, Math.min(100, 70 - (line - ovr) * 5 - Math.max(0, b.rivals.length - b.slots * 2) * 4)));
 }
 
-// ---- 本体の試合・起用へ渡す形 --------------------------------------------
 
 const growth = (age, years) => {
   let d = 0;
@@ -4972,14 +4618,8 @@ const growth = (age, years) => {
   return d;
 };
 
-/** その年の終わりにクラブを離れる見込み。年を重ねるほど高い */
 const leaveChance = (age) => (age >= 40 ? 0.75 : age >= 36 ? 0.45 : age >= 33 ? 0.3 : 0.2);
 
-/**
- * 名簿の1枠に、いま誰がいるか。1年ずつ進めて、離れた年に新しい選手が入る。
- * 種が同じなら毎回同じで、いちど入った新しい選手は、離れるまで同じ人のまま。
- * @returns {{joined:number, age:number}} joined は何年目に入ったか（0なら実在の選手がそのまま在籍）
- */
 function tenant(seed, player, years, arrival) {
   let joined = 0;
   let age = player.age;
@@ -4990,21 +4630,6 @@ function tenant(seed, player, years, arrival) {
   return { joined, age };
 }
 
-/**
- * 本体の getSquad(seed, club, year, strength) と同じ形の名簿を返す。
- * どのポジションにも最低2人（GKも2人）いるように、副ポジションを使って割り振る。
- *
- * @param {object} [o]
- * @param {number} [o.strength]  その年のクラブの戦力。省略時は基準値
- * @param {number} [o.year]      シーズンの開幕年。2026が実データ
- * @param {number} [o.size]      名簿の人数
- * @param {number|string} [o.seed]  セーブデータの種。翌年以降の移籍・引退に使う
- * @param {(slot:{id:string, pos:string, year:number}) => {name:string, age:number, ovr:number}} [o.newcomer]
- *        抜けた選手の代わりを作る関数。年齢は入団時、ovr は元の選手との差。同じ引数には同じ選手を返すこと。
- *        省略すると、翌年以降も実在選手がそのまま年を重ねる
- * @returns {{sid:number,pos:string,name:string,back:string,num:number,ovr:number,age:number,foot:string,styleId:string,real:boolean}[]}
- *   back は背ネーム。新しく入った選手は空なので、本体の側で名前から付ける
- */
 function engineSquad(clubId, { strength = null, year = 2026, size = 28, seed = 0, newcomer = null } = {}) {
   const club = getClubMaster(clubId);
   const years = Math.max(0, Math.floor(year) - 2026);
@@ -5013,13 +4638,11 @@ function engineSquad(clubId, { strength = null, year = 2026, size = 28, seed = 0
     const arrival = (i) => newcomer({ id: p.id, pos: p.pos, year: 2026 + i });
     const now = years && newcomer ? tenant(seed, p, years, arrival) : { joined: 0, age: p.age + years };
     if (!now.joined) return { ...p, age: now.age, ovr: p.ovr + shift + growth(p.age, years), real: true };
-    // 戦力を保つため、抜けた選手と同じくらいの実力の新顔を、同じ背番号で迎える
     const made = arrival(now.joined);
     return { ...p, name: made.name, back: '', age: now.age, ovr: p.ovr + shift + made.ovr, real: false };
   });
   pool.sort((a, b) => b.ovr - a.ovr || a.num - b.num);
 
-  // まず全ポジションに2人ずつ（主→副→近い順）、残りは実力順に埋める
   const taken = new Map();
   const count = (pos) => [...taken.values()].filter((x) => x === pos).length;
   const claim = (pos, test) => {
@@ -5033,12 +4656,11 @@ function engineSquad(clubId, { strength = null, year = 2026, size = 28, seed = 0
     for (const near of NEAR[pos]) while (count(pos) < 2 && claim(pos, (p) => p.pos === near));
     while (count(pos) < 2 && claim(pos, (p) => p.pos !== 'GK' || pos === 'GK'));
   }
-  // 厚みが要る中央のポジションを先に足す
   for (const pos of ['CB', 'CB', 'CF']) if (taken.size < size) claim(pos, (p) => p.pos === pos);
   for (const p of pool) if (taken.size < size && !taken.has(p) && (p.pos !== 'GK' || count('GK') < 3)) taken.set(p, p.pos);
 
   return [...taken].map(([p, pos]) => {
-    const away = p.pos === pos ? 0 : p.subPos.includes(pos) ? 1.5 : 5; // 本職でない位置では少し力が落ちる
+    const away = p.pos === pos ? 0 : p.subPos.includes(pos) ? 1.5 : 5;
     return { pos, name: p.name, back: p.back, num: p.num, ovr: Math.max(35, Math.min(96, p.ovr - away)), age: p.age, foot: p.foot, styleId: p.styleId, height: p.height, real: p.real };
   })
     .sort((a, b) => POSITION_IDS.indexOf(a.pos) - POSITION_IDS.indexOf(b.pos) || b.ovr - a.ovr)
@@ -5048,7 +4670,6 @@ Object.assign($out, { FORMATION_SLOTS, suggestNumber });
 },
 
 'js/data/names.js': ($out) => {
-// 名簿に足りない枠と、2年目からの新人、海外クラブの選手に使う、架空の名前の素材。実在の名簿は clubpack/data/rosters-*.js。
 
 const SURNAMES = '佐藤 鈴木 高橋 田中 伊藤 渡辺 山本 中村 小林 加藤 吉田 山田 佐々木 山口 松本 井上 木村 林 斎藤 清水 山崎 森 池田 橋本 阿部 石川 山下 中島 石井 小川 前田 岡田 長谷川 藤田 後藤 近藤 村上 遠藤 青木 坂本 福田 太田 西村 藤井 金子 岡本 藤原 三浦 中野 原田 松田 竹内 小野 中川 田村 石田 上田 森田 原 柴田 酒井 工藤 横山 宮崎 宮本 内田 高木 安藤 谷口 大野 丸山 今井 高田 河野 藤本 村田 武田 上野 杉山 増田 菅原 平野 大塚 小島 千葉 久保 松井 岩崎 桜井 野口 松尾 木下 菊地 野村 新井 菅野 渡部 大西 荒木 比嘉 金城 知念 相馬 児玉 桐生 榎本 早川 椎名 黒木 水野 成田 矢野 広瀬 川島 須藤 永井 浜田 樋口 星野'.split(' ');
 
@@ -5064,9 +4685,6 @@ Object.assign($out, { SURNAMES, GIVEN, FOREIGN, EU_NAMES, EU_SURNAMES });
 
 'js/career/squad.js': ($out) => {
 Object.assign($out, { attrsFor, rookieAttrs, getSquad, squadOf, freeNumber, templateSquad, pickEleven });
-// クラブごとの選手名簿。種と年度から毎回同じ名簿を組み立てるので、セーブに名簿を持たない。
-//   Jリーグの60クラブ … 1年目は実在の名簿（clubpack）。2年目からは移籍と引退で少しずつ入れ替わる
-//   欧州のクラブ …… ポジションごとの枠から作る架空の名簿
 const { Rng, hash32 } = $use('js/core/rng.js');
 const { clamp } = $use('js/core/util.js');
 const { getClub, isReal } = $use('js/data/index.js');
@@ -5076,7 +4694,6 @@ const { ROSTERS } = $use('js/clubpack/data/rosters.js');
 const { nameSquad } = $use('js/data/romaji.js');
 const { SURNAMES, GIVEN, FOREIGN, EU_NAMES, EU_SURNAMES } = $use('js/data/names.js');
 
-// [ポジション, クラブ戦力からの差]。上から順に序列。
 const TEMPLATE = Object.freeze([
   ['GK', 1], ['GK', -6],
   ['CB', 2], ['CB', 0.5], ['CB', -1], ['CB', -5], ['CB', -8],
@@ -5087,7 +4704,6 @@ const TEMPLATE = Object.freeze([
   ['CF', 2.5], ['CF', -1.5], ['CF', -6],
 ].map((x) => Object.freeze(x)));
 
-// ポジションらしい能力の凹凸
 const PROFILE = Object.freeze({
   GK: { spd: -14, sho: -35, pas: -10, dri: -28, def: 6, phy: 2, sta: -8, men: 3 },
   CB: { spd: -5, sho: -26, pas: -7, dri: -15, def: 6, phy: 6, sta: -2, men: 1 },
@@ -5101,7 +4717,6 @@ const PROFILE = Object.freeze({
   CF: { spd: 2, sho: 5, pas: -6, dri: 0, def: -28, phy: 4, sta: -1, men: 0 },
 });
 
-// プレースタイルらしい能力の凹凸。総合値はあとで合わせるので、強さではなく持ち味だけが変わる
 const STYLE_PROFILE = Object.freeze({
   SS: { men: 3, spd: 2 }, SK: { pas: 7, spd: 3 },
   HM: { def: 2, phy: 4, dri: -2 }, AB: { phy: 6, spd: -3 }, BU: { pas: 6, dri: 3, phy: -2 }, CV: { def: 2, men: 4, spd: 1 },
@@ -5112,7 +4727,6 @@ const STYLE_PROFILE = Object.freeze({
   PO: { phy: 8, pas: 4, spd: -5 }, LB: { spd: 7, sho: 1, phy: -4 }, BX: { sho: 6, men: 3, dri: -4 }, PR: { sta: 7, def: 4, sho: -2 }, AL: {},
 });
 
-/** 総合値とポジションから8能力を作る（総合値は狙いどおりに合わせる）。style は clubpack のプレースタイルの略号 */
 function attrsFor(ovr, pos, rng, style = null) {
   const prof = PROFILE[pos];
   const own = STYLE_PROFILE[style] ?? {};
@@ -5123,10 +4737,8 @@ function attrsFor(ovr, pos, rng, style = null) {
   return a;
 }
 
-// 自分が育てるGKの、新人らしい能力の凹凸
 const KEEPER_PROFILE = Object.freeze({ sav: 2, ref: 3, cat: 0, air: -3, one: -1, kic: -5, spd: -6, men: 1 });
 
-/** 自分が作る選手の、はじめの8能力。GKは、GKの8能力で作る */
 function rookieAttrs(ovr, pos, rng) {
   if (!isKeeper(pos)) return attrsFor(ovr, pos, rng);
   const a = {};
@@ -5144,7 +4756,6 @@ function makeName(rng, euro, foreign) {
 
 const NUMBERS = { GK: [1, 21], CB: [4, 3, 5, 15, 26], LSB: [6, 24], RSB: [2, 22], DMF: [16, 25], CMF: [8, 17, 28], OMF: [10, 14, 30], LWG: [11, 19], RWG: [7, 18], CF: [9, 13, 29] };
 
-/** 実在の名簿から離れた選手の代わり。同じ枠・同じ年なら、いつも同じ選手になる */
 function newcomerOf(seed, clubId) {
   const real = new Set(ROSTERS[clubId].map((p) => p.name));
   return ({ id, pos, year }) => {
@@ -5159,14 +4770,12 @@ function newcomerOf(seed, clubId) {
 function realSquad(seed, club, year, strength) {
   const squad = engineSquad(club.id, { strength, year, seed, newcomer: newcomerOf(seed, club.id) });
   if (year === 2026) return squad;
-  // 新しく入った選手どうしの同姓同名を避ける
   const names = new Set(squad.filter((p) => p.real).map((p) => p.name));
   for (const p of squad) {
     if (p.real) continue;
     for (let i = 0; names.has(p.name); i++) p.name = makeName(Rng.from('rename', seed, club.id, p.num, i), false, false);
     names.add(p.name);
   }
-  // 年を重ねた名簿は平均がずれていくので、先発11人の平均を、その年のクラブの戦力に合わせ直す
   const { eleven } = pickEleven(squad, FORMATIONS[club.form]);
   const lift = strength - eleven.reduce((t, p) => t + p.ovr, 0) / 11;
   return squad.map((p) => ({ ...p, ovr: clamp(p.ovr + lift, 35, 96) }));
@@ -5174,10 +4783,6 @@ function realSquad(seed, club, year, strength) {
 
 const cache = new Map();
 
-/**
- * 名簿を返す。sid は名簿の中の番号で、配列の並び順と同じ（得点の記録などはこの番号で持つ）。back は背ネーム。
- * @returns {{sid:number,pos:string,name:string,back:string,num:number,ovr:number,age:number,foot?:string,height?:number,styleId?:string,real?:boolean}[]}
- */
 function getSquad(seed, club, year, strength) {
   const key = `${seed}|${club.id}|${year}|${strength.toFixed(2)}`;
   const hit = cache.get(key);
@@ -5188,7 +4793,6 @@ function getSquad(seed, club, year, strength) {
   return squad;
 }
 
-/** キャリアの中での、いまのクラブの名簿。自分と同じ背番号の選手は、空いている番号に替える */
 function squadOf(c, clubId) {
   const squad = getSquad(c.seed, getClub(clubId), c.year, c.world.str[clubId]);
   if (clubId !== c.clubId || !squad.some((p) => p.num === c.player.number)) return squad;
@@ -5198,7 +4802,6 @@ function squadOf(c, clubId) {
   return squad.map((p) => (p.num === c.player.number ? { ...p, num } : p));
 }
 
-/** いまのクラブで使える背番号。つけたい番号（number。ふつうは前の番号）が埋まっていれば、それにちなんだ空き番号にする */
 function freeNumber(c, number = c.player.number) {
   const { pos } = c.player;
   if (!isReal(c.clubId)) return number;
@@ -5206,7 +4809,6 @@ function freeNumber(c, number = c.player.number) {
   return numberStatus(c.clubId, number, { squad, pos }).free ? number : suggestNumber(c.clubId, pos, { favorite: number, squad }) ?? number;
 }
 
-/** ポジションごとの枠から作る架空の名簿。各枠は毎年およそ25%の確率で入れ替わる（種だけで決まる） */
 function templateSquad(seed, club, year, strength) {
   const euro = club.div === 3;
   const used = {};
@@ -5230,7 +4832,6 @@ function templateSquad(seed, club, year, strength) {
   });
 }
 
-/** 陣形の各枠に、そのポジションの序列順で選手を割り当てる。控えも返す */
 function pickEleven(squad, slots) {
   const pool = squad.slice().sort((a, b) => b.ovr - a.ovr);
   const taken = new Set();
@@ -5259,7 +4860,6 @@ function pickEleven(squad, slots) {
 
 'js/career/quicksim.js': ($out) => {
 Object.assign($out, { expectedGoals, simScore, creditGoals, bump });
-// 自分が関わらない試合の簡易シミュレーション（戦力差→期待得点→ポアソン分布）
 const { clamp } = $use('js/core/util.js');
 
 const HOME_EDGE = 1.6;
@@ -5276,11 +4876,10 @@ function simScore(rng, strH, strA) {
   return [rng.poisson(lh), rng.poisson(la)];
 }
 
-/** 得点者とアシスト者を名簿から選び、scorers["clubId:sid"] = [goals, assists] に加算する */
 function creditGoals(rng, scorers, clubId, squad, goals) {
   const field = squad.filter((p) => p.pos !== 'GK');
-  const near = field.filter((p) => p.ovr >= field[0].ovr - 9); // 主力から大きく離れた選手は、まず出番がない
-  const active = near.length > 1 ? near : field; // 年を重ねた名簿では、1人だけが飛び抜けることがある。その1人に絞ると、アシストの相手がいなくなる
+  const near = field.filter((p) => p.ovr >= field[0].ovr - 9);
+  const active = near.length > 1 ? near : field;
   for (let i = 0; i < goals; i++) {
     const s = rng.weighted(active, (p) => SCORE_WEIGHT[p.pos] * Math.exp((p.ovr - active[0].ovr) * 0.09));
     bump(scorers, `${clubId}:${s.sid}`, 0);
@@ -5299,7 +4898,6 @@ function bump(scorers, key, which) {
 
 'js/career/growth.js': ($out) => {
 Object.assign($out, { growthFactor, applyAging, growthWeights, applyMatchGrowth, applyCondition, trustDelta, applyTotals, nextMilestone, collectTraits, marketValue, salaryFor });
-// 試合による成長、衰え、信頼、疲労、通算の記録（練習による成長は training.js）
 const { clamp } = $use('js/core/util.js');
 const { GK_STATS, STATS, isKeeper, overall, statsOf, weightsOf } = $use('js/data/positions.js');
 const { styleById } = $use('js/data/styles.js');
@@ -5310,7 +4908,6 @@ const { DIVISIONS } = $use('js/data/leagues.js');
 
 const playerOvr = (p) => overall(p.stats, p.pos);
 
-/** GKは息の長いポジション。伸びざかりも衰えも、フィールドの選手よりこの年数だけ遅く来る */
 const LATE = 3;
 
 function ageFactor(age) {
@@ -5322,25 +4919,18 @@ function ageFactor(age) {
   return 0.08;
 }
 
-/**
- * 伸びしろから見た伸びやすさ。はじめの2年で一気に追いつかず、主力になってからも手応えが続く曲線にしてある。
- * 潜在能力まで24以上あるうちは同じ速さで、そこから先はゆるやかに鈍り、残りわずかになって急に止まる
- */
 const roomFor = (left) => clamp(clamp(left / 24, 0, 1) ** 0.5, 0.04, 1);
 
-/** 現在値と潜在能力から伸びやすさを決める */
 function growthFactor(p, div, clubStr) {
   const ovr = playerOvr(p);
   const room = roomFor(p.pot - ovr);
-  const under = clamp(1 + (clubStr - ovr) * 0.068, 0.5, 1.36); // 格上の中で揉まれるほど伸び、チームで抜けた存在になると鈍る。上のクラブへ移ると、また伸びだす
+  const under = clamp(1 + (clubStr - ovr) * 0.068, 0.5, 1.36);
   return ageFactor(isKeeper(p.pos) && p.age > 20 ? Math.max(20, p.age - LATE) : p.age) * room * DIVISIONS[div].facility * under * growthAt(p.origin, p.age);
 }
 
-/** 高い能力ほど伸びにくい。70〜80台はじわじわ伸び続け、87を超えたあたりから、1上げるのが急に重くなる */
 const softCap = (value) => clamp(clamp((99 - value) / 45, 0, 1.2) ** 0.88 * (1 - 0.45 * smooth((value - 85) / 9)), 0.06, 1.15);
 const smooth = (t) => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); };
 
-/** 衰えの利き方。高い能力ほど、落ちるのもゆるやか */
 const wear = (value) => clamp((99 - value) / 45, 0.15, 1.15);
 
 function gain(p, k, amount, log, grip = softCap) {
@@ -5349,7 +4939,6 @@ function gain(p, k, amount, log, grip = softCap) {
   log[k] = (log[k] ?? 0) + (p.stats[k] - before);
 }
 
-/** 31歳からの衰え。1節ごとに少しずつ */
 function applyAging(p, log) {
   if (isKeeper(p.pos)) {
     if (p.age < 31 + LATE) return;
@@ -5362,10 +4951,6 @@ function applyAging(p, log) {
   for (const s of ['spd', 'sta', 'phy', 'dri']) gain(p, s, -k * (s === 'spd' ? 1.5 : 1), log, wear);
 }
 
-/**
- * 試合での伸び方の重み。ポジションの重みに、スタイルの得意・不得意を掛ける。
- * 総合値の伸びる速さは、どのスタイルでも同じになるようにそろえてある（変わるのは、何が伸びるかだけ）
- */
 function growthWeights(pos, styleId) {
   const w = weightsOf(pos);
   const keys = statsOf(pos);
@@ -5377,10 +4962,8 @@ function growthWeights(pos, styleId) {
   return Object.fromEntries(keys.map((k) => [k, (w[k] * lean(k) * even) / leaned]));
 }
 
-/** 試合が受け持つ伸びの割合。残りは、自分で選ぶ週間練習の側に回す */
 const MATCH_SHARE = 0.7;
 
-/** 試合経験による成長。プレー内容に応じて伸びる項目が変わる */
 function applyMatchGrowth(p, div, clubStr, us, log) {
   if (us.minutes <= 0) return;
   const g = growthFactor(p, div, clubStr) * MATCH_SHARE;
@@ -5406,12 +4989,10 @@ function applyMatchGrowth(p, div, clubStr, us, log) {
   for (const k of STATS) gain(p, k, g * Math.min(0.35, extra[k]), log);
 }
 
-/** 試合でたまる疲労。スタミナが高いほど少ない。走る距離の短いGKは、だれでも同じだけ軽い */
 const matchFatigue = (p, minutes) => (minutes / 90) * (isKeeper(p.pos) ? 15 : 26 - p.stats.sta * 0.12);
 
 function applyCondition(p, minutes) { p.cond = clamp(p.cond - matchFatigue(p, minutes), 10, 100); }
 
-/** 監督の信頼の増減 */
 function trustDelta(p, us, missionOk, won, lost) {
   if (us.minutes <= 0) return p.trust < 45 ? 0.7 : -0.3;
   const share = 0.45 + 0.55 * clamp(us.minutes / 60, 0, 1);
@@ -5421,10 +5002,8 @@ function trustDelta(p, us, missionOk, won, lost) {
   return clamp(d, -8, 8);
 }
 
-/** 無失点で終えた試合か（60分以上出て、その間に失点がない） */
 const isClean = (us) => us.minutes >= 60 && us.conceded === 0;
 
-/** 通算カウンターを更新し、新しく届いた節目のIDを返す */
 function applyTotals(p, us) {
   const t = p.totals;
   t.goals += us.goals;
@@ -5446,14 +5025,12 @@ function applyTotals(p, us) {
   return fresh;
 }
 
-/** 次に届きそうな節目（進み具合つき）。すべて届いていれば null */
 function nextMilestone(p) {
   return milestonesFor(p.pos).filter((s) => !p.marks.includes(s.id))
     .map((mark) => ({ mark, have: p.totals[mark.need], ratio: p.totals[mark.need] / mark.count }))
     .sort((a, b) => b.ratio - a.ratio)[0] ?? null;
 }
 
-/** スタイルと体格（ヘディングの高さ）の補正をまとめる（試合エンジン用）。特殊スキルは life.js の matchFx が足す */
 function collectTraits(p) {
   const out = { ...styleById(p.style).trait };
   out.head = (out.head ?? 0) + bodyEffect(p.body).head;
@@ -5476,7 +5053,6 @@ Object.assign($out, { playerOvr, softCap, matchFatigue, isClean });
 
 'js/career/transfer.js': ($out) => {
 Object.assign($out, { marketLevel, stepUpClubs, leftInWinter, fullYearDiv, abroadRecord, abroadClubs, generateOffers, applyOffer });
-// 移籍・期限付き移籍・契約のオファー生成
 const { Rng } = $use('js/core/rng.js');
 const { clamp } = $use('js/core/util.js');
 const { ALL_CLUBS, getClub } = $use('js/data/index.js');
@@ -5484,7 +5060,6 @@ const { CLUBS_PER_DIVISION, DIV, DIVISIONS, ROUNDS } = $use('js/data/leagues.js'
 const { playerOvr, salaryFor } = $use('js/career/growth.js');
 const { freeNumber } = $use('js/career/squad.js');
 
-/** 市場での見え方。総合値に、直近の成績と知名度を上乗せする */
 function marketLevel(c) {
   const s = c.season;
   const avg = s.ratingN ? s.ratingSum / s.ratingN : 5.8;
@@ -5492,19 +5067,14 @@ function marketLevel(c) {
   return playerOvr(c.player) + clamp((avg - 6.3) * 7, -4, 6) * share + clamp(c.player.fame / 90, 0, 3);
 }
 
-/** クラブとの戦力の差（選手の総合値を引いたもの）から、迎えられ方を決める */
 const roleFor = (gap) => (gap < 0 ? '主力' : gap < 6 ? '先発候補' : '将来の軸');
 const welcomeTrust = (gap, luck = 0) => Math.round(clamp(50 - gap * 1.6 + luck, 32, 62));
 
-// ---- どのクラブが声をかけるか -----------------------------------------------
-// 成績の勢いを足した「見え方(marketLevel)」だけで決めると、総合値では遠く及ばないクラブへ移れてしまい、
-// 移った先で先発の列に入れない。だから、上のクラブほど「実際の総合値との差」と「積み上げた実績」で絞る。
 
-const GAP_UP = 9; // 国内で上のクラブへ移るとき、主力の線との差として許される幅
-const GAP_JUMP = 5; // カテゴリを2つ飛び越すとき
+const GAP_UP = 9;
+const GAP_JUMP = 5;
 const GAP_ABROAD = 4;
 
-/** 国内で、いまより上のクラブ */
 function stepUpClubs(c) {
   const level = marketLevel(c);
   const ovr = playerOvr(c.player);
@@ -5522,35 +5092,24 @@ function stepUpClubs(c) {
 const PROVEN_APPS = 22;
 const PROVEN_AVG = 6.8;
 
-/** その年の冬に離れたクラブ */
 function leftInWinter(c, year) {
   return c.moves.flatMap((m, i) => (i > 0 && m.year === year && m.round > 0 && m.round < ROUNDS ? [c.moves[i - 1].clubId] : []));
 }
 
-/** ある年の記録から、そのクラブが翌年にいるカテゴリを出す */
 function divAfterSeason(c, h) {
   if (c.trophies.some((t) => t.year === h.year && t.key === 'promotion')) return h.div - 1;
   return h.div < DIV.J3 && h.rank > CLUBS_PER_DIVISION - 3 ? h.div + 1 : h.div;
 }
 
-/**
- * その年を通して戦ったと言えるカテゴリ。冬に別のカテゴリへ移った年は、前半と後半の低いほうにする（半年ずつの成績を、上のカテゴリの1年分とは数えない）。
- * 成績はクラブごとに分けて残していないので、前半のカテゴリは、そのクラブで終えた最後の年の結果から出す（前の年もいたなら、必ず合う）。
- * そのクラブで終えた年がなければ、はじめのカテゴリとみなす（最初の年なら必ず合う。夏に入ったばかりのクラブを冬に離れた年は、記録からは決められない）
- */
 function fullYearDiv(c, h) {
   const [left] = leftInWinter(c, h.year);
   if (!left) return h.div;
   const last = c.history.filter((x) => x.clubId === left && x.year < h.year).at(-1);
   const first = last ? divAfterSeason(c, last) : getClub(left).div;
-  if (h.div === DIV.EU) return first === DIV.EU ? DIV.EU : DIV.J1; // 欧州へは、J1のクラブからしか移れない（abroadClubs）
+  if (h.div === DIV.EU) return first === DIV.EU ? DIV.EU : DIV.J1;
   return first === DIV.EU ? h.div : Math.max(first, h.div);
 }
 
-/**
- * 海外から見た実績。J1で通用したシーズンは1点（3点まで）、欧州で通用したシーズンは2点、J1の得点王・最優秀選手は1点。
- * シーズンの途中では、いまの成績は数えない
- */
 function abroadRecord(c, season = false) {
   const rows = [...c.history];
   const s = c.season;
@@ -5561,15 +5120,13 @@ function abroadRecord(c, season = false) {
   return Math.min(3, j1.length) + good.filter((h) => h.div === DIV.EU).length * 2 + (star ? 1 : 0);
 }
 
-/** 実績の点数 → 声をかけてくる欧州クラブの数（戦力の低いほうから）。登竜門のクラブから始まり、強豪は欧州で結果を出してから */
 const DOORS = Object.freeze([0, 0, 2, 4, 7, 11, 14, 17, 20]);
 
-/** 声をかけてくる欧州のクラブ */
 function abroadClubs(c, season = false) {
   const ovr = playerOvr(c.player);
   const div = c.world.div[c.clubId];
   const s = c.season;
-  if (div > DIV.J1 && div !== DIV.EU) return []; // まずJ1で証明する
+  if (div > DIV.J1 && div !== DIV.EU) return [];
   if (!s.ratingN || s.ratingSum / s.ratingN < 6.75) return [];
   const eu = ALL_CLUBS.filter((k) => c.world.div[k.id] === DIV.EU).sort((a, b) => c.world.str[a.id] - c.world.str[b.id]);
   const open = eu.slice(0, DOORS[Math.min(DOORS.length - 1, abroadRecord(c, season))]);
@@ -5593,9 +5150,6 @@ function makeOffer(c, rng, club, type) {
   };
 }
 
-/**
- * オファー一覧。window: 'summer'（シーズン後）/ 'winter'（中断期間）/ 'release'（契約満了）
- */
 function generateOffers(c, window) {
   const rng = Rng.from('offers', c.seed, c.year, window, c.clubId);
   const p = c.player;
@@ -5614,21 +5168,17 @@ function generateOffers(c, window) {
   };
 
   if (window !== 'release') {
-    // 個人昇格・ステップアップ
     if (s.apps >= 6 && avg >= 6.3 && !parent) {
       const heat = clamp((avg - 6.2) * 1.5 + playedShare * 0.5 + p.fame / 500, 0.2, 2.2);
       const n = window === 'winter' ? (rng.chance(heat * 0.55) ? 1 : 0) : clamp(Math.round(heat * 1.6), 1, 3);
       push(stepUpClubs(c), n, 'transfer');
     }
-    // 海外移籍：J1で実績を積んだ選手と、すでに欧州にいる選手だけ
     if (!parent && s.apps >= (window === 'winter' ? 14 : PROVEN_APPS)) push(abroadClubs(c, window !== 'winter'), window === 'winter' ? 1 : 2, 'transfer');
-    // 出場機会が少ない若手への期限付き移籍
     if (!parent && curDiv !== DIV.J3 && playedShare < 0.45 && p.age <= 24) {
       const loan = clubs.filter((k) => c.world.div[k.id] === (curDiv === DIV.EU ? DIV.J1 : curDiv + 1) && c.world.str[k.id] <= level + 5);
       push(loan.length ? loan : clubs.filter((k) => c.world.div[k.id] === DIV.J3), 2, 'loan');
     }
   } else {
-    // 契約満了：必ず行き先が残るようにする
     const lower = clubs.filter((k) => c.world.div[k.id] !== DIV.EU && c.world.str[k.id] <= level + 4)
       .sort((a, b) => c.world.str[b.id] - c.world.str[a.id]).slice(0, 10);
     const fallback = clubs.filter((k) => c.world.div[k.id] === DIV.J3).sort((a, b) => c.world.str[a.id] - c.world.str[b.id]).slice(0, 6);
@@ -5637,7 +5187,6 @@ function generateOffers(c, window) {
   return offers.sort((a, b) => DIVISIONS[c.world.div[b.clubId]].prestige - DIVISIONS[c.world.div[a.clubId]].prestige || c.world.str[b.clubId] - c.world.str[a.clubId]).slice(0, 5);
 }
 
-/** オファーを受けてクラブを移る */
 function applyOffer(c, offer) {
   const p = c.player;
   const fromDiv = c.world.div[c.clubId];
@@ -5650,7 +5199,7 @@ function applyOffer(c, offer) {
   if (offer.type !== 'loan') p.contract = offer.years;
   if (offer.type === 'loan') p.parentTrust = p.trust;
   p.trust = offer.trust;
-  p.form = p.form.slice(-2); // 直前の好調は、新しい監督も見ている
+  p.form = p.form.slice(-2);
   if (fromDiv !== toDiv) { c.season.divGoals = 0; c.season.divAssists = 0; }
   if (fromDiv > toDiv || toDiv === DIV.EU) p.fame = clamp(p.fame + (toDiv === DIV.EU ? 60 : 25), 0, 999);
   const club = getClub(offer.clubId);
@@ -5661,12 +5210,10 @@ Object.assign($out, { roleFor, welcomeTrust });
 
 'js/career/awards.js': ($out) => {
 Object.assign($out, { leaders, decideAwards });
-// 個人タイトルとランキング
 const { squadOf } = $use('js/career/squad.js');
 const { DIVISIONS, ROUNDS } = $use('js/data/leagues.js');
 const { isKeeper } = $use('js/data/positions.js');
 
-/** ディビジョンの得点・アシスト上位。which: 0=得点, 1=アシスト */
 function leaders(c, div, which, limit = 10) {
   const rows = [];
   const squads = new Map();
@@ -5687,10 +5234,8 @@ function leaders(c, div, which, limit = 10) {
   return rows.slice(0, limit);
 }
 
-/** 今季の途中で、別のカテゴリのクラブから移ってきたか */
 const cameFromOther = (c) => c.moves.some((m, i) => i > 0 && m.year === c.year && m.round > 0 && m.round < ROUNDS && c.world.div[c.moves[i - 1].clubId] !== c.world.div[m.clubId]);
 
-/** シーズン終了時の表彰。返り値は [{key,label}] */
 function decideAwards(c, myRank) {
   const div = c.world.div[c.clubId];
   const s = c.season;
@@ -5701,7 +5246,7 @@ function decideAwards(c, myRank) {
   const assister = leaders(c, div, 1, 1)[0];
   if (scorer?.me) out.push({ key: 'topscorer', label: `${league} 得点王（${scorer.n}ゴール）` });
   if (assister?.me) out.push({ key: 'topassist', label: `${league} アシスト王（${assister.n}アシスト）` });
-  if (cameFromOther(c)) return out; // ここから下は1年を通しての働きを見る賞。成績の一部は、前のカテゴリでのもの
+  if (cameFromOther(c)) return out;
   if (s.apps >= 24 && avg >= 7.25 && myRank <= 5) out.push({ key: 'mvp', label: `${league} 最優秀選手賞` });
   if (isKeeper(c.player.pos) && s.apps >= 22 && s.cleans >= 9 && avg >= 6.7) out.push({ key: 'bestgk', label: `${league} 最優秀GK賞（無失点${s.cleans}試合）` });
   if (s.apps >= 24 && avg >= 6.9) out.push({ key: 'best11', label: `${league} ベストイレブン` });
@@ -5714,8 +5259,6 @@ function decideAwards(c, myRank) {
 
 'js/career/settle.js': ($out) => {
 Object.assign($out, { settle });
-// 小数を千分の一の桁にそろえる。画面には小数2桁までしか出ないので遊び心地は変わらず、
-// 引き継ぎコードは1つの値につき8文字ほど短くなる。週・練習・試合・シーズンの区切りごとに呼ぶ。
 
 const fix = (o, keys) => { if (o) for (const k of keys) if (typeof o[k] === 'number') o[k] = Math.round(o[k] * 1000) / 1000; };
 
@@ -5736,11 +5279,6 @@ function settle(c) {
 
 'js/career/season.js': ($out) => {
 Object.assign($out, { calendar, nextFixture, fixtureDate, restDays, winterLeft, lastDay, playRound, completeRound, closeWinter, playoffPairs, myPlayoffMatch, completePlayoffStage, openTransferWindow, driftLuck, driftStrength, startNextSeason, assertWorld, retire, clubGoal });
-// シーズンの進行（節の消化 → 冬の中断 → プレーオフ → 総括 → 移籍 → 翌シーズン）
-//
-// c.phase の遷移:
-//   week → (年内の試合が終わると) winter → week → (38節後) playoff → review → transfer → week（翌年）
-//   transfer からは retired にも進める
 const { Rng } = $use('js/core/rng.js');
 const { clamp } = $use('js/core/util.js');
 const { ALL_CLUBS, getClub } = $use('js/data/index.js');
@@ -5760,10 +5298,8 @@ const STR_MEAN = Object.freeze([75, 65.5, 57.5, 83]);
 
 const clubsIn = (c, div) => ALL_CLUBS.filter((k) => c.world.div[k.id] === div).map((k) => k.id);
 
-// ---- 日程と順位 ---------------------------------------------------------
 
 const calendars = new Map();
-/** ディビジョンの全試合を日付順に並べたもの（要素の形は schedule.js の seasonCalendar） */
 function calendar(c, div) {
   const ids = clubsIn(c, div);
   const key = `${c.seed}|${c.year}|${c.realFrom}|${c.movedFrom}|${div}|${ids.join()}`;
@@ -5783,16 +5319,12 @@ const myRow = (c) => table(c, myDiv(c)).find((r) => r.id === c.clubId);
 
 const played = (c, div, g) => c.results[div][g.r]?.[g.i * 2] != null;
 const involves = (c, g) => g.home === c.clubId || g.away === c.clubId;
-/** 自分のクラブの、まだ終わっていないリーグ戦（日付順） */
 const myRest = (c) => calendar(c, myDiv(c)).filter((g) => involves(c, g) && !played(c, myDiv(c), g));
-/** 自分のクラブが終えたリーグ戦の数。c.round はいつもこれと同じ */
 const playedCount = (c) => ROUNDS - myRest(c).length;
-/** そのディビジョンの試合がすべて終わったか */
 const allPlayed = (c, div) => calendar(c, div).every((g) => played(c, div, g));
 
-const newYear = (c) => (c.year + 1) * 10000; // これより小さい日付は年内
+const newYear = (c) => (c.year + 1) * 10000;
 
-/** 次に自分のクラブが戦う試合。なければ null。リーグ戦の round は節（0始まり）で、ほかの週に移った試合は moved */
 function nextFixture(c) {
   if (c.phase === 'week') {
     const g = myRest(c)[0];
@@ -5805,17 +5337,14 @@ function nextFixture(c) {
   return null;
 }
 
-/** 次に自分のクラブが戦う日 */
 function fixtureDate(c) {
   if (c.phase === 'playoff') return c.year === REAL_SEASON.year ? dateOf(REAL_SEASON.playoff[Math.min(1, c.po.stage)]) : matchDate(c.year, ROUNDS + c.po.stage);
   const fx = nextFixture(c);
   if (!fx) return matchDate(c.year, ROUNDS - 1);
-  // 前の版でJ1から冬にJ2・J3へ移ったセーブには、年内の第21・22節が残っていることがある。中断明けの土曜に置き直す
   if (c.winterAt != null && fx.day < newYear(c)) return new Date(c.year + 1, 1, 6 + (fx.round - WINTER_BREAK_AFTER) * 7);
   return dateOf(fx.day);
 }
 
-/** 自分のクラブの前の試合から、次の試合までの日数。シーズンの最初（まだ1試合もない）なら null */
 function restDays(c) {
   let last;
   if (c.phase === 'playoff' && c.po.stage > 0) last = c.year === REAL_SEASON.year ? dateOf(REAL_SEASON.playoff[0]) : matchDate(c.year, ROUNDS);
@@ -5827,19 +5356,16 @@ function restDays(c) {
   return Math.max(1, Math.round((fixtureDate(c) - last) / 86400000));
 }
 
-/** 冬の中断までに残る、自分のクラブの試合数。今季の中断がもう済んでいれば null */
 function winterLeft(c) {
   if (c.winterAt != null) return null;
   return myRest(c).filter((g) => g.day < newYear(c)).length || null;
 }
 
-/** いちばん新しい試合の日（順位表が何日までのものか）。まだ1試合もなければ null */
 function lastDay(c, div) {
   const g = calendar(c, div).findLast((x) => played(c, div, x));
   return g ? dateOf(g.day) : null;
 }
 
-// ---- 1節を進める --------------------------------------------------------
 
 const EMPTY_STATS = Object.freeze({
   minutes: 0, goals: 0, assists: 0, shots: 0, onTarget: 0, passes: 0, passOk: 0, keyPasses: 0, dribbles: 0,
@@ -5848,14 +5374,6 @@ const EMPTY_STATS = Object.freeze({
 });
 const emptyStats = () => ({ ...EMPTY_STATS });
 
-/**
- * day までに行う試合のうち、まだのものをすべて進める（Infinity なら最終節まで）。
- * 自分のクラブの試合は、いま戦う g だけを含める。m があれば、その結果を使う。
- *
- * 引き継ぎコードは、ほかのクラブの結果を持たず、読み込んだ側でこの計算をやり直して復元する（save/season-replay.js）。
- * ここから playRound・finishYear・finishLeague・driftStrength・quicksim.js までの計算や乱数の順番を変えると、前に作ったコードが読めなくなる。
- * 変えるときは、前の計算を残したまま transfer-code.js の版(FORMAT)を上げる。
- */
 function playUntil(c, rng, day, g, m, squads) {
   const div = myDiv(c);
   let mine = null;
@@ -5888,26 +5406,17 @@ function playUntil(c, rng, day, g, m, squads) {
   return mine;
 }
 
-/** 自分のクラブの次の試合と、同じ節の最終日までのほかの試合を行う。自分の順番がもうなければ null */
 function playRound(c, m = null, squads = squadOf) {
   const g = myRest(c)[0];
   if (!g) return null;
-  // ほかの週に移った試合は、その日だけ。ふつうの試合は、同じ節の最終日（日曜など）まで進める
   const until = g.moved ? g.day : Math.max(...calendar(c, myDiv(c)).filter((x) => x.r === g.r && !x.moved).map((x) => x.day));
   return { g, mine: playUntil(c, Rng.from('round', c.seed, c.year, c.round), until, g, m, squads) };
 }
 
-/** 年内の試合をすべて終える。冬の移籍で別のカテゴリへ移っても、日付が戻らないようにするため */
 const finishYear = (c, squads = squadOf) => playUntil(c, Rng.from('yearend', c.seed, c.year), newYear(c), null, null, squads);
 
-/** 自分のクラブの最終戦のあと、残りの試合をすべて終える */
 const finishLeague = (c, squads = squadOf) => playUntil(c, Rng.from('rest', c.seed, c.year), Infinity, null, null, squads);
 
-/**
- * 自分のクラブの次の試合を終え、ほかの試合も同じ節の最終日まで進める。
- * @param m 自分の試合の結果（engineの出力）。ベンチ外などで出ていないときは null
- *   m = { hg, ag, goals:[{home:boolean, sid, assist}], user: 個人スタッツ, role, missionOk }
- */
 function completeRound(c, m) {
   const before = snapshot(c);
   const done = c.phase === 'week' ? playRound(c, m) : null;
@@ -5937,7 +5446,6 @@ function snapshot(c) {
   return { ovr: playerOvr(c.player), stats: { ...c.player.stats }, trust: c.player.trust, cond: c.player.cond, rank: row?.rank ?? null, fame: c.player.fame };
 }
 
-/** 自分の成績・成長・信頼・出場停止を反映する */
 function applyPersonal(c, mine, us, m, league) {
   const p = c.player;
   const s = c.season;
@@ -5975,13 +5483,11 @@ function applyPersonal(c, mine, us, m, league) {
       if (isKeeper(p.pos)) { s.saves += us.saves; s.conceded += us.conceded; s.cleans += isClean(us) ? 1 : 0; }
       if (m?.missionOk) s.missions++;
     }
-    // 警告の累積はリーグ戦だけで数える
     const y0 = s.yellows;
     if (us.yellow && !us.red) s.yellows += us.yellow;
     if (us.red) s.reds++;
     if (Math.floor(s.yellows / YELLOWS_FOR_BAN) > Math.floor(y0 / YELLOWS_FOR_BAN)) p.ban += 1;
   }
-  // 出場停止を消化するのと、退場で次の試合に出られなくなるのは、昇格プレーオフも同じ
   if (banned) p.ban--;
   if (us.red) p.ban += us.yellow >= 2 ? 1 : 2;
   p.value = marketValue(p, div);
@@ -5989,9 +5495,7 @@ function applyPersonal(c, mine, us, m, league) {
   return { log, dTrust, marks, us, role: m?.role ?? 'out', missionOk: Boolean(m?.missionOk), missionId: m?.missionId ?? null };
 }
 
-// ---- 冬の移籍市場 -------------------------------------------------------
 
-/** 中断の間も、けがは治っていく。1週間を1試合ぶんとして数える */
 function healOverBreak(c) {
   const inj = c.life?.inj;
   if (!inj) return;
@@ -6002,9 +5506,9 @@ function healOverBreak(c) {
 function closeWinter(c, offerId = null) {
   if (c.phase !== 'winter') return false;
   const offer = c.offers.find((o) => o.id === offerId);
-  finishYear(c); // 前の版で中断に入ったセーブでは、ほかのカテゴリの年内の試合が残っている
+  finishYear(c);
   if (offer) applyOffer(c, offer);
-  c.round = playedCount(c); // 終えた試合の数は、クラブによって違う
+  c.round = playedCount(c);
   c.offers = [];
   c.phase = 'week';
   c.player.cond = 100;
@@ -6012,16 +5516,14 @@ function closeWinter(c, offerId = null) {
   return Boolean(offer);
 }
 
-// ---- 昇格プレーオフ（J2・J3の3〜6位） -----------------------------------
 
 function enterPlayoff(c) {
   const mk = (div) => ({ seeds: table(c, div).slice(2, 6).map((r) => r.id), sf: [], final: null, winner: null });
   c.po = { stage: 0, 1: mk(DIV.J2), 2: mk(DIV.J3) };
   c.phase = 'playoff';
-  c.player.cond = clamp(c.player.cond + 10, 10, 100); // 最終節のあとは、準備の時間が少し長い
+  c.player.cond = clamp(c.player.cond + 10, 10, 100);
 }
 
-/** いまの段階の対戦カード [[home, away], ...]。リーグ戦上位のホームで行う */
 function playoffPairs(po, stage) {
   if (stage === 0) return [[po.seeds[0], po.seeds[3]], [po.seeds[1], po.seeds[2]]];
   const w = po.sf.map((g) => g.win).sort((a, b) => po.seeds.indexOf(a) - po.seeds.indexOf(b));
@@ -6034,7 +5536,6 @@ function myPlayoffMatch(c) {
   return playoffPairs(po, c.po.stage).find((g) => g.includes(c.clubId)) ?? null;
 }
 
-/** プレーオフを1段階進める。mは自分の試合の結果（出場クラブでなければ null） */
 function completePlayoffStage(c, m) {
   if (c.phase !== 'playoff') throw new Error(`completePlayoffStage: phase=${c.phase}`);
   const rng = Rng.from('po', c.seed, c.year, c.po.stage);
@@ -6046,7 +5547,6 @@ function completePlayoffStage(c, m) {
     for (const [h, a] of playoffPairs(po, c.po.stage)) {
       const isMine = Boolean(m) && myGame && myGame[0] === h && myDiv(c) === div;
       const [hg, ag] = isMine ? [m.hg, m.ag] : simScore(rng, c.world.str[h], c.world.str[a]);
-      // 90分で同点なら年間順位が上のクラブ（=ホーム側）の勝ち上がり
       const game = { h, a, hg, ag, win: ag > hg ? a : h };
       if (c.po.stage === 0) po.sf.push(game);
       else { po.final = game; po.winner = game.win; }
@@ -6060,10 +5560,9 @@ function completePlayoffStage(c, m) {
   return summary;
 }
 
-// ---- シーズン総括 -------------------------------------------------------
 
 function finalizeSeason(c) {
-  settle(c); // 平均採点は、そろえた後の値から出す
+  settle(c);
   const tables = [0, 1, 2, 3].map((d) => table(c, d).map((r) => r.id));
   const up = { 1: [...tables[1].slice(0, 2), c.po[1].winner], 2: [...tables[2].slice(0, 2), c.po[2].winner] };
   const down = { 0: tables[0].slice(-3), 1: tables[1].slice(-3) };
@@ -6092,7 +5591,6 @@ function finalizeSeason(c) {
   settle(c);
 }
 
-/** 総括を見終えて移籍市場へ。残留条件とオファーを用意する */
 function openTransferWindow(c) {
   if (c.phase !== 'review') return;
   const p = c.player;
@@ -6100,7 +5598,6 @@ function openTransferWindow(c) {
   if (!c.loanFrom) p.contract--;
   const gap = c.world.str[home] - playerOvr(p);
   const expired = p.contract <= 0;
-  // 契約満了時に信頼が低く、戦力からも離れていれば契約は更新されない
   const released = expired && !c.loanFrom && p.trust < 24 && gap > 6;
   const nextDiv = divAfter(c, home);
   c.stay = {
@@ -6109,7 +5606,7 @@ function openTransferWindow(c) {
     years: expired && !released ? (p.trust > 60 ? 3 : 2) : Math.max(1, p.contract),
   };
   c.offers = generateOffers(c, released ? 'release' : 'summer');
-  if (released && c.offers.length === 0) c.stay.released = false; // 行き先なしで詰むことを防ぐ
+  if (released && c.offers.length === 0) c.stay.released = false;
   c.phase = 'transfer';
 }
 
@@ -6121,26 +5618,22 @@ function divAfter(c, clubId) {
 }
 const nextDivision = divAfter;
 
-// ---- 翌シーズンへ -------------------------------------------------------
 
 const newSeasonStats = () => ({
   apps: 0, starts: 0, minutes: 0, goals: 0, assists: 0, divGoals: 0, divAssists: 0, ratingSum: 0, ratingN: 0, mom: 0, best: 0, yellows: 0, reds: 0, missions: 0,
-  saves: 0, cleans: 0, conceded: 0, // GKだけが数える
+  saves: 0, cleans: 0, conceded: 0,
 });
 
-/** その年のシーズンのあとの、クラブごとの浮き沈み（ALL_CLUBS の順） */
 function driftLuck(seed, year) {
   const rng = Rng.from('drift', seed, year);
   return ALL_CLUBS.map(() => rng.gauss(0, 1.3));
 }
 
-/** 翌年の戦力。昇降格した後のディビジョンの平均へ、少しずつ寄る */
 function driftStrength(str, div, luck) {
   const [lo, hi] = div === DIV.EU ? [72, 92] : [52, 84];
   return Math.round(clamp(str + (STR_MEAN[div] - str) * 0.14 + luck, lo, hi) * 100) / 100;
 }
 
-/** offerIdを渡すと移籍、nullなら残留（期限付きからの復帰を含む） */
 function startNextSeason(c, offerId = null) {
   if (c.phase !== 'transfer') throw new Error(`startNextSeason: phase=${c.phase}`);
   const p = c.player;
@@ -6161,7 +5654,6 @@ function startNextSeason(c, offerId = null) {
   }
   if (p.contract <= 0) p.contract = 1;
 
-  // 昇降格をまとめて反映
   const nextDiv = { ...c.world.div };
   for (const [d, ids] of Object.entries(c.review.up)) for (const id of ids) nextDiv[id] = Number(d) - 1;
   for (const [d, ids] of Object.entries(c.review.down)) for (const id of ids) nextDiv[id] = Number(d) + 1;
@@ -6188,13 +5680,11 @@ function startNextSeason(c, offerId = null) {
   p.ban = 0;
   p.cond = 100;
   p.value = marketValue(p, myDiv(c));
-  // クラブが変わったら（移籍・期限付き移籍からの復帰）、背番号を決める。前の年の名簿ではなく、これからいっしょに戦う、新しい年の名簿の空きを見る
   if (c.clubId !== before.clubId) p.number = freeNumber(c, before.number);
   c.phase = 'week';
   settle(c);
 }
 
-/** 各ディビジョンが必ず20クラブであることの検査 */
 function assertWorld(c) {
   for (const d of DIVISIONS) {
     const n = clubsIn(c, d.id).length;
@@ -6211,7 +5701,6 @@ function retire(c) {
   c.stay = null;
 }
 
-/** クラブの今季目標（戦力順位から決める） */
 function clubGoal(c) {
   const div = myDiv(c);
   const order = clubsIn(c, div).sort((a, b) => c.world.str[b] - c.world.str[a]);
@@ -6228,8 +5717,6 @@ Object.assign($out, { clubsIn, table, myDiv, myRow, played, involves, myRest, pl
 
 'js/data/derbies.js': ($out) => {
 Object.assign($out, { derbyOf });
-// ダービーマッチの組み合わせ。heat は熱量（3=全国区の因縁、2=県内・隣県の対決、1=地方ブロックの対抗戦）
-// 名称と組み合わせは、Jリーグ公式の解説ページと「日本のサッカーダービー」の一覧で確認したもの。
 const pair = (name, heat, a, b) => Object.freeze({ name, heat, a, b });
 const group = (name, heat, ids) => ids.flatMap((a, i) => ids.slice(i + 1).map((b) => pair(name, heat, a, b)));
 
@@ -6269,7 +5756,6 @@ const DERBIES = Object.freeze([
   ...group('九州ダービー', 1, ['fukuoka', 'kitakyushu', 'tosu', 'oita', 'kumamoto', 'nagasaki', 'miyazaki', 'kagoshima']),
 ]);
 
-/** 2クラブの対戦がダービーなら {name, heat}、違えば null。先に書いた組み合わせを優先する */
 function derbyOf(a, b) {
   return DERBIES.find((d) => (d.a === a && d.b === b) || (d.a === b && d.b === a)) ?? null;
 }
@@ -6278,7 +5764,6 @@ Object.assign($out, { DERBIES });
 
 'js/career/selection.js': ($out) => {
 Object.assign($out, { formScore, selectionScore, rivalsOf, battleAt, isNewSigning, decideSelection, missionFor });
-// 監督の起用判断（スタメン・ベンチ・ベンチ外、投入時間、交代、今日の課題）
 const { Rng } = $use('js/core/rng.js');
 const { clamp } = $use('js/core/util.js');
 const { ROUNDS } = $use('js/data/leagues.js');
@@ -6295,34 +5780,29 @@ function formScore(form) {
   return clamp((avg - 6.2) * 3, -4, 5);
 }
 
-/** 監督から見た自分の評価点。ライバルの総合値と同じ物差し */
 function selectionScore(p) {
   return playerOvr(p) + (p.trust - 50) * 0.18 + formScore(p.form) + (p.cond - 75) * 0.05;
 }
 
-/** 同じポジションのライバル（強い順） */
 function rivalsOf(c) {
   return squadOf(c, c.clubId)
     .filter((x) => x.pos === c.player.pos)
     .sort((a, b) => b.ovr - a.ovr);
 }
 
-/** そのクラブに入ったら何番手か。移籍先を選ぶときと、クラブの画面で使う。返り値は clubpack の positionBattle と同じ */
 function battleAt(c, clubId) {
   const me = { ovr: clubId === c.clubId ? selectionScore(c.player) : playerOvr(c.player) };
   return positionBattle(clubId, c.player.pos, me, { formation: getClub(clubId).form, squad: squadOf(c, clubId) });
 }
 
-const TRIAL = 8; // 移籍してから、監督が「まず試合で見たい」と考えている試合数
+const TRIAL = 8;
 
-/** 移籍してきたばかりか（入団した新人は含めない） */
 function isNewSigning(c) {
   const m = c.moves[c.moves.length - 1];
   if (!m || (m.type !== 'transfer' && m.type !== 'loan') || m.clubId !== c.clubId) return false;
   return m.year === c.year ? c.round - m.round < TRIAL : m.year === c.year - 1 && m.round >= ROUNDS && c.round < TRIAL;
 }
 
-/** この節の起用。同じ状態からは必ず同じ結果になる（読み直しで変わらない） */
 function decideSelection(c, tag = 'r') {
   const p = c.player;
   const club = getClub(c.clubId);
@@ -6337,10 +5817,9 @@ function decideSelection(c, tag = 'r') {
   if (p.cond < 38) return { role: 'out', form, gap, slots, rivals, enter: 0, why: 'tired' };
   if (isKeeper(p.pos)) return decideKeeper(c, { form, slots, rivals, gap, rng });
   if (gap + rng.gauss(0, 0.8) <= 0) return { role: 'start', form, gap, slots, rivals, enter: 0 };
-  // 抜擢：直前の試合で良い採点を取ると、序列が下でも先発の機会が回ってくる
   const last = c.lastPlayed?.minutes > 0 ? c.lastPlayed.rating : 0;
   const signing = isNewSigning(c);
-  const pick = Math.max(last >= 7 ? 0.62 : last >= 6.6 ? 0.3 : 0.06, signing ? 0.45 : 0); // 獲ったばかりの選手は、まず使って見極める
+  const pick = Math.max(last >= 7 ? 0.62 : last >= 6.6 ? 0.3 : 0.06, signing ? 0.45 : 0);
   if (gap < 17 && p.cond > 60 && rng.chance(pick * clamp(1.25 - gap * 0.045, 0.3, 1))) return { role: 'start', form, gap, slots, rivals, enter: 0, chance: true, ...(signing ? { why: 'signing' } : {}) };
   const pBench = clamp(1.15 - (gap - 12) * 0.055, 0.42, 1);
   if (!rng.chance(pBench)) return { role: 'out', form, gap, slots, rivals, enter: 0 };
@@ -6348,7 +5827,6 @@ function decideSelection(c, tag = 'r') {
   return { role: 'bench', form, gap, slots, rivals, enter };
 }
 
-/** GKの起用。枠は1つしかなく、交代もほとんどない。そのぶん「次の試合で試す」が多めに回ってくる */
 function decideKeeper(c, { form, slots, rivals, gap, rng }) {
   const p = c.player;
   const base = { form, gap, slots, rivals, enter: 0 };
@@ -6357,7 +5835,6 @@ function decideKeeper(c, { form, slots, rivals, gap, rng }) {
   const signing = isNewSigning(c);
   const pick = Math.max(last >= 7 ? 0.8 : last >= 6.5 ? 0.6 : last ? 0.3 : 0.34, signing ? 0.5 : 0);
   if (gap < 17 && p.cond > 60 && rng.chance(pick * clamp(1.25 - gap * 0.045, 0.3, 1))) return { role: 'start', ...base, chance: true, ...(signing ? { why: 'signing' } : {}) };
-  // 控えのGKが出るのは、先発が痛んだときだけ
   if (rng.chance(0.24)) return { role: 'bench', ...base, enter: Math.round(clamp(38 + rng.gauss(0, 16), 8, 70)), why: 'keeper' };
   return { role: 'out', ...base, why: 'second' };
 }
@@ -6406,22 +5883,14 @@ function missionFor(c, sel, tag = 'r') {
 
 'js/career/training.js': ($out) => {
 Object.assign($out, { sessionFatigue, nextTone, injuryRisk, matchInjuryRisk, rollInjury, sessionGains, addStats, growWeakFoot, weakGain, suggestSession, nextStanding, standingFor, offerMissions, advanceMission });
-// 週間トレーニング、疲労、調子、怪我、チーム内の序列、監督からの個別ミッション。
-// 画面もシーズンの進行も知らない。渡された選手と状態だけを計算する（Nodeだけで動く）。
-//
-// 疲労は「100 − player.cond」。値を二重に持たないので、起用判断と試合中のスタミナへそのまま効く。
 const { clamp } = $use('js/core/util.js');
 const { isKeeper, statsOf } = $use('js/data/positions.js');
 const { growthFactor, softCap } = $use('js/career/growth.js');
 const { ACC_POINT, accLevel, accValue } = $use('js/data/feet.js');
 
-// ---- 練習メニュー -------------------------------------------------------
 
 const menu = (id, name, desc, w, gain, fatigue, extra = {}) => Object.freeze({ id, name, desc, w: Object.freeze(w), gain, fatigue, drill: null, trust: 0, weak: 0, who: null, gw: null, short: name, ...extra });
 
-// who は選べる人（'FP'=フィールドの選手 'GK'=ゴールキーパー null=だれでも）。gw は、GKが行ったときに伸びる能力（w と違うときだけ）
-// short は、ホームの「今週の流れ」のように幅の狭い所に出す名前
-// weak は、逆足精度（1〜4）がどれだけ伸びるか。ボールを蹴る練習なら、逆足もついでに少し伸びる
 const MENUS = Object.freeze([
   menu('shoot', 'シュート', '居残りで打ち込む', { sho: 0.82, men: 0.18 }, 1, 9, { drill: 'shoot', weak: 0.012, who: 'FP' }),
   menu('dribble', 'ドリブル', '1対1を繰り返す', { dri: 0.76, spd: 0.24 }, 1, 9, { drill: 'duel', weak: 0.008, who: 'FP' }),
@@ -6441,15 +5910,12 @@ const MENUS = Object.freeze([
   menu('gkone', '1対1', '間合いを詰めて、面を広げる', { one: 0.78, spd: 0.22 }, 1.05, 11, { drill: 'one', who: 'GK' }),
   menu('gkkick', 'キック', 'スロー、パント、つなぎ', { kic: 0.88, men: 0.12 }, 1, 7, { drill: 'feed', weak: 0.012, who: 'GK' }),
 ]);
-/** そのポジションで選べる練習 */
 const menusFor = (pos) => MENUS.filter((m) => !m.who || (m.who === 'GK') === isKeeper(pos));
-/** その練習で伸びる能力の割合 */
 const menuGains = (m, pos) => (isKeeper(pos) && m.gw ? m.gw : m.w);
 const menuById = (id) => MENUS.find((m) => m.id === id) ?? null;
 
 const load = (id, name, gain, fatigue, risk, trust) => Object.freeze({ id, name, gain, fatigue, risk, trust });
 
-/** 追い込むほど伸びるが、疲労と怪我の危険はそれ以上に増える */
 const LOADS = Object.freeze([
   load('light', '軽め', 0.6, 0.45, 0.35, -0.1),
   load('normal', '通常', 1, 1, 1, 0),
@@ -6459,16 +5925,13 @@ const loadById = (id) => LOADS.find((l) => l.id === id) ?? LOADS[1];
 
 const SLOT_NAMES = Object.freeze({ 1: ['調整日'], 2: ['火曜', '木曜'], 3: ['1週目', '2週目', '直前'] });
 
-/** 前の試合からの日数で、練習できる回数が決まる（連戦は1回、中断明けは3回） */
 const slotsFor = (days) => (days <= 5 ? 1 : days <= 11 ? 2 : 3);
 
-// ---- 疲労 ---------------------------------------------------------------
 
 const FATIGUE_MAX = 90;
 const fatigueOf = (p) => clamp(100 - p.cond, 0, 100);
 const setFatigue = (p, v) => { p.cond = Math.round(clamp(100 - v, 100 - FATIGUE_MAX, 100) * 100) / 100; };
 
-/** 次の試合までに自然に抜ける疲労。疲れているほど多く抜ける */
 const naturalRecovery = (fatigue, days, mul = 1) => (8 + fatigue * 0.35) * clamp(days / 7, 0.55, 1.7) * mul;
 
 function sessionFatigue(menuId, loadId, mul = 1) {
@@ -6477,10 +5940,8 @@ function sessionFatigue(menuId, loadId, mul = 1) {
   return m.fatigue * loadById(loadId).fatigue;
 }
 
-/** この疲労を超えると、監督の起用判断でベンチ外になる */
 const FATIGUE_OUT = 62;
 
-// ---- 調子（矢印） -------------------------------------------------------
 
 const TONES = Object.freeze([
   Object.freeze({ step: -2, name: '絶不調', angle: 90 }),
@@ -6491,7 +5952,6 @@ const TONES = Object.freeze([
 ]);
 const toneOf = (tone) => TONES[clamp(Math.round(tone), -2, 2) + 2];
 
-/** 調子は、疲労・直近の採点・気持ちの釣り合う所へ寄っていく。少しだけ運も入る */
 function nextTone(tone, { fatigue, form, mood, floor = -2 }, rng) {
   const last = form.slice(-3);
   const avg = last.length ? last.reduce((t, x) => t + x, 0) / last.length : 6.2;
@@ -6499,11 +5959,9 @@ function nextTone(tone, { fatigue, form, mood, floor = -2 }, rng) {
   return clamp(tone + (target - tone) * 0.45 + rng.gauss(0, 0.5), floor, 2);
 }
 
-// ---- 怪我 ---------------------------------------------------------------
 
 const injury = (id, name, lo, hi, weight, heavy) => Object.freeze({ id, name, lo, hi, weight, heavy });
 
-/** lo〜hi は離脱する試合数。heavy は疲労が濃いときに増える割合 */
 const INJURIES = Object.freeze([
   injury('bruise', '太もも打撲', 1, 1, 40, 0),
   injury('groin', '足の付け根の張り', 1, 2, 26, 0),
@@ -6515,7 +5973,6 @@ const injuryById = (id) => INJURIES.find((x) => x.id === id) ?? null;
 
 const tiredness = (fatigue) => Math.exp(Math.max(0, fatigue - 28) / 17);
 
-/** 練習1回で怪我をする確率（0〜1）。画面に出す数字と、判定に使う数字は同じもの */
 function injuryRisk({ fatigue, menuId, loadId, age, mul = 1 }) {
   const m = menuById(menuId);
   if (m.fatigue <= 1) return 0;
@@ -6537,15 +5994,12 @@ function rollInjury(rng, fatigue) {
   return { id: kind.id, left: n, total: n };
 }
 
-// ---- 成長 ---------------------------------------------------------------
 
 const SESSION_GAIN = 0.35;
 const STALE = [1, 0.94, 0.84, 0.72, 0.62];
 
-/** 同じ練習を続けると体が慣れて、伸びが鈍る。recent は直近の練習IDの並び */
 const staleness = (recent, menuId) => STALE[Math.min(STALE.length - 1, recent.slice(-5).filter((x) => x === menuId).length)];
 
-/** 1回の練習で各能力がどれだけ伸びるか（選手は書き換えない）。env = {div, clubStr} */
 function sessionGains(p, env, { menuId, loadId, recent = [], mul = 1 }) {
   const m = menuById(menuId);
   const total = SESSION_GAIN * m.gain * loadById(loadId).gain * growthFactor(p, env.div, env.clubStr) * staleness(recent, menuId) * mul;
@@ -6562,7 +6016,6 @@ function addStats(p, gains) {
   for (const [k, v] of Object.entries(gains)) p.stats[k] = clamp(p.stats[k] + v, 20, 99);
 }
 
-/** 逆足の精度を amount だけ伸ばす。うまくなるほど伸びにくい。返り値は {gain:能力値の物差しでの伸び, up:段階が上がったならその段階、でなければ0} */
 function growWeakFoot(p, amount) {
   const [level, was] = [accLevel(p.weak.acc), p.weak.acc];
   p.weak.acc = Math.round(clamp(was + amount * (was < 3 ? 1 : 0.55), 1, 4) * 1000) / 1000;
@@ -6570,14 +6023,12 @@ function growWeakFoot(p, amount) {
   return { gain: accValue(p.weak.acc) - accValue(was), up: now > level ? now : 0 };
 }
 
-/** その練習で、逆足精度が能力値の物差しでいくつ伸びるか（選手は書き換えない） */
 function weakGain(p, { menuId, loadId, recent = [], mul = 1 }) {
   const m = menuById(menuId);
   if (!m.weak) return 0;
   return m.weak * loadById(loadId).gain * (m.other ? staleness(recent, menuId) : 1) * mul * (p.weak.acc < 3 ? 1 : 0.55) * ACC_POINT;
 }
 
-/** いまの状態から無難な練習を選ぶ（おまかせ）。疲れていれば休み、そうでなければポジションの要の能力を伸ばす */
 function suggestSession(p, { weights, recent, fatigue, slotsLeft }) {
   if (fatigue >= 46 || (fatigue >= 34 && slotsLeft === 1)) return { menuId: 'rest', loadId: 'normal' };
   const list = menusFor(p.pos).filter((m) => m.gain > 0 && m.id !== 'tactics' && m.id !== 'weak');
@@ -6589,18 +6040,12 @@ function suggestSession(p, { weights, recent, fatigue, slotsLeft }) {
   return { menuId: best.id, loadId: fatigue < 18 ? 'hard' : fatigue < 38 ? 'normal' : 'light' };
 }
 
-// ---- チーム内の序列 -----------------------------------------------------
 
 const STANDINGS = Object.freeze(['ベンチ外', 'ベンチ', 'ローテ', 'スタメン', 'エース']);
 const STANDING_AT = Object.freeze([0, 22, 44, 62, 82]);
 
-/**
- * チーム内評価 0〜100。
- * gap は「先発の最後の枠にいるライバルの力 − 監督から見た自分の力」（監督の起用判断と同じ物差し）
- */
 const teamRating = (gap) => clamp(62 - gap * 2.5, 0, 100);
 
-/** 評価に合う序列へ、1週間に1段だけ動く。境目で行き来しないよう3点の遊びを持たせる */
 function nextStanding(now, rating, trust) {
   const up = STANDING_AT[now + 1];
   if (up !== undefined && rating >= up && (now + 1 < 4 || trust >= 60)) return now + 1;
@@ -6614,10 +6059,6 @@ function standingFor(rating, trust) {
   return s;
 }
 
-// ---- 監督からの個別ミッション -------------------------------------------
-//
-// kind: 'match' は出場した試合だけ期限が減る / 'train' は練習で進む / 'state' は次の試合を迎えた時点で判定
-// add(x) が1回ぶんの進み具合。need に届けば達成
 
 const mission = (id, text, o) => Object.freeze({
   id, text, kind: 'match', need: 1, span: 1, lines: null, standing: null, tier: 1, trust: 3, sp: 2, ...o,
@@ -6651,27 +6092,18 @@ const MISSIONS = Object.freeze([
 ]);
 const missionDef = (id) => MISSIONS.find((m) => m.id === id) ?? null;
 
-/** けがをしていてもできる練習 */
 const HURT_MENUS = Object.freeze(['rest', 'tactics']);
 
-/** けがをしている間は進めようがない課題か（体を動かす練習でしか進まないもの） */
 const needsHealth = (m) => m.kind === 'train' && !HURT_MENUS.some((menuId) => m.add({ menuId, grade: null }) > 0);
 
-/** 堅実なものと挑戦的なものを1つずつ出し、選手に選ばせる。hurt は、けがをしているか */
 function offerMissions(rng, { line, standing, hurt = false, avoid = [] }) {
   const ok = MISSIONS.filter((m) => !(hurt && needsHealth(m)) && (!m.lines || m.lines.includes(line)) && (!m.standing || (standing >= m.standing[0] && standing <= m.standing[1])));
   const pool = (tier) => { const l = ok.filter((m) => m.tier === tier && !avoid.includes(m.id)); return l.length ? l : ok.filter((m) => m.tier === tier); };
   return [rng.pick(pool(1)).id, rng.pick(pool(2)).id];
 }
 
-/** 受けたミッション。ttl は出場できない週が続いたときに、とがめなしで取り下げるまでの週数 */
 const startMission = (id) => { const d = missionDef(id); return { id, prog: 0, left: d.span, ttl: d.span + 4 }; };
 
-/**
- * 進み具合を更新する。
- * @param ev {type:'train', menuId, grade} / {type:'match', user, role} / {type:'state', fatigue} / {type:'week', hurt}（1週間の終わり。hurt はけがをしていたか）
- * @returns {null|'done'|'fail'|'void'}
- */
 function advanceMission(ms, ev) {
   const d = missionDef(ms.id);
   if (ev.type === 'week') {
@@ -6697,15 +6129,6 @@ Object.assign($out, { MENUS, menusFor, menuGains, menuById, LOADS, loadById, SLO
 
 'js/career/skills.js': ($out) => {
 Object.assign($out, { skillCost, blockReason, learn, collectFx });
-// 特殊スキルの習得ツリーと、その効果をまとめる計算。
-//
-// 効果の行き先
-//   traits … 試合エンジンの選手データ user.traits に足す（shot, power, pass, keep, through, tackle, cut, stamina, clutch, head, call, first, feint）
-//            GKは match/goalie.js が読む save, quick, grip, solo, claim, feed, swift, spot
-//   kick   … キックの補正 user.kick（curlGain, dip, knuckle, aimHelp）。使い方は match/flick-kick.js
-//   feints … 使えるフェイントのID user.feints（scissors, doubletouch, cut, knock は最初から全員が使える）
-//   body   … 試合以外に効くもの（怪我、回復、調子の底、気持ち、信頼）
-//   when   … 条件つきの効果。'sub'=途中出場のとき、'big'=ダービー・古巣戦・昇格がかかる試合など
 
 const LANES = Object.freeze([
   Object.freeze({ id: 'kick', name: 'キック', who: 'FP' }),
@@ -6718,74 +6141,60 @@ const LANES = Object.freeze([
   Object.freeze({ id: 'gfeed', name: '配球', who: 'GK' }),
   Object.freeze({ id: 'body', name: '体と心', who: null }),
 ]);
-/** そのポジションで覚えられる系統 */
 const lanesFor = (pos) => LANES.filter((x) => !x.who || (x.who === 'GK') === (pos === 'GK'));
 
 const skill = (id, lane, name, desc, cost, req, fx, need = null) => Object.freeze({ id, lane, name, desc, cost, req: Object.freeze(req), fx: Object.freeze(fx), need: need && Object.freeze(need) });
 
 const TREE = Object.freeze([
-  // キック：神足の弾道に直接効く
   skill('curve', 'kick', 'コントロールカーブ', 'カーブの曲がり幅が15%増える。', 8, [], { kick: { curlGain: 0.15 }, traits: { shot: 0.02 } }),
   skill('drive', 'kick', 'ドライブシュート', '強く蹴っても、ゴール前で鋭く落ちる。', 10, [], { kick: { dip: 0.35 }, traits: { power: 0.03 } }),
   skill('knuckle', 'kick', '無回転シュート', '曲げずに強く蹴ると、球が不規則に揺れる。', 16, ['drive'], { kick: { knuckle: 1 }, traits: { power: 0.03 } }),
   skill('banana', 'kick', '巻いて落とす', 'さらに大きく曲がり、枠の内側へ落ちる。', 14, ['curve'], { kick: { curlGain: 0.12, dip: 0.2 }, traits: { shot: 0.02 } }),
   skill('fkmaster', 'kick', 'FKの名手', 'FKとPKの狙いが、枠の隅へ少し吸い寄せられる。', 18, ['banana'], { kick: { aimHelp: 0.35 }, traits: { shot: 0.02 } }, { drill: 'curve', grade: 'A', text: 'セットプレー特訓でA以上' }),
-  // 決定機
   skill('onetouch', 'finish', 'ワンタッチシュート', 'ダイレクトで合わせたときのぶれが減る。', 8, [], { traits: { first: 0.35, shot: 0.02 } }),
   skill('header', 'finish', '空中戦', 'ヘディングの競り合いと精度が上がる。', 9, [], { traits: { head: 0.12 } }),
   skill('middle', 'finish', '弾丸ミドル', 'シュートの初速が上がる。', 13, ['onetouch'], { traits: { power: 0.07 } }),
   skill('ice', 'finish', '冷静な仕上げ', 'シュートの精度が上がる。', 16, ['onetouch'], { traits: { shot: 0.06 } }),
-  // 仕掛け
   skill('scissors', 'feint', 'シザース', 'またぎの揺さぶりが大きくなり、奪われにくい。', 6, [], { feints: ['scissors'], traits: { keep: 0.03 }, feint: 0.12 }),
   skill('doubletouch', 'feint', 'ダブルタッチ', '左右への持ち出しが速くなり、奪われにくい。', 9, ['scissors'], { feints: ['doubletouch'], traits: { keep: 0.03 }, feint: 0.08 }),
   skill('roulette', 'feint', 'ルーレット', '寄せられても体を回してかわせる。', 13, ['scissors'], { feints: ['roulette'], traits: { keep: 0.04 } }),
   skill('elastico', 'feint', 'エラシコ', '外へ見せて一瞬で内へ。逆を突く切り札。', 18, ['doubletouch'], { feints: ['elastico'], traits: { keep: 0.05 }, feint: 0.1 }, { drill: 'duel', grade: 'A', text: 'ドリブル特訓でA以上' }),
-  // 動き出し
   skill('linebreak', 'move', 'ラインブレイカー', '裏へ抜ける走り出しが速くなる。', 8, [], { traits: { through: 0.07 } }),
   skill('onetwo', 'move', '阿吽の呼吸', '味方からパスが出てきやすくなる。', 10, ['linebreak'], { traits: { call: 0.2, pass: 0.03 } }),
   skill('supersub', 'move', 'スーパーサブ', '途中出場のとき、能力が6%上がる。', 9, [], { when: { sub: { attr: 0.06, traits: { stamina: 0.15 } } } }),
   skill('bigstage', 'move', '大舞台の男', 'ダービーや昇格がかかる試合で、能力が5%上がる。', 15, ['supersub'], { when: { big: { attr: 0.05, traits: { clutch: 0.04 } } } }),
-  // 守備
   skill('press', 'defend', '囲い込み', 'タックルの成功率が上がる。', 8, [], { traits: { tackle: 0.06 } }),
   skill('sense', 'defend', '先読み', 'パスカットの範囲が広がる。', 10, ['press'], { traits: { cut: 0.12 } }),
   skill('stopper', 'defend', '1対1の壁', 'タックルと空中戦の両方が強くなる。', 15, ['press'], { traits: { tackle: 0.05, head: 0.06 } }),
-  // 体と心
   skill('iron', 'body', '鉄人', '怪我の危険が35%下がる。', 8, [], { body: { injury: 0.65 } }),
   skill('recovery', 'body', '回復力', '休養と自然回復の効きが20%増える。', 11, ['iron'], { body: { recovery: 1.2 } }),
   skill('nerve', 'body', '折れない心', '絶不調にならず、気持ちも落ち込みにくい。', 8, [], { body: { toneFloor: -1, moodLoss: 0.65 } }),
   skill('leader', 'body', 'ロッカーの柱', '監督の信頼が上がりやすくなる。', 15, ['nerve'], { body: { trust: 1.25 } }),
-  // GK：セーブ
   skill('gtip', 'gsave', '指先のひと伸び', '跳んだ手が、少し遠くまで届く。', 8, [], { traits: { save: 0.05 } }),
   skill('greflex', 'gsave', '超反応', '打たれてから体が動きだすまでが、短くなる。', 13, ['gtip'], { traits: { quick: 0.22 } }),
   skill('ggrip', 'gsave', '吸いつく手', '強いシュートも、はじかずにつかめる。', 10, [], { traits: { grip: 3 } }),
   skill('gspot', 'gsave', 'PK職人', 'キッカーの体の向きから、蹴る側を読みやすくなる。', 14, ['gtip'], { traits: { spot: 0.14 } }, { drill: 'save', grade: 'A', text: 'セーブ特訓でA以上' }),
   skill('gstage', 'gsave', '大一番の守護神', 'ダービーや昇格がかかる試合で、能力が5%上がる。', 15, ['ggrip'], { when: { big: { attr: 0.05, traits: { save: 0.03 } } } }),
-  // GK：飛び出し
   skill('gsweep', 'gout', 'スイーパー', '前へ出る足が速くなり、裏の球を先に触れる。', 8, [], { traits: { sweep: 0.08, solo: 0.03 } }),
   skill('gblock', 'gout', '仁王立ち', '1対1で、面を広げて止める力が上がる。', 13, ['gsweep'], { traits: { solo: 0.08 } }),
   skill('gair', 'gout', '制空権', '遠いクロスにも手が届き、こぼしにくい。', 10, [], { traits: { claim: 0.35 } }),
-  // GK：配球
   skill('gpunt', 'gfeed', '低弾道パント', 'パントが低く、遠くまで伸びる。', 9, [], { traits: { feed: 1, pass: 0.04 } }),
   skill('gswift', 'gfeed', '高速リリース', '投げる動作が速くなり、味方の走り出しも早い。', 12, ['gpunt'], { traits: { swift: 0.35, pass: 0.03 } }),
 ]);
-/** そのポジションで覚えられるスキル */
 const treeFor = (pos) => { const lanes = new Set(lanesFor(pos).map((x) => x.id)); return TREE.filter((x) => lanes.has(x.lane)); };
 const skillNode = (id) => TREE.find((s) => s.id === id) ?? null;
 
 const GRADES = 'CBAS';
 const gradeAtLeast = (have, want) => Boolean(have) && GRADES.indexOf(have) >= GRADES.indexOf(want);
 
-/** 1つ覚えるごとに、次から要るポイントが元の1割ずつ増える。1つ目は3割引き、4つ目で元の値になり、そこから先は重くなる */
 const STEP = 0.1;
 const EASY = 3;
 
-/** 習得に使うポイント。near=プレースタイルと相性のよいスキルのID（25%少なく覚えられる）  owned=いま覚えている数 */
 function skillCost(id, near = [], owned = 0) {
   const base = skillNode(id).cost * (1 + STEP * (owned - EASY));
   return Math.ceil(Math.round((near.includes(id) ? base * 0.75 : base) * 100) / 100);
 }
 
-/** 習得できるか。できないときは理由を返す: 'owned' | 'req' | 'need' | 'sp' | null */
 function blockReason(id, { tree, sp, best }, near = []) {
   const n = skillNode(id);
   if (tree.includes(id)) return 'owned';
@@ -6795,18 +6204,16 @@ function blockReason(id, { tree, sp, best }, near = []) {
   return null;
 }
 
-/** 習得する。持っている状態 st = {tree, sp, best} を書き換える */
 function learn(st, id, near = []) {
   const n = skillNode(id);
   if (!n || blockReason(id, st, near) !== null) return false;
   st.sp -= skillCost(id, near, st.tree.length);
-  st.tree = TREE.filter((x) => x.id === id || st.tree.includes(x.id)).map((x) => x.id); // 並びは常に表の順（読み直しても変わらない）
+  st.tree = TREE.filter((x) => x.id === id || st.tree.includes(x.id)).map((x) => x.id);
   return true;
 }
 
 const addTo = (out, src) => { for (const [k, v] of Object.entries(src ?? {})) out[k] = Math.round(((out[k] ?? 0) + v) * 1000) / 1000; };
 
-/** 持っているスキルの効果をまとめる。situation = {sub:boolean, big:boolean} */
 function collectFx(tree, situation = {}) {
   const fx = {
     attr: 0, traits: {}, feint: 0, feints: ['scissors', 'doubletouch', 'cut', 'knock'],
@@ -6841,12 +6248,6 @@ Object.assign($out, { LANES, lanesFor, TREE, treeFor, skillNode, gradeAtLeast })
 
 'js/data/style-maps.js': ($out) => {
 Object.assign($out, { pitchPlan });
-// プレースタイルの見取り図。得意なエリア、動き方、相性のよい特殊スキルをまとめる（性能の数字は styles.js）。
-//
-// 座標は攻撃方向を上とした試合のもの（x=右が＋、-34〜34 / y=相手ゴールが＋52、自分のゴールが-52。単位はメートル）。
-// 左右のあるポジションは右側で書き、左のポジションでは pitchPlan() が裏返す。
-//   zones … よく顔を出す場所 [x, y, 横の半径, 縦の半径, 濃さ0〜1]
-//   moves … 動き方3つ。kind: 'run'=自分の動き 'ball'=ボールの動き 'foe'=相手のボール / path=[始点, 曲げる点, 終点]
 const { POSITIONS } = $use('js/data/positions.js');
 
 const run = (path, text) => Object.freeze({ kind: 'run', path, text });
@@ -6969,7 +6370,6 @@ const PLANS = Object.freeze({
     run([[0, -48], [6, -42], [8, -38]], '味方が下げた球を、足で受けに行く')) },
 });
 
-/** 立ち回りの解説 */
 const ABOUT = Object.freeze({
   hunter: '触る回数は少なくていい。ゴール前の一瞬で仕事を終える、点取り屋。',
   breaker: '走り出しの早さが武器。足を止めない限り、相手の最終ラインは下がり続ける。',
@@ -6991,7 +6391,6 @@ const ABOUT = Object.freeze({
   launcher: '止めた3秒後には、相手のゴール前。攻撃はここから始まる。',
 });
 
-/** 相性のよい特殊スキル（career/skills.js の ID）。少ないスキルポイントで覚えられる */
 const NEAR = Object.freeze({
   hunter: ['onetouch', 'ice', 'header'], breaker: ['linebreak', 'onetouch', 'supersub'], target: ['header', 'middle', 'onetwo'],
   dribbler: ['scissors', 'doubletouch', 'roulette'], crosser: ['curve', 'banana', 'onetwo'], maestro: ['curve', 'onetwo', 'sense'],
@@ -7001,21 +6400,18 @@ const NEAR = Object.freeze({
   tower: ['gair', 'ggrip', 'leader'], launcher: ['gpunt', 'gswift', 'gsweep'],
 });
 
-/** 試合での特長を、遊ぶ人に伝わる言葉にする（styles.js の trait） */
 const TRAIT_TEXT = Object.freeze({
   shot: 'シュートが枠を外れにくい', through: '裏へ走るときが速い', tackle: 'タックルが決まりやすい',
   pass: 'パスがずれにくい', keep: 'ボールを奪われにくい', head: '空中戦に競り勝ちやすい',
   save: '跳んだ手が、少し遠くまで届く', solo: '1対1で足もとへ飛びこむと、奪いやすい', claim: '遠いクロスにも手が届く', feed: 'パントが遠くまで飛ぶ', spot: 'PKで蹴る側を読みやすい',
 });
 
-/** 選択ボタンで2行にするときの区切り（「|」で改行する） */
 const SPLIT = Object.freeze({ hunter: 'ゴール|ハンター', breaker: 'ライン|ブレイカー', target: 'ポスト|プレーヤー', box: 'ボックス・|トゥ・ボックス', overlap: '攻撃的|サイドバック', libero: 'ビルド|アップ型', sweeper: 'スイーパー|GK', spotkeeper: 'PK|ストッパー', tower: 'ハイボール|ハンター', launcher: '起点型|GK' });
 const linesOf = (style) => (SPLIT[style.id] ?? style.name).split('|');
 
 const aboutOf = (style) => ABOUT[style] ?? '';
 const nearSkills = (style) => NEAR[style] ?? [];
 
-/** ポジションに合わせた見取り図。左のポジションでは左右を裏返す */
 function pitchPlan(style, pos) {
   const list = PLANS[style];
   if (!list) return null;
@@ -7029,9 +6425,7 @@ Object.assign($out, { TRAIT_TEXT, linesOf, aboutOf, nearSkills });
 
 'js/data/drills.js': ($out) => {
 Object.assign($out, { gradeOf });
-// 実技特訓の名前、ランクの境目、報酬。ルールそのものは drill/rules.js、伸びへの反映は career/life.js が受け持つ。
 
-/** 試合と同じ操作で行う特訓（drill/field.js）は、8つの課題に1つ100点。最後の1つは2倍 */
 const field = (id, name, lead, grades) => Object.freeze({ id, name, lead, balls: 8, field: true, grades: Object.freeze(grades) });
 
 const DRILLS = Object.freeze({
@@ -7046,14 +6440,12 @@ const DRILLS = Object.freeze({
   save: Object.freeze({ id: 'save', name: 'シュートストップ特訓', lead: 'コースと曲がりを読んで、跳ぶ', balls: 8, grades: Object.freeze({ S: 1150, A: 720, B: 330 }) }),
 });
 
-/** テクニカル操作のセットプレー特訓は、フリックで蹴るFK（drill/rules.js の CurveDrill） */
 const FLICK_FK = Object.freeze({ id: 'curve', name: 'カーブ＆FK特訓', lead: '壁の向こうの的を、曲げて射抜く', balls: 8, grades: Object.freeze({ S: 1150, A: 680, B: 320 }) });
 
 function gradeOf(kind, score, { grades: g } = DRILLS[kind]) {
   return score >= g.S ? 'S' : score >= g.A ? 'A' : score >= g.B ? 'B' : 'C';
 }
 
-/** ランクごとの報酬。xp は練習の伸びに掛ける倍率、sp はスキルポイント（週の最初の特訓だけ） */
 const REWARDS = Object.freeze({
   S: Object.freeze({ xp: 1.9, sp: 2, trust: 1.2, label: '完璧' }),
   A: Object.freeze({ xp: 1.55, sp: 1, trust: 0.6, label: '見事' }),
@@ -7066,7 +6458,6 @@ Object.assign($out, { DRILLS, FLICK_FK, REWARDS, AUTO_REWARD });
 
 'js/clubpack/kit/spec.js': ($out) => {
 Object.assign($out, { resolveKit, kitColors, kitDistance, chooseKits, keeperSides });
-// ユニフォームの色の決まり。どの服を着るか、画面で使う代表色は何か。描画はしないので、キャリアや試合の計算からも使える。
 const { getClubMaster } = $use('js/clubpack/data/clubs-master.js');
 const { colorDistance, darken, mix, readableOn } = $use('js/clubpack/kit/palette.js');
 
@@ -7075,10 +6466,8 @@ const KEEPER_SIDE = /^gk[0-7]$/;
 
 const GK_POOL = ['#f2e205', '#19c3a6', '#ff6a13', '#b7f34a', '#c9a6ff', '#ff5fa2', '#9aa3ad', '#2fd2ff'];
 
-/** 渡した色のどれとも似ていない順に並べた、ゴールキーパーの色の番号 */
 const keeperOrder = (against) => GK_POOL.map((c, i) => [i, Math.min(...against.map((x) => colorDistance(c, x)))]).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([i]) => i);
 
-/** ゴールキーパーの服。side が 'gk' なら、自分のクラブのホームともアウェイとも似ていない色にする */
 function keeperKit(club, side) {
   const chosen = Number(side.slice(2));
   const best = GK_POOL[side === 'gk' ? keeperOrder([club.kits.home.body, club.kits.home.shorts, club.kits.away.body])[0] : chosen];
@@ -7086,7 +6475,6 @@ function keeperKit(club, side) {
   return { body: best, pattern: { type: 'shards', colors: [darken(best, 0.16)], n: 5, seed: club.id, a: 0.9 }, sleeve: best, cuff: dark, collar: dark, side: dark, number: dark, shorts: dark, shortsTrim: best, socks: best, socksTrim: dark };
 }
 
-/** 省略された項目を補った、描画用の完全な仕様 */
 function resolveKit(clubId, side = 'home') {
   const club = getClubMaster(clubId);
   if (!KIT_SIDES.includes(side) && !KEEPER_SIDE.test(side)) throw new RangeError(`ユニフォームの種類は home / away / gk です: ${String(side)}`);
@@ -7119,7 +6507,6 @@ function resolveKit(clubId, side = 'home') {
   };
 }
 
-/** 画面のUI（レーダー、スコア表示など）で使う代表色 */
 function kitColors(clubId, side = 'home') {
   const k = resolveKit(clubId, side);
   const first = Array.isArray(k.pattern) ? k.pattern[0] : k.pattern;
@@ -7130,30 +6517,21 @@ function kitColors(clubId, side = 'home') {
   });
 }
 
-/** 2色がほぼ同じ面積で並ぶ柄。遠くからは、どちらの色にも見える */
 const TWO_TONE = Object.freeze(['stripes', 'edgedStripes', 'halves', 'quarters', 'hoops', 'check']);
 
-/**
- * 2チームの服の見分けやすさ。胴を重く、パンツとソックスを軽く見る。
- * 胴は、いちばん近い色どうしの差を中心に、遠目に混ざって見える色の差も足して見る。
- * 混ざった色だけで比べると、「青の無地」と「青と黒の縦縞」のように同じ色を持つ服を見落とすため。
- */
 function kitDistance(aId, aSide, bId, bSide) {
   const a = kitColors(aId, aSide);
   const b = kitColors(bId, bSide);
   const two = (c) => TWO_TONE.includes(c.kit);
   const blend = (c) => (two(c) ? mix(c.shirt, c.trim, 0.42) : c.shirt);
   const tones = (c) => (two(c) ? [c.shirt, c.trim] : [c.shirt]);
-  // どちらかの主な色が、相手の服のどこかと近いか（差し色どうしの一致は気にしない）
   const nearest = Math.min(...tones(b).map((x) => colorDistance(a.shirt, x)), ...tones(a).map((x) => colorDistance(x, b.shirt)));
   const body = colorDistance(blend(a), blend(b)) * 0.3 + nearest * 0.7;
   return body * 0.74 + colorDistance(a.shorts, b.shorts) * 0.16 + colorDistance(a.socks, b.socks) * 0.1;
 }
 
-/** これより差が小さければ、アウェイ側が着替える */
 const CLASH = 235;
 
-/** 対戦する2クラブが着る服を決める。色が似ていれば、アウェイ側がセカンドを着る。それでも似ているときは、ホーム側も着替えて一番差の大きい組にする */
 function chooseKits(homeId, awayId) {
   const pair = (home, away) => ({ home, away, distance: kitDistance(homeId, home, awayId, away) });
   const plain = pair('home', 'home');
@@ -7163,7 +6541,6 @@ function chooseKits(homeId, awayId) {
   return [plain, change, pair('away', 'home')].sort((x, y) => y.distance - x.distance)[0];
 }
 
-/** 1試合の両チームのゴールキーパーの服。フィールドの選手とも、相手のゴールキーパーとも見分けられる色にする */
 function keeperSides(kits) {
   const used = kits.flatMap((k) => [k.shirt, k.trim]);
   const first = keeperOrder(used)[0];
@@ -7175,7 +6552,6 @@ Object.assign($out, { KIT_SIDES });
 
 'js/career/lineup.js': ($out) => {
 Object.assign($out, { userMatchPlayer, pickKits, buildMatchSetup, buildPracticeSetup });
-// キャリアの状態から、試合エンジンに渡すチーム設定を作る
 const { Rng } = $use('js/core/rng.js');
 const { clamp, colorDistance, inkOn, luminance } = $use('js/core/util.js');
 const { FORMATIONS, formationFor, isKeeper } = $use('js/data/positions.js');
@@ -7195,7 +6571,6 @@ function toMatchPlayer(seed, clubId, sp, lift = 0) {
   };
 }
 
-/** GKの8能力を、試合エンジンが全員に使う8能力へ直す（セーブの計算は、もとの6能力 gk をそのまま使う） */
 const keeperAttrs = (s) => ({
   spd: s.spd, sho: s.kic - 22, pas: s.kic, dri: s.cat * 0.4 + s.spd * 0.6 - 10,
   def: s.sav * 0.42 + s.ref * 0.28 + s.cat * 0.15 + s.one * 0.15 + 4, phy: s.air, sta: 80, men: s.men,
@@ -7211,11 +6586,9 @@ function userMatchPlayer(p) {
   };
 }
 
-/** クラブカラーだけから作るユニフォーム（実在のデザインを持たないクラブ用） */
 const plainKit = (c) => ({ shirt: c.c1, trim: c.c2, shorts: c.shorts, kit: c.kit, ink: inkOn(c.c1), side: 'home' });
 const realKit = (id, side) => ({ ...kitColors(id, side), side });
 
-/** 対戦する2クラブの服。色が近いときは、アウェイ側がセカンドユニフォームを着る。返り値は [ホーム, アウェイ] */
 function pickKits(home, away) {
   if (isReal(home.id) && isReal(away.id)) {
     const side = chooseKits(home.id, away.id);
@@ -7230,10 +6603,6 @@ function pickKits(home, away) {
   return [h, a];
 }
 
-/**
- * @param fixture {home, away} クラブID
- * @returns エンジン設定。teams[0]が常に自分のクラブ（画面の上へ攻める）
- */
 function buildMatchSetup(c, fixture, sel, seedTag) {
   const mine = c.clubId;
   const opp = fixture.home === mine ? fixture.away : fixture.home;
@@ -7255,15 +6624,12 @@ function buildMatchSetup(c, fixture, sel, seedTag) {
   me.kit = isHome ? hk : ak;
   them.kit = isHome ? ak : hk;
 
-  // 自分が入る枠：同じポジションのうち序列が一番下の先発
   let slot = -1;
   me.slots.forEach((s, i) => {
     if (s.pos === c.player.pos && (slot < 0 || me.players[i].ovr < me.players[slot].ovr)) slot = i;
   });
   const user = userMatchPlayer(c.player);
   if (sel.role === 'start') {
-    // 新人が主力の代わりに入る分の戦力差は、味方10人が少しずつ補う（出場するほどチームが負ける、を防ぐ）。
-    // 基礎の1.2は、検証用の自動プレーで「出場しない試合」と勝点が並ぶように決めた値
     const lift = 1.2 + clamp((me.players[slot].ovr - playerOvr(c.player)) / 10, 0, 1.6);
     const { eleven } = pickEleven(squadOf(c, mine), me.slots);
     me.players = eleven.map((x) => toMatchPlayer(c.seed, mine, x, lift));
@@ -7272,15 +6638,9 @@ function buildMatchSetup(c, fixture, sel, seedTag) {
   return { teams: [me, them], isHome, userSlot: slot, user, seed: Rng.from('match', c.seed, c.year, c.round, seedTag, c.clubId).s };
 }
 
-/** 特訓で、できない理由が「能力の低さ」にならないように、これより下の能力は、特訓の間だけここまで上げる（走る速さは本人のまま） */
 const DRILL_FLOOR = Object.freeze({ sho: 80, pas: 80, dri: 80, def: 88, phy: 76, men: 78 });
-/** GKの6能力の分 */
 const KEEPER_FLOOR = Object.freeze({ sav: 78, ref: 78, cat: 82, air: 84, one: 88, kic: 80 });
 
-/**
- * 試合の操作で行う特訓（drill/field.js）の顔ぶれ。自分のクラブの紅白戦で、teams[0] に自分がいる。
- * @returns buildMatchSetup と同じ形のエンジン設定
- */
 function buildPracticeSetup(c) {
   const club = getClub(c.clubId);
   const form = formationFor(club.form, c.player.pos);
@@ -7298,22 +6658,12 @@ function buildPracticeSetup(c) {
 },
 
 'js/data/life-events.js': ($out) => {
-// 週の合間に起きる出来事と、試合後の取材。文章と条件と効果だけを置く。
-//
-// effect のキー
-//   trust 監督の信頼 / fans ファン人気 / mood メンタル / fame 知名度 / tone 調子 / fatigue 疲労（＋で疲れる） / sp スキルポイント
-//   stat {能力: 増減} / rival ライバルとの差 / rumor 移籍の噂の熱さ / stake 次の試合にかける気持ち / nt 代表の段階 / persona 発言の印象（＋で強気）
-// when(x) の x.gk は、自分がゴールキーパーのとき true。フィールドの選手にしか合わない出来事は、GKには出さない
-// x.injured はけが中、x.fit はけがも出場停止もなく試合に出られるとき true
-// text と reply の {club} {opp} {derby} {rival} {name} {town} {suitor} {div} は表示のときに置き換える。
 
 const c = (label, effect, reply, quote = null) => Object.freeze({ label, effect: Object.freeze(effect), reply, quote });
 const ev = (id, group, who, text, when, choices, weight = 1) => Object.freeze({ id, group, who, text, when, choices: Object.freeze(choices), weight });
 
-// ---- 週のはじめに起きること ---------------------------------------------
 
 const SCENES = Object.freeze([
-  // ダービー前
   ev('derby_top', 'derby', '広報', '今週は{derby}です。練習場にもう横断幕が張られていますよ。サポーターへ一言もらえますか。', (x) => x.derby?.heat === 3, [
     c('必ず勝って、一緒に歌う', { fans: 5, stake: 2, persona: 2 }, '動画は一晩で広まった。もう後には引けない。', '必ず勝って、一緒に歌う'),
     c('90分、ひたすら走ります', { fans: 2, trust: 2, stake: 1 }, '監督が動画を見て「それでいい」と言った。', '90分、ひたすら走る'),
@@ -7323,13 +6673,11 @@ const SCENES = Object.freeze([
     c('全部食べて、勝ってきます', { mood: 5, fans: 2, fatigue: 3, stake: 1 }, '店を出ると、知らない人にも背中を叩かれた。', '全部食べて勝つ'),
     c('半分だけ。体を軽くしたいので', { trust: 1, fatigue: -4 }, '「プロだねえ」と、ご主人は笑った。'),
   ]),
-  // 古巣対決
   ev('ex_club', 'ex', '記者', '次は古巣の{opp}戦ですね。どんな気持ちで迎えますか。', (x) => x.exClub, [
     c('成長した姿を見せたい', { fans: 2, mood: 3, stake: 2 }, '古巣の先輩から「楽しみにしてる」と連絡が来た。', '成長した姿を見せる'),
     c('感謝しかありません', { fame: 3, mood: 4, persona: -2 }, '古巣のサポーターからも、温かい言葉が届いた。', '古巣には感謝しかない'),
     c('手放したことを後悔させる', { fans: 5, fame: 4, stake: 3, persona: 3, trust: -1 }, '記事は大きく載った。相手もきっと読んでいる。', '後悔させる'),
   ]),
-  // ライバル
   ev('rival_ahead', 'rival', 'コーチ', '同じポジションの{rival}が、練習で抜群の動きを見せている。お前はどうする。', (x) => x.rival && x.rival.lead < 0, [
     c('居残りで差を埋めます', { fatigue: 8, rival: 2, stat: { men: 0.25 }, trust: 1 }, '照明が落ちるまで、2人とも帰らなかった。'),
     c('動きを間近で見て盗みます', { rival: 1, stat: { dri: 0.15, pas: 0.15 } }, '隣で見ると、最初の1歩が違った。'),
@@ -7347,7 +6695,6 @@ const SCENES = Object.freeze([
     c('全部教える', { trust: 3, mood: 3, rival: -1 }, '監督は遠くから、そのやりとりを見ていた。'),
     c('それは秘密だ', { rival: 1, mood: 2, persona: 1 }, '「だよな」と笑って、また走っていった。'),
   ]),
-  // 代表
   ev('nt_youth', 'nt', '強化担当', '年代別代表の候補に入ったと連絡があった。合宿に参加するか。', (x) => !x.injured && x.nt === 0 && x.age <= 22 && x.break && x.ovr >= 60 && x.avg >= 6.4 && x.apps >= 3, [
     c('行かせてください', { nt: 1, fame: 10, mood: 6, fatigue: 9, stat: { men: 0.4 } }, '胸のエンブレムが違うだけで、背筋が伸びた。', '日の丸を背負う'),
     c('いまはクラブに集中します', { trust: 5, fans: 4 }, 'サポーターは、その決断を忘れない。', 'いまはクラブに集中する'),
@@ -7364,7 +6711,6 @@ const SCENES = Object.freeze([
     c('問題ありません', { nt: 3, fame: 18, fatigue: 14, stat: { men: 0.4 } }, '夜の便で発ち、試合に出て、朝の便で帰ってきた。', '代表でも結果を出す'),
     c('今回は体を優先します', { trust: 4, mood: -2, fatigue: -6 }, 'テレビの前で、国歌を聞いた。'),
   ], 3),
-  // 移籍の噂
   ev('rumor_up', 'rumor', '代理人', '{suitor}が関心を示している。まだ正式な話ではないが、記者がかぎつけた。', (x) => Boolean(x.suitor) && !x.suitorAbroad, [
     c('いまのクラブで結果を出す', { trust: 4, fans: 5, rumor: 1 }, 'ゴール裏に「ありがとう」の幕が出た。', 'このクラブで結果を出す'),
     c('コメントは控えます', { rumor: 2, fame: 3 }, '翌日の記事には「否定せず」と書かれた。', 'コメントは控える'),
@@ -7375,7 +6721,6 @@ const SCENES = Object.freeze([
     c('夢でした。全力で見せる', { rumor: 4, stake: 2, fame: 10, fans: -2 }, '夜中に、欧州リーグの映像を見返した。', '欧州は子どもの頃からの夢'),
     c('いまは断ってほしい', { trust: 5, fans: 7, rumor: -3 }, 'クラブの会長から、短い礼の電話があった。', 'いまはこのクラブで戦う'),
   ], 1.6),
-  // 序列の変化
   ev('stand_starter', 'standing', '監督', '次もお前で行く。もう試しているわけじゃない。', (x) => x.fit && x.standingUp && x.standing === 3, [
     c('期待に応えます', { trust: 2, mood: 5 }, 'ロッカーの場所が、少しだけ真ん中に寄った。'),
     c('もっと要求してください', { trust: 4, mood: 2, fatigue: 3 }, '「言ったな」と、監督は初めて歯を見せて笑った。'),
@@ -7392,13 +6737,11 @@ const SCENES = Object.freeze([
     c('必ず取り返します', { mood: -2, stat: { men: 0.4 }, trust: 1 }, '夜、映像を見返した。空いている場所が、いくつも映っていた。'),
     c('理由を教えてください', { trust: 2, stat: { pas: 0.2, def: 0.2 } }, '監督は紙に3つだけ書いて渡した。'),
   ], 5),
-  // 怪我
   ev('injured_news', 'injury', 'トレーナー', '焦る気持ちはわかる。でも、いま無理をすると長引く。', (x) => x.injured, [
     c('体の使い方から見直す', { mood: 2, stat: { men: 0.3, phy: 0.15 } }, '歩き方を変えるだけで、痛みは違った。'),
     c('仲間の試合を分析する', { trust: 3, stat: { pas: 0.2, def: 0.2 } }, 'ベンチの裏で書いたメモは、監督にも渡した。'),
     c('正直、きついです', { mood: 5 }, '「それを言えるなら大丈夫だ」と、肩を貸してくれた。'),
   ], 2),
-  // 日常
   ev('spike', 'daily', 'スパイクメーカーの担当者', '新しいモデルを試してもらえませんか。合えば、契約の話もしたいんです。', (x) => x.fame >= 15 && !x.gk, [
     c('軽さを重視したモデル', { stat: { spd: 0.35 }, fame: 3 }, '最初の3歩が、はっきり違った。'),
     c('芯で捉えやすいモデル', { stat: { sho: 0.35 }, fame: 3 }, '乾いた音がして、ネットが揺れた。'),
@@ -7469,8 +6812,6 @@ const SCENES = Object.freeze([
   ], 1.4),
 ]);
 
-// ---- 試合後の取材 -------------------------------------------------------
-// tone: humble=謙虚 / bold=強気 / team=仲間 / calm=冷静。見出しと反応の書き分けに使う
 
 const a = (tone, label, effect, reply) => Object.freeze({ tone, label, effect: Object.freeze(effect), reply, quote: label });
 const iv = (id, rank, when, text, choices) => Object.freeze({ id, group: 'press', who: '取材エリアの記者', rank, when, text, choices: Object.freeze(choices) });
@@ -7553,7 +6894,6 @@ const INTERVIEWS = Object.freeze([
     a('humble', '呼ばれる準備を続けます', { trust: 2, mood: -1 }, '試合後のピッチを、1人で10周走った。'),
     a('bold', '出れば変えられる自信がある', { fans: 3, mood: 2, trust: -1, persona: 2 }, '記事は小さかったが、監督は切り抜いていた。'),
   ]),
-  // 昇格プレーオフ。勝点も次の節もないので、リーグ戦とは別の言葉にする
   iv('poup', 4, (m) => m.cup === 'final' && m.through && m.minutes > 0, '昇格を決めました。いまの気持ちを聞かせてください。', [
     a('team', '全員でつかんだ昇格です', { trust: 2, mood: 3 }, 'ロッカールームの歌は、廊下の端まで聞こえた。'),
     a('bold', '上でも、やることは同じ', { fans: 3, mood: 2, persona: 1 }, '記者たちの手が、いっせいに動いた。'),
@@ -7587,33 +6927,20 @@ Object.assign($out, { SCENES, INTERVIEWS });
 },
 
 'js/config.js': ($out) => {
-// ゲームの名前はここだけで決める。画面・看板・README以外の表示は、すべてこの値を読む。
 const GAME = Object.freeze({
-  /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
-  /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.15',
-  /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
+  version: '2.15.1',
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
-  /** ロゴの上と看板に添える英字 */
   sub: 'ONE PLAYER, ONE LIFE',
-  /** 試合の翌日に出る新聞の名前 */
   paper: 'イレブンスポーツ',
 });
 Object.assign($out, { GAME });
 },
 
 'js/data/life-press.js': ($out) => {
-// スポーツ紙風の見出しと、サポーターのSNS風の反応。文章だけを置く。
-// 紙名とアカウント名はすべて架空。{} の中は表示のときに置き換える。
-//   {saves} セーブ / {bigSaves} 決定機の阻止 / {conceded} 失点
-//   {shift} 出場のしかた（フル出場・先発60分・途中出場26分） / {seasonGoals} 今季の得点
-//   {up} 昇格プレーオフで目指すカテゴリ（J1・J2）
-//   {name} 選手名 / {club} クラブ / {opp} 相手 / {score} スコア / {rate} 採点 / {goals} 得点 / {assists} / {min} 出場時間 / {derby} / {quote} 取材での一言 / {div}
 
 const { GAME } = $use('js/config.js');
 
-/** 扱いの大きさ。J3は地域面の囲み、J2は中面の準トップ、J1は一面 */
 const PAPERS = Object.freeze([
   Object.freeze({ size: 'front', paper: GAME.paper, page: '一面', reach: 2600, posts: 6, crowd: '全国' }),
   Object.freeze({ size: 'inner', paper: GAME.paper, page: '{div}面', reach: 340, posts: 4, crowd: '地方' }),
@@ -7621,15 +6948,8 @@ const PAPERS = Object.freeze([
   Object.freeze({ size: 'front', paper: GAME.paper, page: '欧州特報', reach: 5200, posts: 6, crowd: '世界' }),
 ]);
 
-/**
- * 見出し1組。pose は紙面の調子（joy=歓喜 / calm=落ち着き / down=失意）、deck は大見出しの横に付く脇見出し、subs は記事の中の、自分についての1文。
- * shots は一面の写真の候補（view3d/press-shots.js の名前）。'win'・'play'・'lose' は、下の SHOT_SETS から選ぶ。
- * mains は短いほど大きく組める（縦組み。8文字までが目安）。途中で切れて見える言い方にしない。
- * mains の言葉は、引き継ぎコードの表（save/transfer-dict.js）にあるものほど、コードが短く済む
- */
 const h = (id, rank, pose, when, mains, deck, shots, subs) => Object.freeze({ id, rank, pose, when, mains: Object.freeze(mains), deck, shots: Object.freeze(shots.split(' ')), subs: Object.freeze(subs) });
 
-/** 上から順ではなく rank の高いものを優先する */
 const HEADLINES = Object.freeze([
   h('hat', 99, 'joy', (m) => m.goals === 3, ['止まらない3発', '独り舞台', '試合球は俺だ'], '{goals}得点の大暴れ', 'ballhold', ['{name}がハットトリックを達成した。採点{rate}。']),
   h('hatmore', 99, 'joy', (m) => m.goals > 3, ['独り舞台', '試合球は俺だ'], '{goals}得点の大暴れ', 'ballhold', ['{name}が1人で{goals}得点を挙げた。採点{rate}。']),
@@ -7667,7 +6987,6 @@ const HEADLINES = Object.freeze([
   h('draw', 10, 'calm', () => true, ['痛み分け', '勝点1'], '{shift}', 'play', ['{name}は{shift}。採点{rate}。']),
 ]);
 
-/** 出場しなかったとき。写真に写るのは、その日の味方 */
 const HEADLINES_OFF = Object.freeze([
   h('off_up', 6, 'calm', (m) => m.cup === 'final' && m.through, ['昇格だ', '扉は開いた'], '{up}への切符', 'win', ['{name}の出番はなかった。']),
   h('off_next', 5, 'calm', (m) => m.cup === 'sf' && m.through, ['決勝へ', '夢まであと1つ'], '準決勝を突破', 'win', ['{name}の出番はなかった。']),
@@ -7677,21 +6996,17 @@ const HEADLINES_OFF = Object.freeze([
   h('off_draw', 1, 'calm', () => true, ['勝点1'], '{opp}と分ける', 'dribble pass', ['{name}はピッチの外から見届けた。']),
 ]);
 
-/** けがや出場停止で、はじめから出られなかった日の、自分についての1文（上の subs の代わり） */
 const ABSENT = Object.freeze({ injury: '{name}はけがのため、メンバーから外れた。', ban: '{name}は出場停止で、スタンドから見守った。' });
 
-/** 写真の候補の組。play は、守る位置によって変わる */
 const SHOT_SETS = Object.freeze({
   win: Object.freeze(['roar', 'finger', 'wings']), lose: Object.freeze(['hands', 'knees', 'alone']),
   play: Object.freeze({ GK: Object.freeze(['dive', 'claim', 'clutch']), DF: Object.freeze(['tackle', 'header', 'pass']), MF: Object.freeze(['dribble', 'pass', 'tackle']), FW: Object.freeze(['dribble', 'strike', 'header']) }),
 });
 
-/** 写真の場面を使ってよい条件。書いていない場面は、いつでも使える。strike はシュート、hands と knees は、奥で相手が喜んでいる */
 const SHOT_NEEDS = Object.freeze({ strike: (m) => m.shots > 0 || m.goals > 0, hands: (m) => m.lost, knees: (m) => m.lost });
 
 const t = (when, kicker, lead) => Object.freeze({ when, kicker, lead });
 
-/** 試合の結果を伝える言葉。kicker は写真の左上の横見出し、lead は記事の書き出し（{league} 第○節 / {day} 日 / {stadium}）。上から順に、はじめに当てはまるものを使う */
 const RESULTS = Object.freeze([
   t((m) => m.cup && m.through && !m.won, '{club}、引き分けで突破', '{club}は{opp}と{score}で引き分け、年間順位で上回って勝ち抜けた。'),
   t((m) => m.cup && !m.through && !m.lost, '{club}、引き分けで敗退', '{club}は{opp}と{score}で引き分け、年間順位の差で勝ち抜けを逃した。'),
@@ -7709,7 +7024,6 @@ const QUOTE = '試合後は「{quote}」と話した。';
 
 const p = (when, text) => Object.freeze({ when, text });
 
-/** サポーターの反応。mood: good / bad / fun。hot は、自分の名前がトレンドに入った日 */
 const POSTS = Object.freeze({
   good: Object.freeze([
     p((m) => m.cup === 'final' && m.through, '{up}だ。{club}が{up}で戦うんだ。何回でも言いたい'),
@@ -7770,8 +7084,6 @@ Object.assign($out, { PAPERS, HEADLINES, HEADLINES_OFF, ABSENT, SHOT_SETS, SHOT_
 
 'js/career/events.js': ($out) => {
 Object.assign($out, { pickScene, pickInterview, applyEffect, settleStake, pressShot, makePress, pressImpact });
-// 日常・キャリアの出来事、試合後の取材、記事と反応の生成。
-// 文章は data/ にあり、ここは「いつ、どれを、どう反映するか」だけを決める。
 const { clamp } = $use('js/core/util.js');
 const { Rng } = $use('js/core/rng.js');
 const { SCENES, INTERVIEWS } = $use('js/data/life-events.js');
@@ -7782,11 +7094,9 @@ const fill = (text, words) => text.replace(/\{(\w+)\}/g, (m, k) => (words[k] ===
 
 const sceneById = (id) => SCENES.find((s) => s.id === id) ?? INTERVIEWS.find((s) => s.id === id) ?? null;
 
-/** 種類ごとの起こりやすさ。日常の出来事だけは「何も起きない週」を残す */
 const GROUP_CHANCE = Object.freeze({ standing: 1, nt: 0.85, derby: 1, ex: 1, injury: 0.7, rumor: 0.5, rival: 0.3, daily: 0.34 });
 const ORDER = Object.freeze(['standing', 'nt', 'derby', 'ex', 'injury', 'rumor', 'rival', 'daily']);
 
-/** 今週の出来事を1つ選ぶ。何もなければ null。seen は最近起きたIDの並び */
 function pickScene(rng, x, seen) {
   for (const group of ORDER) {
     const list = SCENES.filter((s) => s.group === group && s.when(x) && (group === 'standing' || !seen.includes(s.id)));
@@ -7795,7 +7105,6 @@ function pickScene(rng, x, seen) {
   return null;
 }
 
-/** 取材が来るか。注目度の高いカテゴリほど来やすく、目立った日は必ず来る */
 function pickInterview(rng, m) {
   const list = INTERVIEWS.filter((s) => s.when(m));
   if (!list.length || m.role === 'out') return null;
@@ -7805,7 +7114,6 @@ function pickInterview(rng, m) {
   return rng.pick(list.filter((s) => s.rank === top)).id;
 }
 
-/** 効果を反映して、画面に出す変化の一覧を返す。st = {player, life} */
 function applyEffect({ player: p, life }, f, fx) {
   const out = [];
   const put = (label, v, good = v > 0) => { if (v) out.push({ label, up: v > 0, good }); };
@@ -7825,13 +7133,12 @@ function applyEffect({ player: p, life }, f, fx) {
   if (f.stake) life.stake = clamp(life.stake + f.stake, 0, 4);
   if (f.nt !== undefined) { if (f.nt === 3) life.caps++; life.nt = Math.max(life.nt, f.nt); }
   if (f.persona) life.persona = clamp(life.persona + f.persona, -20, 20);
-  const gains = {}; // GKのときは、近いGKの能力へ読みかえる。同じ能力に重なったら足し合わせる
+  const gains = {};
   for (const [k, v] of Object.entries(f.stat ?? {})) { const to = statFor(p.pos, k); gains[to] = (gains[to] ?? 0) + v; }
   for (const [k, v] of Object.entries(gains)) { p.stats[k] = clamp(p.stats[k] + v, 20, 99); put(k === 'men' ? '精神力' : STAT_LABEL[k], v); }
   return out;
 }
 
-/** 気持ちを賭けた試合（ダービーなど）の後始末。約束を守れたかで人気が動く */
 function settleStake(life, m) {
   if (!life.stake) return null;
   const s = life.stake;
@@ -7842,32 +7149,17 @@ function settleStake(life, m) {
   return null;
 }
 
-// ---- 記事と反応 ---------------------------------------------------------
 
-/** その試合でいちばん大きく扱う見出し */
 const headlineFor = (m) => (m.minutes > 0 ? HEADLINES : HEADLINES_OFF).filter((x) => x.when(m)).sort((a, b) => b.rank - a.rank)[0];
 
-/** 出場のしかた */
 const shiftOf = (m) => (m.role === 'bench' ? `途中出場${m.minutes}分` : m.minutes >= 90 ? 'フル出場' : `先発${m.minutes}分`);
 
-/**
- * 一面の写真に選ぶ場面。見出しと、守る位置と、試合の中身で決まる。取材の答えには左右されないので、試合が終わった直後に撮れる
- * @param m describeMatch() の返り値  @param seed 試合ごとの数（同じ試合なら同じ写真になる）
- * @returns {{shot: string, down: boolean, off: boolean}} shot は view3d/press-shots.js の名前。off は、自分が出場せず、味方が写るか
- */
 function pressShot(m, seed) {
   const { shots, pose } = headlineFor(m);
   const list = shots.flatMap((x) => (x === 'play' ? SHOT_SETS.play[m.line] : SHOT_SETS[x] ?? x));
   return { shot: Rng.from('press-shot', seed).pick(list.filter((x) => SHOT_NEEDS[x]?.(m) ?? true)), down: pose === 'down', off: !(m.minutes > 0) };
 }
 
-/**
- * 試合の翌日の紙面を作る。
- * @param m     describeMatch() の返り値
- * @param words 置き換える言葉
- * @returns {size, paper, page, main, deck, kicker, lead, sub, quote, pose, posts:[{who, text, likes, mood}], trend, reach}
- *   main=大見出し deck=脇見出し kicker=横見出し。lead（試合の結果。{league}{day}{stadium} は画面が埋める）→ sub（自分の働き）→ quote（取材での一言。なければ空）の順に記事になる
- */
 function makePress(rng, m, said, { fans, fame, persona }) {
   const paper = PAPERS[m.div];
   const words = { ...said, shift: shiftOf(m) };
@@ -7889,7 +7181,6 @@ function makePress(rng, m, said, { fans, fame, persona }) {
     const first = POSTS[mood].filter((x) => x.when(talk) && !used.has(x.text));
     const pool = first.length ? first : POSTS.fun.filter((x) => x.when(talk) && !used.has(x.text));
     if (!pool.length) break;
-    // その試合ならではの一言（条件の厳しいもの）が先に出るよう、配列の前のほうを選びやすくする
     const t = rng.weighted(pool, (x) => 1 / (2 + pool.indexOf(x)));
     used.add(t.text);
     const likes = Math.round(paper.reach * excite * (1 + fame / 160) * Math.exp(rng.gauss(-0.4, 0.7)) * (mood === 'fun' ? 0.6 : 1));
@@ -7901,7 +7192,6 @@ function makePress(rng, m, said, { fans, fame, persona }) {
     pose: pick.pose, posts, trend, crowd: paper.crowd, reach: Math.round(paper.reach * excite * (1 + fame / 160) * 14), persona };
 }
 
-/** 記事の熱に応じて動く人気と知名度 */
 function pressImpact(m) {
   if (m.minutes <= 0) return { fans: m.won ? 0.3 : 0, fame: 0 };
   const v = m.goals * 2.2 + m.assists * 1.2 + (m.line === 'GK' ? m.bigSaves * 0.7 + (m.conceded === 0 && m.minutes >= 60 ? 1.2 : 0) : 0) + (m.rating - 6.2) * 1.8 + (m.won ? 0.8 : m.lost ? -0.6 : 0) - (m.red ? 4 : 0);
@@ -7912,20 +7202,6 @@ Object.assign($out, { fill, sceneById });
 
 'js/career/life.js': ($out) => {
 Object.assign($out, { validateLife, ensureLife, rivalInfo, fixtureInfo, wordsOf, openWeek, weekView, currentScene, resolveScene, acceptMission, learnSkill, skillPrice, footState, raiseFoot, previewSession, lastPlan, train, autoTrain, autoWeek, selectionFor, matchFx, applyMatchFx, closeMatch, currentInterview, answerInterview, pressFor, mergeRumorOffer });
-// 試合以外の毎日（練習、疲労、調子、怪我、序列、ミッション、出来事、取材、新聞）を、キャリア c につなぐ役。
-//
-// 1週間の流れ
-//   openWeek(c)                       週のはじめ。回復、序列、調子、出来事、ミッションの候補を用意する
-//   resolveScene(c, i)                出来事の選択肢を選ぶ
-//   acceptMission(c, id)              監督のミッションを受ける
-//   train(c, {menuId, loadId, drill}) 練習1回
-//   selectionFor(c, tag)              起用（怪我を反映したもの）
-//   applyMatchFx(setup, matchFx(c, sel)) 試合の設定に、調子とスキルの補正を足す
-//   closeMatch(c, m)                  試合の結果をシーズンへ反映し、続けて怪我・ミッション・人気・取材を処理する
-//   answerInterview(c, after, i) → pressFor(c, after)  取材と紙面
-//   autoWeek(c)                       ここまでの準備を「おまかせ」で済ませる（まとめて進めるとき）
-//
-// 状態は c.life に持つ。疲労だけは持たず、c.player.cond を使う（疲労 = 100 − cond）。読み込みのときは validateLife を通す。
 const { Rng } = $use('js/core/rng.js');
 const { clamp, cleanText: text } = $use('js/core/util.js');
 const { getClub, hasClub } = $use('js/data/index.js');
@@ -7947,7 +7223,7 @@ const { milestoneById } = $use('js/data/milestones.js');
 const { fill, sceneById, pickScene, pickInterview, applyEffect, settleStake, makePress, pressImpact, pressShot } = $use('js/career/events.js');
 
 const LIFE_VERSION = 1;
-const DRILL_KINDS = Object.freeze(['curve', 'duel', 'save', 'pass', 'shoot', 'defend', 'one', 'high', 'feed']); // 最高ランクを覚えておく特訓。並びは引き継ぎコードと同じにし、増やすときは末尾へ
+const DRILL_KINDS = Object.freeze(['curve', 'duel', 'save', 'pass', 'shoot', 'defend', 'one', 'high', 'feed']);
 
 const newLife = () => ({
   v: LIFE_VERSION, club: null, year: 0,
@@ -7959,14 +7235,12 @@ const newLife = () => ({
   recent: [], plan: [], seen: [], week: null, news: [],
 });
 
-// ---- 検査（セーブの読み込みと引き継ぎで使う）-----------------------------
 
 const num = (v, lo, hi, def) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : def);
 const int = (v, lo, hi, def) => Math.round(num(v, lo, hi, def));
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const listOf = (v, ok, max) => (Array.isArray(v) ? v.filter(ok).slice(-max) : []);
 
-/** 壊れた値は既定値へ直す。どんな入力でも例外を出さず、必ず遊べる状態を返す */
 function validateLife(raw) {
   const d = newLife();
   if (!isObj(raw)) return d;
@@ -8003,12 +7277,10 @@ function ensureLife(c) {
   return c.life;
 }
 
-// ---- キャリアから読み取るもの -------------------------------------------
 
 const weekKey = (c) => `${c.year}-${c.phase === 'playoff' ? `p${c.po.stage}` : c.round}`;
 const lifeActive = (c) => c.phase === 'week' || (c.phase === 'playoff' && Boolean(S.myPlayoffMatch(c)));
 
-/** 特長どうしを足し合わせる */
 const joined = (a, b) => { const out = { ...a }; for (const [k, v] of Object.entries(b)) out[k] = (out[k] ?? 0) + v; return out; };
 
 const envOf = (c) => {
@@ -8029,7 +7301,6 @@ function rivalInfo(c) {
 const seasonAvg = (c) => (c.season.ratingN ? c.season.ratingSum / c.season.ratingN : 0);
 const isExClub = (c, id) => id !== c.clubId && c.moves.some((m) => m.clubId === id);
 
-/** 次の試合の見どころ */
 function fixtureInfo(c) {
   const fx = S.nextFixture(c);
   if (!fx) return null;
@@ -8052,7 +7323,6 @@ function sceneContext(c) {
   };
 }
 
-/** 文章の {} に入る言葉 */
 function wordsOf(c) {
   const f = fixtureInfo(c);
   const club = getClub(c.clubId);
@@ -8064,9 +7334,7 @@ function wordsOf(c) {
   };
 }
 
-// ---- 週のはじまり -------------------------------------------------------
 
-/** 新しいクラブ・新しいシーズンの始まり */
 function arrive(c, life) {
   const p = c.player;
   const moved = life.club !== c.clubId;
@@ -8077,7 +7345,7 @@ function arrive(c, life) {
     life.standing = T.standingFor(T.teamRating(gapOf(c)), p.trust);
   }
   if (life.year && life.year !== c.year) {
-    life.inj = null; // 休みのあいだに治っている
+    life.inj = null;
     life.tone *= 0.3;
     life.mood = clamp(life.mood + 10, 40, 100);
   }
@@ -8089,14 +7357,12 @@ function arrive(c, life) {
   life.year = c.year;
 }
 
-/** 噂になるクラブを探す。いまより上で、手が届く相手だけ（本物のオファーと同じ条件） */
 function findSuitor(c, rng) {
   if (c.season.apps < 5 || seasonAvg(c) < 6.35 || c.loanFrom) return null;
   const list = [...stepUpClubs(c), ...abroadClubs(c)];
   return list.length ? rng.pick(list).id : null;
 }
 
-/** 週のはじめに1回だけ計算する。何度呼んでも同じ週なら変わらない */
 function openWeek(c) {
   const life = ensureLife(c);
   if (!lifeActive(c)) return null;
@@ -8107,7 +7373,7 @@ function openWeek(c) {
   const firstWeek = life.club === null;
   if (life.club !== c.clubId || life.year !== c.year) arrive(c, life);
   const fx = collectFx(life.tree);
-  const days = S.restDays(c) ?? 14; // 開幕前は2週間の調整
+  const days = S.restDays(c) ?? 14;
   const fatigue = T.fatigueOf(p);
   if (!firstWeek) T.setFatigue(p, fatigue - T.naturalRecovery(fatigue, days, fx.body.recovery));
   life.mood = clamp(life.mood + (58 - life.mood) * 0.16, 0, 100);
@@ -8133,7 +7399,6 @@ function openWeek(c) {
   return life;
 }
 
-/** 画面に出す週の情報をまとめて返す（読むだけ） */
 function weekView(c) {
   const life = ensureLife(c);
   const p = c.player;
@@ -8153,9 +7418,7 @@ function weekView(c) {
   };
 }
 
-// ---- 出来事・ミッション・スキル -----------------------------------------
 
-/** いま起きている出来事（文章を埋めた形）。なければ null */
 function currentScene(c) {
   const s = sceneById(c.life?.week?.scene);
   if (!s) return null;
@@ -8189,7 +7452,6 @@ function learnSkill(c, id) {
   return learn(life, id, nearSkills(c.player.style));
 }
 const skillState = (c, id) => blockReason(id, ensureLife(c), nearSkills(c.player.style));
-/** そのスキルに使うポイントと、プレースタイルとの相性 */
 function skillPrice(c, id) {
   const near = nearSkills(c.player.style);
   const owned = ensureLife(c).tree.length;
@@ -8197,7 +7459,6 @@ function skillPrice(c, id) {
   return { cost, near: near.includes(id), saved: skillCost(id, [], owned) - cost };
 }
 
-/** スキルポイントで逆足精度を上げられるか。返り値は {cost, why: null=できる | 'sp'=ポイント不足 | 'max'=これ以上は上がらない} */
 function footState(c) {
   const life = ensureLife(c);
   const { acc } = c.player.weak;
@@ -8205,7 +7466,6 @@ function footState(c) {
   return { cost, why: acc >= 4 ? 'max' : life.sp < cost ? 'sp' : null };
 }
 
-/** スキルポイントを使って逆足精度を1段（能力値の物差しで2）上げる。段階が上がったら、その段階を返す。上げられなければ null */
 function raiseFoot(c) {
   const { cost, why } = footState(c);
   if (why) return null;
@@ -8242,9 +7502,7 @@ function moveMission(c, ev) {
   return out;
 }
 
-// ---- 練習 ---------------------------------------------------------------
 
-/** その練習を選んだ場合の見込み（画面の数字と実際の計算は同じ式） */
 function previewSession(c, menuId, loadId, mul = 1) {
   const life = ensureLife(c);
   const p = c.player;
@@ -8267,7 +7525,6 @@ const suggestion = (c) => {
   return T.suggestSession(p, { weights: weightsOf(p.pos), recent: life.recent, fatigue: T.fatigueOf(p), slotsLeft: life.week.slots - life.week.done.length });
 };
 
-/** 先週の同じ枠でやった練習。なければ null */
 function lastPlan(c) {
   const life = ensureLife(c);
   const x = life.plan[life.week.done.length];
@@ -8275,16 +7532,11 @@ function lastPlan(c) {
   return { menuId: x[0], loadId: x[1] };
 }
 
-/**
- * 練習を1回行う。
- * @param drill 実技特訓の結果 {kind, grade, score}。自動消化なら null
- * @returns 変化のまとめ。受け付けられないときは null
- */
 function train(c, { menuId, loadId, drill = null }) {
   const life = ensureLife(c);
   const w = life.week;
   const m = T.menuById(menuId);
-  if (!w || w.key !== weekKey(c) || w.done.length >= w.slots || !T.menusFor(c.player.pos).includes(m)) return null; // GKとフィールドの選手では、選べる練習が違う
+  if (!w || w.key !== weekKey(c) || w.done.length >= w.slots || !T.menusFor(c.player.pos).includes(m)) return null;
   const load = T.loadById(m.fatigue < 0 ? 'normal' : loadId);
   if (previewSession(c, menuId, load.id).blocked) return null;
   const played = drill && m.drill === drill.kind && REWARDS[drill.grade] ? drill : null;
@@ -8330,11 +7582,6 @@ function train(c, { menuId, loadId, drill = null }) {
   return report;
 }
 
-/**
- * 実技特訓に渡す設定。種は週と枠で決まるので、同じ週にやり直しても同じ課題が出る。
- * @param menu 選んだ練習（other=逆足だけで蹴る、spot=PKだけを受ける）
- * @returns 試合と同じ操作の特訓（data/drills.js の field）なら、顔ぶれ setup と、使える足 only が付く
- */
 const drillSetup = (c, kind, menu = null) => {
   const life = ensureLife(c);
   const fx = collectFx(life.tree);
@@ -8348,7 +7595,6 @@ const drillSetup = (c, kind, menu = null) => {
   return { ...base, fx: fx.kick, setup, only: menu?.other ? otherFoot(c.player.foot) : null };
 };
 
-/** 今週の残りの練習を、おまかせで済ませる。返り値は練習ごとのまとめ */
 function autoTrain(c) {
   const life = ensureLife(c);
   const out = [];
@@ -8360,7 +7606,6 @@ function autoTrain(c) {
   return out;
 }
 
-/** 週の準備をまるごと「おまかせ」にする。出来事は見送り、ミッションは受けない。代表の招集だけは、本人が断らないかぎり受ける */
 function autoWeek(c) {
   if (!openWeek(c)) return;
   if (sceneById(c.life.week.scene)?.group === 'nt') resolveScene(c, 0);
@@ -8368,16 +7613,13 @@ function autoWeek(c) {
   autoTrain(c);
 }
 
-// ---- 試合とのつなぎ -----------------------------------------------------
 
-/** 監督の起用。怪我をしていればベンチ外にする */
 function selectionFor(c, tag = 'r') {
   const sel = decideSelection(c, tag);
   if (c.life?.inj) return { ...sel, role: sel.role === 'ban' ? 'ban' : 'out', enter: 0, chance: false, why: 'injury' };
   return sel;
 }
 
-/** 調子・気持ち・スキルを、試合の補正にまとめる */
 function matchFx(c, sel) {
   const life = ensureLife(c);
   const f = fixtureInfo(c);
@@ -8386,7 +7628,6 @@ function matchFx(c, sel) {
   return { attrMul, traits: { ...fx.traits, feint: fx.feint }, kick: fx.kick, feints: fx.feints };
 }
 
-/** buildMatchSetup の返り値へ補正を足す。setup.user は先発なら players の中の同じ選手なので、1か所で済む */
 function applyMatchFx(setup, mfx) {
   const u = setup.user;
   if (u.gk) for (const k of Object.keys(u.gk)) u.gk[k] = clamp(u.gk[k] * mfx.attrMul, 18, 99);
@@ -8397,17 +7638,11 @@ function applyMatchFx(setup, mfx) {
   return setup;
 }
 
-/** 昇格プレーオフのその試合で、自分のクラブが勝ち抜けたか（同点なら年間順位が上のクラブ） */
 const wentThrough = (c, f, was) => {
   const po = c.po[was.div];
   return (f.kind === 'final' ? po.final : po.sf.find((g) => g.h === f.home)).win === c.clubId;
 };
 
-/**
- * 試合の事実だけを1つにまとめる。取材・見出し・反応はすべてここから選ぶ
- *   cup … 昇格プレーオフの 'sf'（準決勝）か 'final'（決勝）。リーグ戦は null　through … そのプレーオフを勝ち抜けたか
- *   absent … はじめから出られなかった理由（'injury'・'ban'）。なければ null　rank … 試合後の順位
- */
 function describeMatch(c, f, m, summary, was) {
   const us = m?.user ?? S.emptyStats();
   const g = summary.match;
@@ -8423,11 +7658,6 @@ function describeMatch(c, f, m, summary, was) {
   };
 }
 
-/**
- * 試合の結果をシーズンへ反映し、続けて怪我・ミッション・人気・取材をまとめて処理する。
- * @param m completeRound に渡すものと同じ（出場していなければ null）
- * @returns {summary, after}。after を answerInterview と pressFor に渡す
- */
 function closeMatch(c, m) {
   const life = ensureLife(c);
   const p = c.player;
@@ -8442,13 +7672,12 @@ function closeMatch(c, m) {
 
   note(moveMission(c, { type: 'state', fatigue: was.fatigue }));
   const summary = c.phase === 'week' ? S.completeRound(c, m) : S.completePlayoffStage(c, m);
-  life.week = null; // 次の週は openWeek がつくる
+  life.week = null;
 
   const info = describeMatch(c, f, m, summary, was);
   note(moveMission(c, { type: 'match', user: m?.user ?? null, role: info.role }));
   note(moveMission(c, { type: 'week', hurt: Boolean(life.inj) }));
 
-  // 怪我の回復と、試合中の怪我
   let injury = null;
   let healed = false;
   if (life.inj) { life.inj.left--; if (life.inj.left <= 0) { life.inj = null; healed = true; } }
@@ -8457,10 +7686,8 @@ function closeMatch(c, m) {
     injury = { ...life.inj, name: T.injuryById(life.inj.id).name };
   }
 
-  // 試合で逆足を使ったぶんだけ、逆足に慣れる
   const foot = T.growWeakFoot(p, m?.user?.weak > 0 ? Math.min(0.02, m.user.weak * 0.003) : 0);
 
-  // 活躍のごほうび
   const sp = (info.minutes > 0 && info.rating >= 7.5 ? 1 : 0) + (info.mom ? 1 : 0) + (info.goals >= 2 ? 1 : 0) + (info.bigSaves >= 3 ? 1 : 0);
   const marks = summary.marks.map((id) => { const x = milestoneById(id); return { id, name: x.name, sp: x.sp }; });
   life.sp += sp + marks.reduce((t, x) => t + x.sp, 0);
@@ -8475,7 +7702,7 @@ function closeMatch(c, m) {
   });
   const after = {
     info, words, missions, injury, healed, sp, marks, weak: foot.gain, weakUp: foot.up, fans: impact.fans, kept, interview: pickInterview(rng, info), seed: rng.s,
-    year: was.year, round: summary.round ?? 38 + was.stage, // 38と39は昇格プレーオフの準決勝と決勝
+    year: was.year, round: summary.round ?? 38 + was.stage,
   };
   mergeRumorOffer(c);
   settle(c);
@@ -8500,10 +7727,8 @@ function answerInterview(c, after, index) {
   return { reply: ch.reply, changes, label: ch.label };
 }
 
-/** 一面に載せる写真の場面（pressShot の返り値）。取材の前でも決まる */
 const shotFor = (after) => pressShot(after.info, after.seed);
 
-/** 翌日の紙面とサポーターの反応。同じ試合なら同じ内容になる */
 function pressFor(c, after) {
   const life = ensureLife(c);
   const press = makePress(new Rng(after.seed), after.info, after.words, { fans: life.fans, fame: c.player.fame, persona: life.persona });
@@ -8514,7 +7739,6 @@ function pressFor(c, after) {
   return press;
 }
 
-/** 十分に熱くなった噂は、移籍市場が開いたときに本物のオファーになる（c.offers に加える） */
 function mergeRumorOffer(c) {
   const life = ensureLife(c);
   const r = life.rumor;
@@ -8532,8 +7756,6 @@ Object.assign($out, { LIFE_VERSION, newLife, lifeActive, skillState, suggestion,
 
 'js/save/migrations.js': ($out) => {
 Object.assign($out, { moveScorers });
-// 古い版のセーブを、ひとつずつ新しい版へ変換する。
-// 渡ってくるのは検査前のデータなので、欠けていても例外で止めず、直せないものは schema.js の検査に任せる。
 const { hasClub, getClub, isReal } = $use('js/data/index.js');
 const { WINTER_BREAK_AFTER } = $use('js/data/leagues.js');
 const { milestoneById } = $use('js/data/milestones.js');
@@ -8544,7 +7766,6 @@ const { DEFAULT_BODY, fromSimpleLook } = $use('js/player/appearance-data.js');
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const byRank = (squad) => squad.slice().sort((a, b) => b.ovr - a.ovr);
 
-/** 架空の名簿の番号 → 実在の名簿の番号。同じポジションの序列が同じ選手どうしを結び、足りない分は空いている選手へ回す */
 function sidMap(seed, clubId, year, strength) {
   const club = getClub(clubId);
   const now = byRank(getSquad(seed, club, year, strength));
@@ -8557,10 +7778,9 @@ function sidMap(seed, clubId, year, strength) {
   return map;
 }
 
-/** 今季の得点とアシストの記録を、実在の名簿の選手へ付け替える。maps は番号の対応表の控え（同じ年・同じ戦力のまま何度も呼ぶときに渡す） */
 function moveScorers(d, maps = new Map()) {
   const out = {};
-  if (!Number.isInteger(d.year) || d.year < 2026 || d.year > 2090 || !Number.isInteger(d.seed)) return out; // ありえない年の名簿を作りに行かない
+  if (!Number.isInteger(d.year) || d.year < 2026 || d.year > 2090 || !Number.isInteger(d.seed)) return out;
   for (const [key, v] of Object.entries(isObj(d.scorers) ? d.scorers : {})) {
     const [id, sid] = key.split(':');
     const str = hasClub(id) ? d.world?.str?.[id] : null;
@@ -8573,13 +7793,9 @@ function moveScorers(d, maps = new Map()) {
   return out;
 }
 
-/** 版番号 → 次の版への変換。形式を変えたら schema.js の SAVE_VERSION を上げてここに足す */
 const MIGRATIONS = Object.freeze({
-  // 1→2：1年目が実際の日程になった。終えた節の対戦と結果はそのまま残し、次の節から実際の日程に切り替える
   1: (d) => ({ ...d, realFrom: d?.round, winterAt: d?.round >= WINTER_BREAK_AFTER ? WINTER_BREAK_AFTER : null }),
-  // 2→3：延期や前倒しの試合を、実際の日に行うようになった。終えた節はそのまま残し、次の節から切り替える
   2: (d) => ({ ...d, movedFrom: d?.round }),
-  // 3→4：実在の名簿、外見と体格、週間練習が入った。自動で身についていた特殊能力は節目に変わり、その分のスキルポイントを渡す
   3: (d) => {
     if (!isObj(d) || !isObj(d.player)) return d;
     const { training, skills, ...player } = d.player;
@@ -8595,7 +7811,6 @@ Object.assign($out, { MIGRATIONS });
 
 'js/save/schema.js': ($out) => {
 Object.assign($out, { migrate, validateCareer });
-// セーブデータの検査と整形。知らない項目は捨て、範囲外の値は直し、直せない壊れ方なら例外にする。
 const { clamp, cleanName, cleanText } = $use('js/core/util.js');
 const { ALL_CLUBS, hasClub } = $use('js/data/index.js');
 const { PLAYABLE, isKeeper, statsOf } = $use('js/data/positions.js');
@@ -8629,7 +7844,7 @@ const fail = (msg) => { throw new Error(`broken save: ${msg}`); };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const num = (v, lo, hi, def) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : def ?? fail('number'));
 const int = (v, lo, hi, def) => Math.round(num(v, lo, hi, def));
-const arr = (v) => (Array.isArray(v) ? [...v] : fail('array')); // 写し取ると、抜けている所も undefined として並ぶ（map は抜けを飛ばすので、検査をすり抜ける）
+const arr = (v) => (Array.isArray(v) ? [...v] : fail('array'));
 const oneOf = (v, list, def) => (list.includes(v) ? v : def ?? fail(`enum ${String(v).slice(0, 20)}`));
 const clubId = (v) => (typeof v === 'string' && hasClub(v) ? v : fail('club'));
 const label = (v) => cleanText(v, 60);
@@ -8648,7 +7863,6 @@ function player(p) {
   const appearance = sanitizeAppearance(p.appearance);
   const name = cleanName(p.name) || '名無しの新人';
   return {
-    // 背ネームと逆足は、あとから足した項目。前のセーブには無いので、名前と「ふつう」から補う
     name, back: cleanBack(p.back) || toBackName(name), number: int(p.number, 1, 99, 27), foot: oneOf(p.foot, ['L', 'R'], 'R'), weak: cleanWeak(p.weak),
     pos, style, origin: oneOf(p.origin, BACKSTORIES.map((s) => s.id)),
     age: int(p.age, 15, 45), appearance, body: sanitizeBody(p.body), ...toSimpleLook(appearance), stats, pot: num(p.pot, 60, 99, 88),
@@ -8659,7 +7873,6 @@ function player(p) {
   };
 }
 
-/** 節ごとの得点。まだ行っていない試合は、ホームとアウェイの両方が null */
 function results(r) {
   const all = arr(r);
   if (all.length !== 4) fail('results');
@@ -8705,13 +7918,11 @@ function review(r) {
   };
 }
 
-/** 総括の昇格と降格が、翌年も20クラブずつに分かれる組み合わせか */
 function movable({ world, review: { up, down } }) {
   const from = (ids, d) => ids.every((id) => world.div[id] === d);
   if (![1, 2].every((d) => from(up[d], d)) || ![0, 1].every((d) => from(down[d], d)) || up[1].some((id) => down[1].includes(id))) fail('review clubs');
 }
 
-/** 昇格プレーオフの4クラブが、自動昇格でも降格でもないそのカテゴリのクラブで、勝ち上がりが対戦と合っているか */
 function playable(c, d) {
   const { seeds, sf } = c.po[d];
   const ranks = table(c, d).map((r) => r.id);
@@ -8767,7 +7978,7 @@ function validateCareer(c) {
     moves: arr(c.moves).slice(-60).map((m) => ({ year: int(m.year, 2026, 2091), round: int(m.round, 0, 38, 0), clubId: clubId(m.clubId), type: oneOf(m.type, ['join', 'transfer', 'loan', 'return'], 'transfer') })),
     life: validateLife(c.life),
   };
-  if (!out.moves.length) out.moves.push({ year: out.history[0]?.year ?? out.year, round: 0, clubId: out.history[0]?.clubId ?? out.clubId, type: 'join' }); // 引退の画面などは、入団の記録がある前提で描く
+  if (!out.moves.length) out.moves.push({ year: out.history[0]?.year ?? out.year, round: 0, clubId: out.history[0]?.clubId ?? out.clubId, type: 'join' });
   if (playedCount(out) !== round) fail('round/results');
   if (['playoff', 'review', 'transfer'].includes(phase) && DIVISIONS.some((d) => !allPlayed(out, d.id))) fail('unfinished season');
   if (phase === 'playoff' && !out.po) fail('playoff data');
@@ -8775,7 +7986,7 @@ function validateCareer(c) {
   if (phase === 'transfer' && !out.stay) fail('stay data');
   if (phase === 'playoff') for (const d of [1, 2]) playable(out, d);
   if (phase === 'review' || phase === 'transfer') movable(out);
-  if (out.stay?.released && !out.offers.length) out.stay.released = false; // 行き先なしで詰ませない（season.js の openTransferWindow と同じ決まり）
+  if (out.stay?.released && !out.offers.length) out.stay.released = false;
   if (out.loanFrom === out.clubId) out.loanFrom = null;
   return out;
 }
@@ -8784,35 +7995,18 @@ Object.assign($out, { SAVE_VERSION });
 
 'js/save/transfer-gate.js': ($out) => {
 Object.assign($out, { gate });
-// 外から来るセーブ（引き継ぎコード・ファイル・端末の保存）の大きさの上限と、中身を読む前の門番。
-// 引き継ぎの欄には何でも貼り付けられるので、展開や計算を始める前に、長さ・始まりの印・使ってよい文字だけで見分けて、すぐに断る。
-//
-// 上限は、15歳から46歳まで遊んだ20人ぶんのキャリアで測った、いちばん大きい本物をもとに決めた（ゲームの引退は40歳まで）。
-//   いまの短いコード 861文字・読む手数 7,375／版B（3.0.0の長いコード）3,259文字・23,735／JUICHI1: 約65,000文字／ファイル 約54KB
 const LIMIT = Object.freeze({
-  /** 貼り付けられる文字数。コードの前後に文章が付いていてもよい */
   paste: 20_000,
-  /** いちばん古い形（JUICHI1:）の文字数 */
   legacy: 120_000,
-  /** コードの本体の文字数：[短いコード, 版B] */
   body: Object.freeze([4096, 16_384]),
-  /** 本体を展開する手数（1ビットを読むごとに1）：[短いコード, 版B]。小さなコードを、とてつもなく大きな中身に展開させない */
   steps: Object.freeze([40_000, 120_000]),
-  /** 展開した文字の合計。同じ文字列をくり返し指す書き方でも、ここで止まる */
   text: 100_000,
-  /** 書き出したファイルの文字数 */
   file: 400_000,
-  /** 端末に保存したセーブの文字数 */
   device: 1_000_000,
 });
 
-/** 古い形のコードは、貼り付けた文章のこの文字数までに始まっているものだけを探す */
 const NEAR = 4000;
 
-/**
- * 貼り付けられた文字が、読みに行ってよいものか。長さだけなら、どれだけ大きくても一瞬で分かる
- * @returns {{kind: 'short' | 'legacy', text: string} | {error: 'notcode' | 'empty' | 'toolong' | 'changed'}} legacy の text は、印より後ろ
- */
 function gate(input) {
   if (input == null || input === '') return { error: 'empty' };
   if (typeof input !== 'string') return { error: 'notcode' };
@@ -8830,7 +8024,6 @@ Object.assign($out, { LIMIT });
 
 'js/save/storage.js': ($out) => {
 Object.assign($out, { pack, unpack, savedAt, load, superseded, save, clear, loadSettings, saveSettings });
-// セーブの読み書き。端末内に「最新」と「ひとつ前」の2世代を持ち、壊れていたら自動で戻す。
 const { hash32 } = $use('js/core/rng.js');
 const { SAVE_VERSION, migrate, validateCareer } = $use('js/save/schema.js');
 const { LIMIT } = $use('js/save/transfer-gate.js');
@@ -8840,7 +8033,6 @@ const KEY = 'juichi.save.current';
 const KEY_PREV = 'juichi.save.previous';
 const KEY_SETTINGS = 'juichi.settings';
 
-/** localStorageが使えない環境ではメモリに置く（その場合は persistent=false） */
 function openStore() {
   try {
     const s = globalThis.localStorage;
@@ -8857,21 +8049,18 @@ function openStore() {
 const { store, persistent } = openStore();
 const isPersistent = persistent;
 
-/** キャリアとは別に、小さな記録を置く棚。読み書きに失敗しても例外を出さない（set は成否を返す） */
 const shelf = Object.freeze({
   get(key) { try { return store.getItem(key); } catch { return null; } },
   set(key, text) { try { store.setItem(key, text); return true; } catch { return false; } },
-  remove(key) { try { store.removeItem(key); } catch { /* 消せなくても続行できる */ } },
+  remove(key) { try { store.removeItem(key); } catch {  } },
 });
 
-// ---- 封筒（版・時刻・検査値つきの入れ物） ------------------------------
 
 function pack(career, at = Date.now()) {
   const body = JSON.stringify(career);
   return { app: APP, v: SAVE_VERSION, at, sum: hash32(body, body.length), body };
 }
 
-/** 封筒を開けて検査する。壊れていれば例外 */
 function unpack(env) {
   if (!env || env.app !== APP || typeof env.body !== 'string') throw new Error('not a save');
   if (hash32(env.body, env.body.length) !== env.sum) throw new Error('checksum mismatch');
@@ -8879,10 +8068,6 @@ function unpack(env) {
   return { career, at: Number(env.at) || 0 };
 }
 
-/**
- * この画面より新しい版が書いたセーブか。中身はまだ読めないが、壊れてはいない。
- * 更新の前から開いたままの画面が、新しい版で進めた続きを「壊れている」とみなして、古い続きで上書きしないようにする
- */
 function fromNewer(raw) {
   if (raw == null || raw.length > LIMIT.device) return false;
   try {
@@ -8891,7 +8076,7 @@ function fromNewer(raw) {
   } catch { return false; }
 }
 
-let mine; // この画面が最後に読んだ、または書いた「最新」のセーブ。まだどちらもしていなければ undefined
+let mine;
 
 function read(key) {
   const raw = store.getItem(key);
@@ -8901,12 +8086,10 @@ function read(key) {
   return unpack(JSON.parse(raw));
 }
 
-/** 端末に最後に保存した時刻（ms）。まだなければ 0 */
 function savedAt() {
   try { return Number(JSON.parse(shelf.get(KEY) ?? '{}').at) || 0; } catch { return 0; }
 }
 
-/** @returns {{status:'none'|'ok'|'recovered'|'broken'|'newer', career?, at?}} newer は、新しい版が書いた続きがあって、この画面では読めないとき */
 function load() {
   let had = false;
   for (const [key, status] of [[KEY, 'ok'], [KEY_PREV, 'recovered']]) {
@@ -8922,26 +8105,19 @@ function load() {
   return { status: had ? 'broken' : 'none' };
 }
 
-// 端末の空きが減ったときなどに、ブラウザがセーブを自動で消さないよう頼む（iPhoneでは、ホーム画面のアプリとして開いているときに認められやすい）。断られても遊べる
 let asked = false;
 function askToKeep() {
   if (asked) return;
   asked = true;
-  try { globalThis.navigator?.storage?.persist?.()?.catch?.(() => {}); } catch { /* 対応していない端末 */ }
+  try { globalThis.navigator?.storage?.persist?.()?.catch?.(() => {}); } catch {  }
 }
 
-/** 別のタブで続きが進み、この画面の内容が古くなっているか */
 function superseded() {
   if (mine === undefined) return false;
   const now = shelf.get(KEY);
   return now !== null && now !== mine;
 }
 
-/**
- * 保存。書く前に、読み直せる中身かを自分で検査し、壊れた状態で前のセーブを上書きしない。直前の正常なデータは1世代残す。
- * @param take 別のタブで進んだセーブがあっても、こちらを正しいものとして書く（続きを選んだ・新しく始めた・引き継いだとき）
- * @returns {{ok: boolean, damaged?: boolean, stale?: boolean, newer?: boolean, env: object}} damaged は中身がおかしくて、stale は別のタブの新しいセーブがあって、newer は新しい版が書いた続きがあって、書かなかったとき。newer は take でも書かない
- */
 function save(career, { take = false } = {}) {
   const env = pack(career);
   if (fromNewer(shelf.get(KEY))) return { ok: false, newer: true, env };
@@ -8953,7 +8129,7 @@ function save(career, { take = false } = {}) {
   try {
     const cur = store.getItem(KEY);
     if (cur != null) {
-      try { unpack(JSON.parse(cur)); store.setItem(KEY_PREV, cur); } catch { /* 壊れた最新は残さない */ }
+      try { unpack(JSON.parse(cur)); store.setItem(KEY_PREV, cur); } catch {  }
     }
     const text = JSON.stringify(env);
     store.setItem(KEY, text);
@@ -8967,26 +8143,23 @@ function save(career, { take = false } = {}) {
 }
 
 function clear() {
-  try { store.removeItem(KEY); store.removeItem(KEY_PREV); } catch { /* 消せなくても続行できる */ }
+  try { store.removeItem(KEY); store.removeItem(KEY_PREV); } catch {  }
 }
 
-/** 外から来たセーブ（引き継ぎコードやファイル）を、古い版なら移行し、検査して受け入れる。だめなら例外 */
 const acceptCareer = (save, version) => validateCareer(migrate(structuredClone(save), version));
 
-// ---- 設定 --------------------------------------------------------------
 
 const DEFAULTS = Object.freeze({
   length: 'normal', difficulty: 'normal', focus: true, sound: true, chant: true, volume: 0.7, vibrate: true, guide: true,
-  control: 'easy', quality: 'auto', // 操作：easy|tech　画質：auto|high|light
-  hand: 'right', // 簡単操作のボタンを置く側：right（右下）|left（左下）
-  idleMove: 'semi', // 操作していない間の動き：manual（完全マニュアル）|semi（ポジショニング補助）|auto（オート追従）
-  camera: 'fix', follow: 'me', zoom: 100, // 視点：fix（縦固定）|pro（背後）|tv（中継）　追い方：me（選手を中心）|ball（ボールを追う）　倍率：%
-  tutorial: false, tutorialTech: false, tutorialKeeper: false, tutorialKeeperTech: false, // 操作ごとに、最初の案内を見たか（Keeper はGKのとき）
-  rev: 3, // 設定の版。2で標準の視点を背後から縦固定に変えた。3で簡単操作をボタン式に変えた
+  control: 'easy', quality: 'auto',
+  hand: 'right',
+  idleMove: 'semi',
+  camera: 'fix', follow: 'me', zoom: 100,
+  tutorial: false, tutorialTech: false, tutorialKeeper: false, tutorialKeeperTech: false,
+  rev: 3,
 });
 const CHOICES = Object.freeze({ length: ['short', 'normal', 'long'], difficulty: ['easy', 'normal', 'hard'], control: ['easy', 'tech'], hand: ['right', 'left'], idleMove: ['manual', 'semi', 'auto'], camera: ['fix', 'pro', 'tv'], follow: ['me', 'ball'], quality: ['auto', 'high', 'light'] });
 
-/** カメラの倍率（%）で選べる範囲 */
 const ZOOM = Object.freeze({ min: 60, max: 180, step: 10, base: DEFAULTS.zoom });
 
 function loadSettings() {
@@ -8997,23 +8170,20 @@ function loadSettings() {
   for (const k of ['focus', 'sound', 'chant', 'vibrate', 'guide', 'tutorial', 'tutorialTech', 'tutorialKeeper', 'tutorialKeeperTech']) if (typeof raw[k] === 'boolean') out[k] = raw[k];
   if (Number.isInteger(raw.zoom) && raw.zoom >= ZOOM.min && raw.zoom <= ZOOM.max && raw.zoom % ZOOM.step === 0) out.zoom = raw.zoom;
   const rev = typeof raw.rev === 'number' ? raw.rev : 1;
-  if (!(rev >= 2) && out.camera === 'pro') out.camera = DEFAULTS.camera; // 版1の「背後」は選んだものではなく当時の標準なので、新しい標準へ移す
-  if (!(rev >= 3)) out.tutorial = false; // 簡単操作の案内を前に見た人にも、新しいボタンの使い方を1回だけ見せる
+  if (!(rev >= 2) && out.camera === 'pro') out.camera = DEFAULTS.camera;
+  if (!(rev >= 3)) out.tutorial = false;
   if (typeof raw.volume === 'number' && raw.volume >= 0 && raw.volume <= 1) out.volume = raw.volume;
   return out;
 }
 
 function saveSettings(s) {
-  try { store.setItem(KEY_SETTINGS, JSON.stringify(s)); } catch { /* 設定は保存できなくても遊べる */ }
+  try { store.setItem(KEY_SETTINGS, JSON.stringify(s)); } catch {  }
 }
 Object.assign($out, { isPersistent, shelf, acceptCareer, ZOOM });
 },
 
 'js/save/hall.js': ($out) => {
 Object.assign($out, { cleanLegend, mergeHall, loadHall, addLegend });
-// 歴代の選手。引退した選手の記録を、進行中のキャリアとは別に残す。次の選手を始めても消えない。
-//   端末：localStorage の 1 項目（壊れた記録は1人ずつ捨て、読めるものだけを残す）
-//   クラウド：save/cloud.js が控えを取る。端末ごとの記録は、同じ選手を1つにまとめて足し合わせる
 const { shelf } = $use('js/save/storage.js');
 const { clamp, cleanName, cleanText: text } = $use('js/core/util.js');
 const { hasClub } = $use('js/data/index.js');
@@ -9022,7 +8192,6 @@ const { PLAYABLE } = $use('js/data/positions.js');
 const { sanitizeAppearance, sanitizeBody } = $use('js/player/appearance-data.js');
 
 const KEY = 'juichi.legends';
-/** 残す人数。超えたら、格の点数が低い順に外す */
 const HALL_MAX = 20;
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -9031,7 +8200,6 @@ const num = (v, lo, hi, def = lo) => (typeof v === 'number' && Number.isFinite(v
 const list = (v, max) => (Array.isArray(v) ? v.filter(isObj).slice(-max) : []);
 const year = (v) => int(v, 2026, 2091, 2026);
 
-/** 1人ぶんを検査して整える。使えないものは null */
 function cleanLegend(r) {
   if (!isObj(r) || typeof r.id !== 'string' || !/^[0-9a-z]{1,12}$/.test(r.id) || !hasClub(r.clubId) || !PLAYABLE.includes(r.pos)) return null;
   const name = cleanName(r.name);
@@ -9048,7 +8216,6 @@ function cleanLegend(r) {
   };
 }
 
-/** 記録の並びを1つにまとめる。同じ選手は、会見の言葉があるほう、次に新しいほうを残す */
 function mergeHall(...lists) {
   const by = new Map();
   for (const raw of lists.flat()) {
@@ -9061,7 +8228,6 @@ function mergeHall(...lists) {
   return top;
 }
 
-/** @returns {object[]} 格の高い順 */
 function loadHall() {
   try {
     const raw = JSON.parse(shelf.get(KEY) ?? '[]');
@@ -9074,7 +8240,6 @@ function loadHall() {
 
 const saveHall = (hall) => shelf.set(KEY, JSON.stringify(hall));
 
-/** 1人を足して保存し、保存した一覧を返す */
 function addLegend(record) {
   const hall = mergeHall(loadHall(), [record]);
   saveHall(hall);
@@ -9087,7 +8252,6 @@ Object.assign($out, { HALL_MAX, saveHall, clearHall });
 
 'js/career/career.js': ($out) => {
 Object.assign($out, { rookieOverall, entryDifficulty, createCareer });
-// キャリア（セーブデータ本体）の生成
 const { Rng } = $use('js/core/rng.js');
 const { clamp, cleanName } = $use('js/core/util.js');
 const { ALL_CLUBS, getClub } = $use('js/data/index.js');
@@ -9104,13 +8268,11 @@ const { newLife } = $use('js/career/life.js');
 
 const START_YEAR = 2026;
 
-/** 新人の初期総合値。上位カテゴリほど素材は良いが、周囲との差は大きい */
 function rookieOverall(club) {
   const [gap, lo, hi] = [[11, 61, 66], [6, 57, 61], [2, 53, 58]][club.div];
   return clamp(club.str - gap, lo, hi);
 }
 
-/** 入団先の難しさの目安 1(出やすい)〜5(狭き門) */
 function entryDifficulty(club) {
   const gap = club.str - rookieOverall(club);
   return clamp(Math.round(gap / 3.4) + 1, 1, 5);
@@ -9125,13 +8287,13 @@ function createCareer(input) {
   const appearance = input.appearance ? sanitizeAppearance(input.appearance) : fromSimpleLook(input.skin ?? 0, input.hair ?? 1);
   const body = sanitizeBody(input.body ?? DEFAULT_BODY);
   const origin = storyById(input.origin);
-  const rookie = rookieProfile({ origin: origin.id, age: input.age, body, pos }); // 経歴・年齢・体格で決まる、初期値の補正
+  const rookie = rookieProfile({ origin: origin.id, age: input.age, body, pos });
   const seed = input.seed >>> 0;
   const rng = Rng.from('career', seed);
 
   const stats = rookieAttrs(rookieOverall(club), pos, rng);
   const weak = cleanWeak(input.weak);
-  const kick = ACC_COST[Math.floor(weak.acc)] ?? 0; // 逆足が得意なぶん、はじめのシュートとパスは控えめになる
+  const kick = ACC_COST[Math.floor(weak.acc)] ?? 0;
   for (const src of [rookie.bonus, style.bonus, isKeeper(pos) ? { kic: kick } : { sho: kick, pas: kick }]) for (const [k, v] of Object.entries(src)) stats[k] += v;
   for (const k of statsOf(pos)) stats[k] = Math.round(clamp(stats[k], 25, 80) * 100) / 100;
 
@@ -9140,7 +8302,7 @@ function createCareer(input) {
     name, back: cleanBack(input.back) || toBackName(name), number: clamp(Math.round(Number(input.number)) || 27, 1, 99),
     foot: input.foot === 'L' ? 'L' : 'R', weak, pos, style: style.id, origin: origin.id, age: rookie.age,
     appearance, body, ...toSimpleLook(appearance),
-    stats, pot: Math.round(clamp(86 + rookie.pot + rng.gauss(0, 2), 80, 95) * 1000) / 1000, marks: [], // marks=届いた節目（data/milestones.js）
+    stats, pot: Math.round(clamp(86 + rookie.pot + rng.gauss(0, 2), 80, 95) * 1000) / 1000, marks: [],
     totals: { apps: 0, minutes: 0, goals: 0, assists: 0, dribbles: 0, tackles: 0, intercepts: 0, passes: 0, mom: 0, saves: 0, bigSaves: 0, cleans: 0 },
     trust: [26, 32, 38][club.div], parentTrust: 30, cond: 95, form: [], fame: [12, 5, 2][club.div],
     contract: 3, salary: 0, value: 0, ban: 0,
@@ -9152,13 +8314,12 @@ function createCareer(input) {
   player.value = marketValue(player, club.div);
   return {
     seed, player, clubId: club.id, loanFrom: null, year: START_YEAR, round: 0, phase: 'week',
-    // round は、自分のクラブが今季終えたリーグ戦の数
-    realFrom: 0, movedFrom: 0, // 途中で日程の扱いが変わったセーブの境目（schedule.js の seasonCalendar）
-    winterAt: null, // 今季の冬の中断に入ったときの round。まだなら null
+    realFrom: 0, movedFrom: 0,
+    winterAt: null,
     world, results: [[], [], [], []], scorers: {}, season: newSeasonStats(), po: null, review: null, stay: null,
     offers: [], lastPlayed: null, history: [], trophies: [],
     moves: [{ year: START_YEAR, round: 0, clubId: club.id, type: 'join' }],
-    life: newLife(), // 練習・調子・怪我・スキル・出来事など、試合以外の毎日
+    life: newLife(),
   };
 }
 Object.assign($out, { START_YEAR });
@@ -9166,8 +8327,6 @@ Object.assign($out, { START_YEAR });
 
 'js/save/backup-log.js': ($out) => {
 Object.assign($out, { noteBackup, backupState, backupLine });
-// 控え（引き継ぎコードのコピー・ファイルの書き出し）を、いつ・どこまで進んだところで取ったかの記録。
-// セーブは端末の中にしかないので、しばらく控えていないときだけ、控えめに知らせるために使う。中身そのものは持たない。
 const { START_YEAR } = $use('js/career/career.js');
 const { ROUNDS } = $use('js/data/leagues.js');
 const { hash32 } = $use('js/core/rng.js');
@@ -9175,16 +8334,14 @@ const { shelf } = $use('js/save/storage.js');
 
 const KEY = 'juichi.backup';
 const DAY = 86_400_000;
-/** 控えどき：一度も控えずに FIRST 節、または前の控えから ROUNDS_ON 節か DAYS_ON 日 */
 const FIRST = 5;
 const ROUNDS_ON = 10;
 const DAYS_ON = 7;
 
 const whose = (c) => hash32(`${c.seed}/${c.player.name}`, 1);
-const place = (c) => (c.year - START_YEAR) * ROUNDS + c.round; // はじめから数えて何節めか
+const place = (c) => (c.year - START_YEAR) * ROUNDS + c.round;
 const midnight = (t) => new Date(t).setHours(0, 0, 0, 0);
 
-/** 控えを取った。コードやファイルで復元したときも、手もとに控えがあるので呼ぶ */
 function noteBackup(c, at = Date.now()) {
   shelf.set(KEY, JSON.stringify({ id: whose(c), at, place: place(c) }));
 }
@@ -9198,7 +8355,6 @@ function last(c) {
   } catch { return null; }
 }
 
-/** @returns {{days: number | null, on: number, due: boolean}} days=前の控えから何日（まだなければ null）　on=そのあと進んだ節の数　due=そろそろ控えたほうがよいか */
 function backupState(c, now = Date.now()) {
   const r = last(c);
   if (!r) return { days: null, on: place(c), due: place(c) >= FIRST };
@@ -9207,7 +8363,6 @@ function backupState(c, now = Date.now()) {
   return { days, on, due: on >= ROUNDS_ON || (on > 0 && days >= DAYS_ON) };
 }
 
-/** 画面に出す1行。[いつ, そのあと] */
 function backupLine(c, now = Date.now()) {
   const { days, on } = backupState(c, now);
   if (days === null) return ['まだありません', ''];
@@ -9218,13 +8373,6 @@ Object.assign($out, { forgetBackup });
 
 'js/save/cloud.js': ($out) => {
 Object.assign($out, { progress, syncHall, connectCloud, settleCloud, pushCloud, flush, clearCloudHall, clearCloud });
-// クラウド控え。claude.aiのページとして開いたときだけ働き、同じ人の別端末でも続きから遊べるようにする。
-// 使えない環境（ローカルや別のサーバー）では何もしない。保存先はその人だけが読める領域。
-//
-// 控えを消してしまわないための決まり：
-//   1. サーバーの中身を一度確かめるまでは、書き込まない（通信の失敗を「控えなし」と取り違えない）
-//   2. 確かめた結果、別のキャリアや、もっと先まで進んだ控えがあれば、本人が選ぶまで上書きしない
-//   3. 歴代の選手は別の場所に置き、端末とクラウドの記録を足し合わせてから書く（どちらかを選ばせない）
 const { unpack } = $use('js/save/storage.js');
 const { loadHall, saveHall, mergeHall } = $use('js/save/hall.js');
 
@@ -9233,36 +8381,29 @@ const WAIT = 2500;
 
 let ref = null;
 let hallRef = null;
-let hallText = null; // クラウドにある歴代の記録（まだ読めていなければ null）
+let hallText = null;
 let timer = 0;
 let queued = null;
 let writing = false;
-let confirmed = false; // サーバーの中身を確かめたか
-let found = null; // 見つかった控え（本人がまだ選んでいないもの）
-let state = 'off'; // off | connecting | ready | held | error
+let confirmed = false;
+let found = null;
+let state = 'off';
 const listeners = new Set();
 
 const setState = (s) => { state = s; for (const f of listeners) f(s); };
 const cloudState = () => state;
 const onCloudState = (f) => { listeners.add(f); return () => listeners.delete(f); };
-/** 本人に選んでもらう必要がある控え（なければ null） */
 const cloudFound = () => found;
 
 const limit = (p) => Promise.race([p, new Promise((_, no) => { setTimeout(() => no(new Error('timeout')), TIMEOUT); })]);
 
-/** シーズンの終わりの段階。最終節（38）より後ろに並ぶ */
 const AFTER = Object.freeze({ playoff: 50, review: 60, transfer: 70, retired: 80 });
 
-/**
- * キャリアがどこまで進んだか。大きいほど先。
- * 冬に別のカテゴリへ移ると、終えた試合の数（round）は減ることがある。だから節の数より先に、中断の前か、最中か、後かを比べる
- */
 function progress(c) {
   const half = AFTER[c.phase] ? 2 : c.winterAt == null ? 0 : c.phase === 'winter' ? 1 : 2;
   return c.year * 1000 + half * 100 + (AFTER[c.phase] ?? c.round) + (c.phase === 'playoff' ? c.po.stage : 0);
 }
 
-/** 控え a を b で上書きすると、失うものがあるか */
 const losesProgress = (a, b) => a.seed !== b.seed || a.player.name !== b.player.name || progress(a) > progress(b);
 
 async function confirm() {
@@ -9272,14 +8413,13 @@ async function confirm() {
   if (snap.exists) {
     const env = { ...snap.data() };
     try { found = unpack(env); } catch (err) {
-      if (/unsupported save version/.test(err.message)) throw err; // 新しい版で作った控えは、古い画面から消さない
+      if (/unsupported save version/.test(err.message)) throw err;
       console.warn('[cloud] unreadable:', err.message);
     }
   }
   confirmed = true;
 }
 
-/** 歴代の選手を、クラウドと端末で足し合わせる。失敗しても、キャリアの控えには影響しない */
 async function syncHall() {
   if (!hallRef) return;
   try {
@@ -9288,7 +8428,7 @@ async function syncHall() {
       if (snap.metadata?.fromCache) return;
       hallText = snap.exists ? String(snap.data().body ?? '[]') : '[]';
       let remote = [];
-      try { remote = JSON.parse(hallText); } catch { /* 読めない控えは、端末の記録で置き換える */ }
+      try { remote = JSON.parse(hallText); } catch {  }
       const all = mergeHall(Array.isArray(remote) ? remote : [], loadHall());
       if (all.length) saveHall(all);
     }
@@ -9299,7 +8439,6 @@ async function syncHall() {
   } catch (err) { console.warn('[cloud] hall:', err?.code ?? err?.message); }
 }
 
-/** 接続して、クラウドにある控えを返す（なければ null） */
 async function connectCloud() {
   const claude = globalThis.claude;
   if (typeof claude?.use !== 'function') return null;
@@ -9322,13 +8461,11 @@ async function connectCloud() {
   }
 }
 
-/** タイトルで控えを見たうえで、本人がどちらかを選んだ。以後は上書きしてよい */
 function settleCloud() {
   found = null;
   if (state === 'held') setState('ready');
 }
 
-/** 控えを予約する。続けて呼ばれても最後の1回だけ送る */
 function pushCloud(env) {
   queued = env;
   if (!ref) return;
@@ -9354,14 +8491,13 @@ async function flush() {
     setState('ready');
   } catch (err) {
     console.warn('[cloud] write:', err?.code ?? err?.message);
-    setState('error'); // 予約は残す。次に保存したときにもう一度送る
+    setState('error');
   } finally {
     writing = false;
     if (done && queued) pushCloud(queued);
   }
 }
 
-/** 歴代の記録の控えも消す */
 async function clearCloudHall() {
   if (!hallRef) return;
   try { await hallRef.delete(); hallText = '[]'; } catch (err) { console.warn('[cloud] hall delete:', err?.code ?? err?.message); }
@@ -9383,22 +8519,20 @@ Object.assign($out, { cloudState, onCloudState, cloudFound, losesProgress });
 
 'js/audio/sound.js': ($out) => {
 Object.assign($out, { unlock, configure, startCrowd, crowdHeat, stopCrowd, buzz });
-// 効果音と歓声。音源ファイルを使わず、その場で合成する。
 let ctx = null;
 let master = null;
 let crowd = null;
 let noise = null;
 let on = true;
 let vol = 0.7;
-let cheering = true; // 応援の太鼓と手拍子
-let wanted = null; // いま鳴っているはずの場内 {level, heat, chant}。中断から戻ったときに鳴らし直す
-let beat = { at: 0, time: 0 }; // 音の時計が進んでいるかを見張る
+let cheering = true;
+let wanted = null;
+let beat = { at: 0, time: 0 };
 
-/** 音の出口をひとそろい作る */
 function build() {
   const AC = globalThis.AudioContext ?? globalThis.webkitAudioContext;
   if (!AC) return;
-  try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* 指定できない端末。遊べることに変わりはない */ } // ほかのアプリの音楽を止めない
+  try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch {  }
   ctx = new AC();
   master = ctx.createGain();
   master.gain.value = vol;
@@ -9413,7 +8547,6 @@ function build() {
   mine.addEventListener('statechange', () => { if (mine === ctx && mine.state === 'running') resumeCrowd(); });
 }
 
-/** 電話のあとなどに、「動作中」のまま時間が進まなくなった出口は、捨てて作り直す */
 function frozen() {
   const now = performance.now();
   const stuck = ctx.state === 'running' && now - beat.at > 500 && ctx.currentTime === beat.time;
@@ -9421,10 +8554,6 @@ function frozen() {
   return stuck;
 }
 
-/**
- * タップのたびに呼ぶ（スマホの自動再生制限のため、音は指の操作の中でしか始められない）。
- * iPhoneでは、電話・Siri・画面ロックのあと 'suspended' ではなく 'interrupted' になるので、動いていなければ必ず起こす
- */
 function unlock() {
   if (!on) return;
   try {
@@ -9436,7 +8565,6 @@ function unlock() {
   } catch { ctx = null; }
 }
 
-/** 画面を離れている間は音を止め、戻ったら続ける。戻れない端末では、次のタップで unlock が起こす */
 function onVisibility() {
   if (!ctx || ctx.state === 'closed') return;
   if (document.visibilityState === 'hidden') ctx.suspend().catch(() => {});
@@ -9499,7 +8627,6 @@ const sfx = {
   },
   cheer(k = 1) { if (ready()) { const t = ctx.currentTime; hiss(t, 1.2 + k * 2.6, 900, 0.5, 0.35 + k * 0.75, 0.12); hiss(t, 0.8 + k * 2, 1700, 0.7, 0.18 + k * 0.4, 0.08); } },
   gasp() { if (ready()) { const t = ctx.currentTime; hiss(t, 0.9, 520, 0.7, 0.5, 0.06); } },
-  /** 優勝や昇格の合図。短い金管ふうの和音 */
   fanfare() {
     if (!ready()) return;
     const t0 = ctx.currentTime + 0.05;
@@ -9521,16 +8648,14 @@ const sfx = {
   heart() { if (ready()) { const t = ctx.currentTime; tone(62, t, 0.13, 'sine', 0.5, -14); tone(55, t + 0.17, 0.14, 'sine', 0.34, -12); } },
 };
 
-// ---- 場内：ざわめきと応援 ---------------------------------------------------
 
-/** 場内の音を始める。level は客入り(0〜1)、chant は応援の太鼓と手拍子を重ねるか */
 function startCrowd(level, chant = false) {
   stopCrowd();
   wanted = { level, heat: 0, chant };
   resumeCrowd();
 }
 
-const roar = () => (0.05 + wanted.level * 0.16) * (1 + wanted.heat * 1.8); // いまの場内の音量
+const roar = () => (0.05 + wanted.level * 0.16) * (1 + wanted.heat * 1.8);
 
 function resumeCrowd() {
   if (!wanted || crowd || !ready()) return;
@@ -9540,7 +8665,6 @@ function resumeCrowd() {
   const g = ctx.createGain();
   s.buffer = noise; s.loop = true;
   f.type = 'bandpass'; f.frequency.value = 480 + level * 220; f.Q.value = 0.45;
-  // 音量は、いつも「いまの値から寄せていく」指定だけで変える。決めた時刻までに着く指定（linearRamp）を混ぜると、そのあいだに変えた盛り上がりや、消す指定が打ち消される
   g.gain.value = 0.0001;
   g.gain.setTargetAtTime(roar(), ctx.currentTime, 0.4);
   s.connect(f).connect(g).connect(master);
@@ -9548,7 +8672,6 @@ function resumeCrowd() {
   crowd = { s, g, band: wanted.chant ? openBand(level) : null };
 }
 
-/** 盛り上がり(0〜1)に合わせて音量を変える */
 function crowdHeat(h) {
   if (!wanted) return;
   wanted.heat = h;
@@ -9561,12 +8684,11 @@ function dropCrowd() {
   const c = crowd;
   crowd = null;
   c.band?.close();
-  try { c.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.2); c.s.stop(ctx.currentTime + 1); } catch { /* 既に止まっている */ }
+  try { c.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.2); c.s.stop(ctx.currentTime + 1); } catch {  }
 }
 
 function stopCrowd() { wanted = null; dropCrowd(); }
 
-/** 応援の節。16分音符16個で1小節。D=太鼓と手拍子、d=太鼓だけ、c=手拍子だけ、.=休み */
 const CHANTS = Object.freeze([
   ['D...D...D.D.D...', 'D...D...D.D.D...'],
   ['d..d..d.D...D...', 'd..d..d.D.D.D...'],
@@ -9575,7 +8697,6 @@ const CHANTS = Object.freeze([
   ['d...d.d.d...D...', 'd...d.d.D.D.D...'],
 ]);
 
-/** ゴール裏の太鼓と手拍子。少し先までの音を予約しながら、節を替えて続ける */
 function openBand(level) {
   const bus = ctx.createGain();
   const far = ctx.createBiquadFilter();
@@ -9586,7 +8707,6 @@ function openBand(level) {
   bus.gain.value = cheering ? 1 : 0;
   bus.connect(far); far.connect(master); far.connect(echo); echo.connect(back); back.connect(echo); back.connect(master);
   const drum = (t, v) => {
-    // 胴の低い響きと、皮をたたく音。スマホの小さなスピーカーは低い音を出せないので、皮の音で聞こえるようにする
     for (const [from, to, vol2, len] of [[118, 54, v, 0.26], [330, 170, v * 1.2, 0.13]]) {
       const o = ctx.createOscillator(); const g = ctx.createGain();
       o.type = from > 200 ? 'triangle' : 'sine';
@@ -9596,7 +8716,7 @@ function openBand(level) {
     }
   };
   const clap = (t, v) => {
-    const people = level > 0.6 ? 4 : level > 0.35 ? 3 : 2; // 人が多いほど、手拍子の頭がばらける
+    const people = level > 0.6 ? 4 : level > 0.35 ? 3 : 2;
     for (let i = 0; i < people; i++) {
       const at = t + Math.random() * 0.012 + i * 0.011;
       const s = ctx.createBufferSource(); const f = ctx.createBiquadFilter(); const g = ctx.createGain();
@@ -9608,10 +8728,10 @@ function openBand(level) {
   let next = ctx.currentTime + 1.6;
   let bar = 0;
   let song = Math.floor(Math.random() * CHANTS.length);
-  let left = 8; // この節をあと何小節続けるか。0以下は休み
+  let left = 8;
   const tick = () => {
     if (!crowd || !ready()) return;
-    if (next < ctx.currentTime) next = ctx.currentTime + 0.1; // 画面を離れていた間のぶんは飛ばす
+    if (next < ctx.currentTime) next = ctx.currentTime + 0.1;
     while (next < ctx.currentTime + 0.5) {
       const heat = wanted?.heat ?? 0;
       const step = 60 / (112 + heat * 16) / 4;
@@ -9626,31 +8746,27 @@ function openBand(level) {
     }
   };
   const timer = setInterval(tick, 160);
-  return { bus, close() { clearInterval(timer); try { bus.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.08); } catch { /* 出口ごと作り直したあと */ } setTimeout(() => { for (const n of [bus, far, echo, back]) n.disconnect(); }, 700); } };
+  return { bus, close() { clearInterval(timer); try { bus.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.08); } catch {  } setTimeout(() => { for (const n of [bus, far, echo, back]) n.disconnect(); }, 700); } };
 }
 
 function buzz(pattern, enabled) {
   if (!enabled) return;
-  try { navigator.vibrate?.(pattern); } catch { /* 振動が使えない端末 */ }
+  try { navigator.vibrate?.(pattern); } catch {  }
 }
 Object.assign($out, { sfx });
 },
 
 'js/ui/offline.js': ($out) => {
 Object.assign($out, { onOffline, startOffline, reopen, applyUpdate });
-// オフラインで遊べるようにする係（出荷版のいちばん上にある sw.js）を呼び、いまの状態を画面に伝える。
-// 働くのは出荷版だけ。claude.ai のページや、手もとで開いたソースには sw.js がないので、何もしない。
 const { shelf } = $use('js/save/storage.js');
 
-/** この版の名前（2.2-xxxxxxxx）。tools/build.mjs が、出荷版の index.html の <html data-app> に書く。出荷版でなければ null */
 const HERE = document.documentElement.dataset.app ?? null;
-const SCRIPT = HERE && new URL('./sw.js', document.baseURI).href; // ページと同じフォルダ。受け持つのも、そのフォルダの中だけ
-const SEEN = 'juichi.offline'; // 「電波がなくても遊べる」と一度知らせたか
-const AGAIN = 3_600_000; // 開いたままのとき、新しい版を調べ直す間隔（ms）
-const CALM = 1500; // 控えた係に「替わって」と頼むまでの間（ms）。用意が済んだ直後に頼むと、前の係の手がふさがっていて、いつまでも替わらないことがある（Chromium で確認）
-const RETRY = 30_000; // 用意に失敗したあと、やり直すまでの間（ms）
+const SCRIPT = HERE && new URL('./sw.js', document.baseURI).href;
+const SEEN = 'juichi.offline';
+const AGAIN = 3_600_000;
+const CALM = 1500;
+const RETRY = 30_000;
 
-/** state：off=ここでは使えない／wait=用意している／ready=電波がなくても遊べる／failed=用意できなかった  update：新しい版が控えているか */
 const now = { state: HERE && 'serviceWorker' in navigator ? 'wait' : 'off', ratio: 0, update: false };
 const watchers = new Set();
 let registration = null;
@@ -9661,7 +8777,6 @@ let script = null;
 
 const offline = () => now;
 
-/** 状態が変わるたびに呼ぶ。返り値を呼ぶと、やめる */
 function onOffline(fn) { watchers.add(fn); return () => watchers.delete(fn); }
 
 function set(patch) {
@@ -9669,7 +8784,6 @@ function set(patch) {
   for (const fn of watchers) fn(now);
 }
 
-/** 自分の sw.js の場所だけを通す札。CSP（require-trusted-types-for）のもとでは、これがないと登録できない */
 function address() {
   const policy = globalThis.trustedTypes?.createPolicy('offline', { createScriptURL: (url) => { if (url !== SCRIPT) throw new TypeError(url); return url; } });
   return policy ? policy.createScriptURL(SCRIPT) : SCRIPT;
@@ -9677,14 +8791,14 @@ function address() {
 
 function heard({ data }) {
   if (data?.type !== 'offline') return;
-  if (data.app !== HERE) { // 別の版の係。控えていれば、更新できる
+  if (data.app !== HERE) {
     if (registration?.waiting && data.have >= data.total) setTimeout(() => set({ update: Boolean(registration.waiting) }), CALM);
     return;
   }
   const full = data.have >= data.total;
-  if (full && registration?.waiting) setTimeout(() => registration.waiting?.postMessage({ type: 'take', app: HERE }), CALM); // この画面がもう新しい版で動いているなら、係も替わる
-  else if (!mended && registration?.active && !registration.installing && !registration.waiting) { mended = true; registration.active.postMessage({ type: 'fill' }); } // 端末の空きが減って、一部が消えていた
-  if (!full && now.state === 'failed') return; // 転んだあとに届いた、途中の知らせ
+  if (full && registration?.waiting) setTimeout(() => registration.waiting?.postMessage({ type: 'take', app: HERE }), CALM);
+  else if (!mended && registration?.active && !registration.installing && !registration.waiting) { mended = true; registration.active.postMessage({ type: 'fill' }); }
+  if (!full && now.state === 'failed') return;
   const first = full && now.state !== 'ready';
   set({ state: full ? 'ready' : 'wait', ratio: data.have / data.total });
   if (first && shelf.get(SEEN) !== '1') { shelf.set(SEEN, '1'); onReady?.(); }
@@ -9692,7 +8806,6 @@ function heard({ data }) {
 
 const ask = (worker) => worker?.postMessage({ type: 'report' });
 
-/** 用意しているところ、控えているところ、働いているところに、いまの様子を聞く */
 function follow() {
   const worker = registration.installing;
   if (worker) {
@@ -9711,7 +8824,7 @@ async function begin() {
     registration = await navigator.serviceWorker.register(script, { updateViaCache: 'none' });
   } catch (err) {
     console.warn('[offline]', err?.message);
-    registration = await navigator.serviceWorker.getRegistration().catch(() => null) ?? null; // 電波がなくても、前に用意したものは働いている
+    registration = await navigator.serviceWorker.getRegistration().catch(() => null) ?? null;
   }
   if (!registration) { set({ state: 'failed' }); return; }
   if (now.state === 'failed') set({ state: 'wait' });
@@ -9719,20 +8832,14 @@ async function begin() {
   follow();
 }
 
-/** 開いたまま置いてあった画面に戻ってきたとき。用意に失敗していたらやり直し、そうでなければ新しい版が出ていないかを見る */
 async function check() {
   const failed = now.state === 'failed';
   if (!checked || document.visibilityState !== 'visible' || Date.now() - checked < (failed ? RETRY : AGAIN)) return;
   if (failed) { await begin(); return; }
   checked = Date.now();
-  await registration?.update().catch(() => {}); // 電波がない、配信の側の不調、など。いまの版のまま遊べる
+  await registration?.update().catch(() => {});
 }
 
-/**
- * はじめてのときは、after のあとに用意を始める（同じものを二重に取りに行かず、起動も邪魔しない）。
- * 2回目からは、すぐに声をかける。ブラウザが自分で新しい版を見つけるより先に頼まないと、前の係が居残ることがある（Chromium で確認）
- * @param after 部品の先読み（lazy.js の warmUp）が終わる約束  @param ready はじめて全部そろったときに1回だけ呼ぶ
- */
 async function startOffline(after, ready) {
   if (now.state === 'off') return;
   onReady = ready;
@@ -9744,31 +8851,28 @@ async function startOffline(after, ready) {
     ask(navigator.serviceWorker.controller);
     if (!navigator.serviceWorker.controller) await after;
     await begin();
-  } catch (err) { // オフラインの用意は、できなくても遊べる。ここで何が起きても、ゲームは止めない
+  } catch (err) {
     console.warn('[offline]', err?.message);
     set({ state: 'failed' });
   }
 }
 
-/** 新しい版で開き直す。替える用意ができていなければ、ページを読み直す（電波があれば、新しい版が開く） */
 function reopen() {
   if (now.update) applyUpdate(); else globalThis.location.reload();
 }
 
-/** 控えている新しい版に替えて、開き直す */
 function applyUpdate() {
   if (!now.update) return;
   const next = registration?.waiting;
-  if (!next) { globalThis.location.reload(); return; } // もう替わっていて、この画面だけが前の版のとき
+  if (!next) { globalThis.location.reload(); return; }
   navigator.serviceWorker.addEventListener('controllerchange', () => globalThis.location.reload(), { once: true });
   next.postMessage({ type: 'take' });
-  setTimeout(() => globalThis.location.reload(), 5000); // 係が替わらなくても、電波があれば新しい版が開く
+  setTimeout(() => globalThis.location.reload(), 5000);
 }
 Object.assign($out, { offline });
 },
 
 'js/ui/app.js': ($out) => {
-// アプリ全体の状態と画面の切り替え、保存、配色、ダイアログ
 const { h, replace, setText, lockTaps, releaseTaps, wait } = $use('js/ui/dom.js');
 const { grabber } = $use('js/ui/drag-sheet.js');
 const { PartError } = $use('js/ui/lazy.js');
@@ -9781,17 +8885,13 @@ const { connectCloud, pushCloud, clearCloud, clearCloudHall, cloudFound, settleC
 const { configure, sfx, unlock } = $use('js/audio/sound.js');
 const { reopen } = $use('js/ui/offline.js');
 
-/**
- * 面の外側（暗い幕）を押したら閉じる。幕の上で押し始めた指だけを数える。
- * 面を開いたのと同じ指のクリックは、描画が重いと遅れて幕に届くことがあり、それで閉じると「押しても開かない」ように見える
- */
 function onOutside(veil, close) {
   let down = false;
   veil.addEventListener('pointerdown', (e) => { down = e.target === veil; });
   veil.addEventListener('click', (e) => { if (down && e.target === veil) close(); down = false; });
 }
 
-const FREE = Object.freeze(['title', 'create', 'settings', 'carry', 'legends']); // キャリアがなくても開ける画面
+const FREE = Object.freeze(['title', 'create', 'settings', 'carry', 'legends']);
 
 class App {
   constructor(root, layer, toastEl) {
@@ -9803,8 +8903,8 @@ class App {
     this.settings = store.loadSettings();
     this.current = null;
     this.toastTimer = 0;
-    this.crashed = false; // 「問題が起きました」を出しているか
-    this.telling = false; // 別のタブで進んだことを知らせているか
+    this.crashed = false;
+    this.telling = false;
     this.crash = this.crash.bind(this);
     configure(this.settings);
     for (const t of ['pointerdown', 'pointerup']) document.addEventListener(t, unlock, { capture: true });
@@ -9813,14 +8913,12 @@ class App {
     document.addEventListener('visibilitychange', check);
   }
 
-  /** 想定外のエラー。最後のセーブに戻して続けられるようにする */
   async crash(err) {
     console.error(err);
     if (this.crashed) return;
     this.crashed = true;
-    try { this.#leave(); } catch (e) { console.error(e); } // 片づけでも失敗したときに、案内を出せないまま固まらないように
+    try { this.#leave(); } catch (e) { console.error(e); }
     if (err instanceof PartError) {
-      // 読みこみに失敗した部品は、開き直すまで読めないままになるブラウザがあるので、ページごと読み直す
       await this.ask({ title: '通信が切れています', body: '3Dの画面を読みこめませんでした。電波のよい所で、読み直してください。直前のセーブから続けられます。', buttons: [{ label: '読み直す' }], closable: false });
       globalThis.location.reload();
       return;
@@ -9831,14 +8929,12 @@ class App {
     this.go('title');
   }
 
-  /** いまの画面を片づける。途中で失敗しても、同じ画面を二度は片づけない */
   #leave() {
     const was = this.current;
     this.current = null;
     was?.leave?.();
   }
 
-  /** 同じゲームを別のタブで進めたあと、こちらの古い続きで上書きして進みを消さないよう、タイトルから選び直してもらう */
   async #checkTabs() {
     if (this.crashed || this.telling || !store.superseded()) return;
     if (this.current?.name === 'title') { this.go('title'); return; }
@@ -9846,13 +8942,12 @@ class App {
     await this.#standDown(store.load().status === 'newer');
   }
 
-  /** こちらの画面を止めて、タイトルへ戻す。newer は、新しい版が続きを進めていて、この画面では読めないとき */
   async #standDown(newer) {
     if (this.crashed || this.telling) return;
     this.career = null;
     this.telling = true;
     this.go('title');
-    await wait(0); // 開いていた面を待っていた処理が、先に終わるのを待つ
+    await wait(0);
     if (newer) {
       await this.ask({ title: '新しい版で続きが進みました', body: 'こちらの画面は前の版のままなので、続きを読めません。電波のよい所で開き直すと、進んだほうの続きから始められます。', buttons: [{ label: '開き直す' }], closable: false });
       this.telling = false;
@@ -9861,16 +8956,15 @@ class App {
     }
     await this.ask({ title: '別のタブで続きが進みました', body: 'こちらの画面は古い内容だったので、タイトルへ戻りました。「CONTINUE」で、進んだほうの続きから始められます。', buttons: [{ label: 'わかった' }] });
     this.telling = false;
-    this.go('title'); // 読んでいるあいだに、さらに進んでいるかもしれない
+    this.go('title');
   }
 
   register(map) { Object.assign(this.screens, map); }
 
-  /** 画面を切り替える。画面は {el, leave?} を返す関数 */
   go(name, params = {}) {
     const make = this.screens[name];
     if (!make) throw new Error(`no screen: ${name}`);
-    if (this.crashed) return; // 案内を出しているあいだに、止まっていた処理が続きへ進もうとしても、画面は動かさない
+    if (this.crashed) return;
     if (!this.career && !FREE.includes(name)) { this.go('title'); return; }
     lockTaps(260);
     this.#leave();
@@ -9882,24 +8976,21 @@ class App {
     view.enter?.();
   }
 
-  // ---- 配色 -------------------------------------------------------------
 
   theme(clubId) {
     const st = document.documentElement.style;
     const c = clubId ? getClub(clubId) : { c1: '#0f7a3d', c2: '#ffffff', kit: 'solid' };
-    const seen = (x) => luminance(x) > 0.06; // 濃いネイビーの地に引いても見える色か
+    const seen = (x) => luminance(x) > 0.06;
     st.setProperty('--c1', c.c1);
     st.setProperty('--c2', c.c2);
     st.setProperty('--edge', !clubId ? 'transparent' : seen(c.c1) ? c.c1 : seen(c.c2) ? c.c2 : '#7f90b3');
   }
 
-  // ---- 保存 -------------------------------------------------------------
 
-  /** @param take 別のタブで進んだセーブがあっても上書きする（続きを選んだ・新しく始めた・引き継いだとき） */
   save({ take = false } = {}) {
     if (!this.career) return;
     const { ok, damaged, stale, newer, env } = store.save(this.career, { take });
-    if (newer) { wait(0).then(() => this.#standDown(true)).catch(this.crash); return; } // 呼んだ側の続きが終わってから
+    if (newer) { wait(0).then(() => this.#standDown(true)).catch(this.crash); return; }
     if (stale) { this.toast('別のタブで続きが進んでいるため、こちらの内容は保存しませんでした', 5200); return; }
     if (damaged) { this.toast('おかしな値が見つかったので、保存せずに前のセーブを残しました。続きから開き直してください', 5200); return; }
     if (!ok) this.toast('端末に保存できませんでした。引き継ぎコードを控えてください');
@@ -9911,7 +9002,6 @@ class App {
   cloudFound() { return cloudFound(); }
   settleCloud() { settleCloud(); }
 
-  /** セーブを消す。hall も true なら、歴代の選手の記録まで消す */
   async eraseAll({ hall = false } = {}) {
     store.clear();
     forgetBackup();
@@ -9921,12 +9011,9 @@ class App {
     if (hall) await clearCloudHall();
   }
 
-  // ---- 歴代の選手 --------------------------------------------------------
 
-  /** 引退した選手の記録（格の高い順） */
   hall() { return loadHall(); }
 
-  /** 歴代の選手に1人加える */
   addLegend(record) {
     addLegend(record);
     syncHall();
@@ -9938,7 +9025,6 @@ class App {
     configure(this.settings);
   }
 
-  // ---- ダイアログと通知 --------------------------------------------------
 
   toast(text, ms = 2600) {
     clearTimeout(this.toastTimer);
@@ -9947,7 +9033,6 @@ class App {
     this.toastTimer = setTimeout(() => this.toastEl.classList.remove('on'), ms);
   }
 
-  /** 選択肢を出し、選ばれた番号を返す。closable なら外側のタップで -1 */
   ask({ title, body, buttons, closable = true, kind = '' }) {
     releaseTaps();
     lockTaps(200);
@@ -9967,7 +9052,6 @@ class App {
     });
   }
 
-  /** 下から出る面に、好きな中身を載せる。closable なら外側のタップで閉じる。閉じたときに解決する */
   sheet(body, { closable = true, label = null } = {}) {
     releaseTaps();
     lockTaps(180);
@@ -9992,7 +9076,6 @@ class App {
     f?.();
   }
 
-  /** 重い処理のあいだ出しておく幕。workは {done:boolean, ratio} を返す関数で、終わるまで分割して呼ぶ */
   async busy(label, work) {
     const bar = h('i');
     const veil = h('div.veil.solid', h('div.busy', h('p', label), h('div.busy-bar', bar)));
@@ -10017,9 +9100,6 @@ Object.assign($out, { App });
 
 'js/clubpack/kit/glyphs.js': ($out) => {
 Object.assign($out, { layoutText, drawText, svgText });
-// 背番号とクレストの文字。角を落としたブロック体を「線の通り道」だけで持つ。
-// フォントの読み込みを待たずに、Canvas でも SVG でも同じ形で描ける。
-// 座標は幅4・高さ6の枠（左上が原点）。配列1つが1本の折れ線。
 
 const G = {
   0: [[[0, 1], [1, 0], [3, 0], [4, 1], [4, 5], [3, 6], [1, 6], [0, 5], [0, 1], [1, 0]]],
@@ -10064,13 +9144,11 @@ const G = {
 };
 
 const ADVANCE = { 1: 3.4, I: 3.2, '.': 2.6, "'": 2.6, ' ': 2.6 };
-const STROKE = 1.34; // 線の太さ（枠の単位）
-const GAP = 1.55; // 文字の間
+const STROKE = 1.34;
+const GAP = 1.55;
 
-/** この書体だけで書ける文字列か（英数字とハイフン・ピリオド・アポストロフィ・空白） */
 const canDraw = (text) => [...String(text).toUpperCase()].every((c) => c === ' ' || G[c]);
 
-/** 文字列を折れ線の並びにする。戻り値の width / height は線の太さを含まない */
 function layoutText(text) {
   const lines = [];
   let x = 0;
@@ -10083,10 +9161,6 @@ function layoutText(text) {
   return { lines, width: Math.max(0, x - GAP), height: 6, stroke: STROKE };
 }
 
-/**
- * Canvas に中央そろえで描く。squeeze を1より小さくすると横だけ細くなる
- * （胴を1周するテクスチャは、楕円の胴に貼ると横に伸びて見えるため）
- */
 function drawText(ctx, text, cx, cy, height, { fill, edge = null, edgeWidth = 0.9, squeeze = 1, maxWidth = Infinity }) {
   const t = layoutText(text);
   const k = height / (t.height + t.stroke);
@@ -10118,7 +9192,6 @@ function drawText(ctx, text, cx, cy, height, { fill, edge = null, edgeWidth = 0.
   ctx.restore();
 }
 
-/** SVG の要素文字列にする（中央そろえ） */
 function svgText(text, cx, cy, height, { fill, squeeze = 1, maxWidth = Infinity }) {
   const t = layoutText(text);
   const k = height / (t.height + t.stroke);
@@ -10135,34 +9208,23 @@ Object.assign($out, { canDraw });
 
 'js/clubpack/kit/lettering.js': ($out) => {
 Object.assign($out, { letter });
-// 背番号と背ネームの文字入れ。太く角の立った書体（Barlow Condensed の Black）で、布にくっきり載せる。
-// フォントがまだ届いていないとき・届かないときは、線の通り道だけで持つ自前のブロック体（glyphs.js）で同じ場所に描く。
 const { canDraw, drawText: drawStrokes } = $use('js/clubpack/kit/glyphs.js');
 
 const FACE = '"Barlow Condensed"';
 const FONT = (px) => `900 ${px}px ${FACE}, "Arial Narrow", sans-serif`;
-const CAP = 0.7; // 大文字と数字の高さ（文字の大きさに対する割合）
+const CAP = 0.7;
 
-/**
- * 胴の絵の中の置き場所。上（襟）からの割合で、胴の丈は約59cm。どの服の絵（textures.js・view3d/kits.js・player/preview-kit.js）も同じ値を使う。
- * 名前は肩甲骨の高さ、番号はその下。襟から名前までと、番号からすそまでの空きが、ほぼ同じになる。
- */
 const KIT_LAYOUT = Object.freeze({
-  collar: 0.04, // 襟のリブの帯（player/body-3d.js の COLLAR_BAND と同じ幅）
-  name: 0.262, nameHeight: 0.088, number: 0.565, numberHeight: 0.42, // 背ネームと背番号の中心と高さ
-  alone: 0.5, // 名前が無いときの番号の中心
-  stretch: 1.24, // 1周95cmに512画素、丈59cmに256画素。横が細かいぶん、広げて描くと着たときに元の字の形になる
+  collar: 0.04,
+  name: 0.262, nameHeight: 0.088, number: 0.565, numberHeight: 0.42,
+  alone: 0.5,
+  stretch: 1.24,
 });
 
 const loaded = () => { try { return document.fonts.check(FONT(64), 'A0') && [...document.fonts].some((f) => f.family.replace(/["']/g, '') === 'Barlow Condensed' && f.weight === '900' && f.status === 'loaded'); } catch { return false; } };
 
-/** 起動時に呼ぶ。背番号の書体を先に取り寄せておく（失敗しても、自前の書体で描けるので止めない） */
 const loadLettering = () => Promise.resolve(document.fonts?.load(FONT(64), 'ABCXYZ0189')).catch(() => {});
 
-/**
- * 中央そろえで描く。
- * @param height 文字の高さ  @param o {fill, edge?:ふちの色, edgeWidth?:ふちの太さ（高さに対する割合）, stretch?:横の倍率, spacing?:字間（高さに対する割合）, maxWidth?}
- */
 function letter(ctx, text, cx, cy, height, { fill, edge = null, edgeWidth = 0.13, stretch = 1, spacing = 0, maxWidth = Infinity }) {
   if (!canDraw(text)) return;
   if (!loaded()) { drawStrokes(ctx, text, cx, cy, height, { fill, edge, edgeWidth: edgeWidth * 7.34, squeeze: stretch * 0.76, maxWidth }); return; }
@@ -10173,7 +9235,6 @@ function letter(ctx, text, cx, cy, height, { fill, edge = null, edgeWidth = 0.13
   ctx.textBaseline = 'alphabetic';
   const gap = spacing * height;
   const chars = [...String(text)];
-  // 字間は自分で送る（letterSpacing が無いブラウザーでも同じ見た目になる）。詰め組みは、文字列の幅の差から求める
   const at = [];
   let x = 0;
   for (let i = 0; i < chars.length; i++) {
@@ -10201,16 +9262,12 @@ Object.assign($out, { KIT_LAYOUT, loadLettering });
 
 'js/clubpack/kit/patterns.js': ($out) => {
 Object.assign($out, { patternShapes, paintPattern, svgPattern });
-// 柄を「1×1の面に置く図形の並び」として返す。Canvas（服）と SVG（クレスト）の両方がこれを描く。
-// 戻り値の1要素は { fill, a, pts:[[x,y]…] }（多角形）か { fill, a, cx, cy, r }（円）。
-// a は不透明度。面の外へはみ出した分は、描く側が切り抜く。
 const { mix, seeded } = $use('js/clubpack/kit/palette.js');
 
 const rect = (fill, x, y, w, h, a = 1) => ({ fill, a, pts: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]] });
 const poly = (fill, pts, a = 1) => ({ fill, a, pts });
 const disc = (fill, cx, cy, r, a = 1) => ({ fill, a, cx, cy, r });
 
-/** 中心線 f(t) に沿った、太さの変わる帯 */
 function ribbon(fill, f, width, a = 1, steps = 26) {
   const left = [];
   const right = [];
@@ -10229,10 +9286,8 @@ function ribbon(fill, f, width, a = 1, steps = 26) {
 }
 
 const PATTERNS = {
-  /** 無地 */
   solid: () => [],
 
-  /** 縦縞。n は1面あたりの本数、w は縞の太さの割合、colors を順に使う */
   stripes({ colors, n = 4, w = 0.5, a = 1, skew = 0 }) {
     const out = [];
     const step = 1 / n;
@@ -10243,7 +9298,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** はけで塗ったような、ふちの荒れた縦縞 */
   brush({ colors, n = 5, w = 0.55, rough = 0.3, a = 1, seed = 'brush', teeth = 46 }) {
     const rnd = seeded(seed);
     const step = 1 / n;
@@ -10255,7 +9309,6 @@ const PATTERNS = {
     });
   },
 
-  /** 両わきに細い線を連れた縦縞 */
   edgedStripes({ colors, n = 3, w = 0.5, edge = 0.09, a = 1 }) {
     const step = 1 / n;
     const out = [];
@@ -10267,28 +9320,23 @@ const PATTERNS = {
     return out;
   },
 
-  /** 細い縦線 */
   pins({ colors, n = 14, w = 0.12, a = 0.9 }) {
     return PATTERNS.stripes({ colors, n, w, a });
   },
 
-  /** 横縞 */
   hoops({ colors, n = 5, w = 0.5, from = 0, to = 1, a = 1 }) {
     const step = (to - from) / n;
     return Array.from({ length: n }, (_, i) => rect(colors[i % colors.length], 0, from + (i + 0.5) * step - (step * w) / 2, 1, step * w, a));
   },
 
-  /** 左右で色を分ける。colors[0] が見る側から右半分 */
   halves({ colors, at = 0.5 }) {
     return [rect(colors[0], at, 0, 1 - at, 1)];
   },
 
-  /** 四分割（たがいちがい） */
   quarters({ colors, y = 0.5 }) {
     return [rect(colors[0], 0.5, 0, 0.5, y), rect(colors[0], 0, y, 0.5, 1 - y)];
   },
 
-  /** 中央の太い縦帯 */
   pale({ colors, w = 0.34, edge = 0.03 }) {
     const out = [];
     if (colors[1]) out.push(rect(colors[1], 0.5 - w / 2 - edge, 0, w + edge * 2, 1));
@@ -10296,7 +9344,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** たすき。dir が 1 なら、見る側の左上から右下へ */
   sash({ colors, w = 0.2, gap = 0.035, dir = 1, a = 1 }) {
     const out = [];
     let off = -((w * colors.length + gap * (colors.length - 1)) / 2);
@@ -10308,18 +9355,15 @@ const PATTERNS = {
     return out;
   },
 
-  /** 胸の横帯。colors を上から順に、太さ h ずつ重ねる */
   band({ colors, y = 0.34, h = 0.07, gap = 0, a = 1 }) {
     return colors.map((c, i) => rect(c, 0, y + i * (h + gap), 1, h, a));
   },
 
-  /** 肩の切替。slant で中央を下げる（V字） */
   yoke({ colors, h = 0.24, slant = 0.08, line = 0.022 }) {
     const shape = (c, d) => poly(c, [[0, 0], [1, 0], [1, h + d], [0.5, h + slant + d], [0, h + d]]);
     return colors[1] ? [shape(colors[1], line), shape(colors[0], 0)] : [shape(colors[0], 0)];
   },
 
-  /** 裾へ向かって色が変わる。from〜to の間でなめらかに移る */
   fade({ base, colors, from = 0.3, to = 1, steps = 28 }) {
     const h = (to - from) / steps;
     const out = Array.from({ length: steps }, (_, i) => rect(mix(base, colors[0], (i + 1) / steps), 0, from + i * h, 1, h * 1.6));
@@ -10327,7 +9371,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 横方向のグラデーション */
   fadeX({ base, colors, from = 0.25, to = 0.75, steps = 28 }) {
     const w = (to - from) / steps;
     const out = Array.from({ length: steps }, (_, i) => rect(mix(base, colors[0], (i + 1) / steps), from + i * w, 0, w * 1.6, 1));
@@ -10335,7 +9378,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 胸を中心にしたV字の重ね */
   chevrons({ colors, n = 6, w = 0.32, depth = 0.22, from = -0.1, to = 1, a = 1 }) {
     const step = (to - from) / n;
     return Array.from({ length: n }, (_, i) => {
@@ -10345,7 +9387,6 @@ const PATTERNS = {
     });
   },
 
-  /** 中心から広がる光の筋 */
   rays({ colors, n = 16, cx = 0.5, cy = 0.3, w = 0.5, a = 1 }) {
     return Array.from({ length: n }, (_, i) => {
       const t = (i / n) * Math.PI * 2;
@@ -10354,7 +9395,6 @@ const PATTERNS = {
     });
   },
 
-  /** うねる横波 */
   waves({ colors, n = 7, amp = 0.035, w = 0.4, from = 0, to = 1, cycles = 2, a = 1 }) {
     const step = (to - from) / n;
     return Array.from({ length: n }, (_, i) => {
@@ -10363,7 +9403,6 @@ const PATTERNS = {
     });
   },
 
-  /** 縦にゆらぐ筋（墨流し・炎・木目） */
   flow({ colors, n = 9, amp = 0.05, w = 0.5, a = 1, seed = 'flow', cycles = 1.3 }) {
     const rnd = seeded(seed);
     return Array.from({ length: n }, (_, i) => {
@@ -10381,7 +9420,6 @@ const PATTERNS = {
     });
   },
 
-  /** 裾から立ちのぼる炎 */
   flames({ colors, n = 6, top = 0.35, a = 1, seed = 'flame' }) {
     const rnd = seeded(seed);
     const out = [];
@@ -10398,7 +9436,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** シマウマのような、先の細い縞 */
   zebra({ colors, n = 9, a = 1, seed = 'zebra' }) {
     const rnd = seeded(seed);
     const out = [];
@@ -10414,7 +9451,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 5枚花びらの花を散らす。spots は [x, y, 半径, 傾き] */
   flowers({ colors, spots = [[0.26, 0.24, 0.24, 0.2], [0.8, 0.62, 0.32, 0.9], [0.16, 0.82, 0.17, 0.5]], petals = 5, notch = true, a = 1 }) {
     const out = [];
     spots.forEach(([x, y, r, turn], i) => {
@@ -10429,7 +9465,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 斜め格子（なまこ壁） */
   lattice({ colors, n = 5, w = 0.2, a = 1 }) {
     const out = [];
     const step = 1 / n;
@@ -10442,7 +9477,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** ひし形を並べる */
   diamonds({ colors, n = 5, size = 0.62, stretch = 1.35, a = 1 }) {
     const out = [];
     const sx = 1 / n;
@@ -10459,7 +9493,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 絣（かすり）ふうの、短い線の集まり */
   kasuri({ colors, n = 7, a = 1, seed = 'kasuri' }) {
     const rnd = seeded(seed);
     const out = [];
@@ -10476,7 +9509,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 点と線の網（ネットワーク、地球儀） */
   net({ colors, n = 5, a = 1, w = 0.007, seed = 'net' }) {
     const rnd = seeded(seed);
     const pts = [];
@@ -10497,7 +9529,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 大きな三角の破片 */
   shards({ colors, n = 4, a = 1, seed = 'shard' }) {
     const rnd = seeded(seed);
     const pts = [];
@@ -10515,7 +9546,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 市松 */
   check({ colors, n = 6, a = 1 }) {
     const s = 1 / n;
     const out = [];
@@ -10523,7 +9553,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 六角（蜂の巣） */
   hex({ colors, n = 5, size = 0.8, a = 1 }) {
     const out = [];
     const w = 1 / n;
@@ -10541,7 +9570,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 重なる円（青海波） */
   scales({ base, colors, n = 5, a = 1, ring = 0.62 }) {
     const out = [];
     const r = 0.5 / n;
@@ -10556,7 +9584,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 織り目のような、たがいちがいの短冊 */
   weave({ colors, n = 7, a = 1 }) {
     const s = 1 / n;
     const out = [];
@@ -10572,7 +9599,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 山なみ。colors を奥から手前へ重ねる */
   ridge({ colors, top = 0.45, rough = 0.12, a = 1, seed = 'ridge' }) {
     const rnd = seeded(seed);
     return colors.map((c, i) => {
@@ -10583,7 +9609,6 @@ const PATTERNS = {
       return poly(c, pts, a);
     });
   },
-  /** ラグラン。首もとから脇へ下りる、肩の切替。colors[1] はふちの線 */
   raglan({ colors, h = 0.3, neck = 0.17, line = 0.03 }) {
     const out = [];
     for (const m of [0, 1]) {
@@ -10594,7 +9619,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** スプレーで引いたような、上下がかすれて消える縦の筋。colors を縞ごとに順に使う */
   spray({ colors, n = 5, w = 0.55, seed = 'spray', a = 1, lines = 7 }) {
     const rnd = seeded(seed);
     const out = [];
@@ -10617,7 +9641,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 斜めに走る帯。長さと位置がふぞろい。rise は横幅いっぱいでの上がり幅（正で右上がり） */
   slashes({ colors, n = 9, rise = 0.6, w = 0.5, len = 0.7, seed = 'slash', a = 1 }) {
     const rnd = seeded(seed);
     return Array.from({ length: n }, (_, i) => {
@@ -10630,7 +9653,6 @@ const PATTERNS = {
     });
   },
 
-  /** 迷彩のような、ふちの入り組んだまだら */
   blotch({ colors, n = 12, size = 0.13, seed = 'blotch', a = 1, from = 0, to = 1 }) {
     const rnd = seeded(seed);
     return Array.from({ length: n }, (_, i) => {
@@ -10647,7 +9669,6 @@ const PATTERNS = {
     });
   },
 
-  /** 細かいざらつき。面いっぱいに短い点を散らす */
   grain({ colors, n = 26, w = 0.55, seed = 'grain', a = 1 }) {
     const rnd = seeded(seed);
     const s = 1 / n;
@@ -10661,7 +9682,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 小さな花びらを散らす。下へ行くほどまばらになる */
   petals({ colors, n = 70, size = 0.03, to = 0.5, seed = 'petal', a = 1 }) {
     const rnd = seeded(seed);
     return Array.from({ length: n }, (_, i) => {
@@ -10675,7 +9695,6 @@ const PATTERNS = {
     });
   },
 
-  /** 麻の葉。from から to へ向かって、だんだん濃くなる */
   asanoha({ colors, n = 5, w = 0.1, from = 0.3, to = 0.9, a = 1 }) {
     const out = [];
     const sx = 1 / n;
@@ -10698,7 +9717,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 両脇で弧を描く線の束 */
   arcs({ colors, n = 5, w = 0.014, gap = 0.034, from = 0.42, to = 1, depth = 0.1, a = 1 }) {
     const out = [];
     for (const m of [0, 1]) {
@@ -10713,7 +9731,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 袖の外側を、肩から袖口へ通る線。左右どちらの袖でも外側に出る */
   epaulet({ colors, n = 3, w = 0.03, gap = 0.03, to = 0.88, a = 1 }) {
     const out = [];
     for (const u of [0.25, 0.75]) {
@@ -10722,7 +9739,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 袖の外側に並ぶ、下向きの矢じり */
   arrows({ colors, n = 4, w = 0.13, h = 0.07, from = 0.05, to = 0.6, a = 1 }) {
     const out = [];
     const step = (to - from) / n;
@@ -10735,7 +9751,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 歌舞伎の隈取り。左右対称の、払うような筋 */
   kumadori({ colors, a = 1 }) {
     const strokes = [
       { p: [[0.47, 0.18], [0.3, 0.2], [0.13, 0.12]], w: 0.05 },
@@ -10759,7 +9774,6 @@ const PATTERNS = {
     return out;
   },
 
-  /** 市松のますを、まばらに置く。大きさの違う市松を重ねると、奥行きが出る */
   tiles({ colors, n = 8, density = 0.4, seed = 'tiles', a = 1 }) {
     const rnd = seeded(seed);
     const s = 1 / n;
@@ -10768,17 +9782,14 @@ const PATTERNS = {
     return out;
   },
 
-  /** 角の四角い面。背番号の下地などに使う */
   plate({ colors, x = 0.16, y = 0.26, w = 0.68, h = 0.5, a = 1 }) {
     return [rect(colors[0], x, y, w, h, a)];
   },
 
-  /** 胸の片側に斜めに置いた、くさび形の切替（着ている人の左胸） */
   wedge({ colors, a = 1 }) {
     return [poly(colors[0], [[0.5, 0.42], [0.62, 0.24], [0.98, 0.1], [1, 0.1], [1, 0.3], [0.78, 0.36]], a)];
   },
 
-  /** 胴の片側に巻き上がる炎（着ている人の右側） */
   aura({ colors, seed = 'aura', a = 1 }) {
     const rnd = seeded(seed);
     const out = [];
@@ -10795,7 +9806,6 @@ const PATTERNS = {
 
 const PATTERN_TYPES = Object.freeze(Object.keys(PATTERNS));
 
-/** 柄1つ、または重ねた柄（配列）を図形の並びにする */
 function patternShapes(pattern, base) {
   const list = Array.isArray(pattern) ? pattern : pattern ? [pattern] : [];
   return list.flatMap((p) => {
@@ -10805,7 +9815,6 @@ function patternShapes(pattern, base) {
   });
 }
 
-/** Canvas の矩形 (x, y, w, h) に柄を描く。はみ出しは切り抜く */
 function paintPattern(ctx, pattern, base, x, y, w, h) {
   const shapes = patternShapes(pattern, base);
   ctx.save();
@@ -10827,7 +9836,6 @@ function paintPattern(ctx, pattern, base, x, y, w, h) {
   ctx.restore();
 }
 
-/** SVG の要素文字列にする */
 function svgPattern(pattern, base, x, y, w, h) {
   const f = (v) => +v.toFixed(2);
   return patternShapes(pattern, base).map((s) => {
@@ -10841,9 +9849,6 @@ Object.assign($out, { PATTERN_TYPES });
 },
 
 'js/clubpack/kit/motifs.js': ($out) => {
-// クレストの中央に置く紋章。土地や名前の由来をもとにした、このゲーム独自の図案。
-// 実在のエンブレムの写しではない。すべて 100×100 の枠の中に描く。
-// a = 主色、b = 差し色。
 
 const f = (v) => +v.toFixed(2);
 const P = (pts, c, o = '') => `<path d="M${pts.map(([x, y]) => `${f(x)} ${f(y)}`).join('L')}Z" fill="${c}"${o}/>`;
@@ -10866,190 +9871,130 @@ const wave = (y, amp, c, w, n = 2) => {
 };
 
 const MOTIFS = {
-  /** 鹿の角 */
   antlers: (a, b) => mirror(
     L('M46 78C40 64 24 58 20 40C18 30 20 20 24 12', a, 7) + L('M21 42C14 38 10 32 9 24', a, 6) + L('M27 56C18 56 12 52 8 46', a, 6) + L('M22 26C28 24 32 20 34 13', a, 5.5),
   ) + P([[50, 60], [61, 72], [56, 92], [50, 97], [44, 92], [39, 72]], b),
 
-  /** 葵の三つ葉 */
   hollyhock: (a, b) => spin(3, D('M50 48C44 40 28 40 27 24C26 13 38 7 50 17C62 7 74 13 73 24C72 40 56 40 50 48Z', a) + L('M50 44V22M50 34L39 25M50 34L61 25', b, 2.6)) + C(50, 50, 7, b),
 
-  /** 菱を重ねた紋 */
   rhombus: (a, b) => P([[50, 4], [90, 50], [50, 96], [10, 50]], a) + P([[50, 18], [78, 50], [50, 82], [22, 50]], b) + P([[50, 31], [67, 50], [50, 69], [33, 50]], a),
 
-  /** 猟犬の横顔を左右に */
   hounds: (a, b) => mirror(P([[47, 34], [40, 22], [30, 8], [27, 24], [16, 36], [3, 45], [6, 54], [22, 56], [25, 68], [20, 92], [47, 92]], a) + P([[24, 38], [31, 36], [29, 42]], b)) + P([[50, 26], [55, 36], [50, 94], [45, 36]], b),
 
-  /** 太陽 */
   sun: (a, b) => spin(16, P([[50, 2], [54.5, 26], [45.5, 26]], a)) + C(50, 50, 25, a) + C(50, 50, 18.5, b) + C(50, 50, 12, a),
 
-  /** 塔 */
   tower: (a, b) => P([[50, 2], [53, 24], [56, 40], [62, 66], [74, 96], [62, 96], [50, 74], [38, 96], [26, 96], [38, 66], [44, 40], [47, 24]], a) + P([[39, 38], [61, 38], [63, 46], [37, 46]], b) + P([[33, 64], [67, 64], [69, 71], [31, 71]], b) + C(50, 55, 3.4, b),
 
-  /** 始祖鳥の翼 */
   archewing: (a, b) => D('M14 90C14 48 34 16 92 6C82 18 78 24 84 28C74 30 70 36 76 41C64 42 60 49 65 54C54 54 49 61 53 67C42 66 36 74 38 81C28 78 20 82 14 90Z', a) + L('M20 82C28 54 46 32 76 17', b, 4) + L('M31 63L58 47M42 48L68 34', b, 3),
 
-  /** けやきの大木 */
   zelkova: (a, b) => [[50, 24, 20], [29, 36, 17], [71, 36, 17], [38, 50, 15], [62, 50, 15]].map(([x, y, r]) => C(x, y, r, a)).join('') + P([[45, 96], [47, 62], [34, 46], [38, 43], [49, 54], [48, 32], [52, 32], [51, 54], [62, 43], [66, 46], [53, 62], [55, 96]], b) + P([[30, 92], [70, 92], [76, 98], [24, 98]], a),
 
-  /** 波間のイルカ */
   dolphin: (a, b) => D('M8 62C14 34 36 14 62 18C66 10 74 6 82 6C78 14 78 20 80 26C90 34 94 44 96 56C86 50 76 48 66 50C62 58 54 62 46 62C48 56 48 52 46 50C32 52 22 60 18 74C14 72 6 76 2 82C2 74 4 68 8 62Z', a) + C(78, 38, 2.6, b) + wave(82, 9, b, 6),
 
-  /** 錨 */
   anchor: (a, b) => L('M50 26V88', a, 8, 'butt') + L('M30 40H70', a, 7, 'butt') + `<circle cx="50" cy="16" r="9" fill="none" stroke="${b}" stroke-width="6"/>` + mirror(L('M50 90C32 90 18 78 15 60', a, 8, 'butt') + P([[15, 46], [27, 66], [4, 64]], a)),
 
-  /** 地球 */
   globe: (a, b) => C(50, 50, 42, a) + L('M8 50H92M50 8V92', b, 3.6, 'butt') + L('M50 8C26 26 26 74 50 92M50 8C74 26 74 74 50 92', b, 3.4) + L('M16 28C36 38 64 38 84 28M16 72C36 62 64 62 84 72', b, 3.4) + P([[60, 20], [82, 30], [66, 44], [52, 36]], b),
 
-  /** しゃちほこ */
   shachi: (a, b) => D('M40 96C22 90 14 74 20 58C26 44 44 42 52 30C56 22 54 14 46 8C58 6 66 12 68 20C72 14 80 12 90 14C82 20 80 28 82 34C76 32 72 34 70 40C64 56 48 58 42 68C38 76 44 82 54 82C60 82 66 78 70 74C70 88 58 98 40 96Z', a) + C(33, 76, 3.4, b) + L('M34 60C42 56 48 52 54 44M42 62C50 58 56 52 60 46', b, 2.8) + P([[20, 62], [6, 58], [16, 74]], b),
 
-  /** 鳳凰 */
   phoenix: (a, b) => mirror(D('M50 34C40 18 24 10 4 10C8 16 14 20 18 22C12 22 8 22 5 21C10 30 18 34 24 35C19 36 15 36 12 36C20 46 34 50 50 48Z', a)) + D('M50 20C55 25 57 33 56 42L62 70L56 66L58 88L50 76L42 88L44 66L38 70L44 42C43 33 45 25 50 20Z', b) + P([[50, 6], [54, 18], [50, 24], [46, 18]], a),
 
-  /** 炎 */
   flame: (a, b) => D('M52 2C58 22 82 32 82 62C82 82 68 97 50 97C32 97 18 84 18 64C18 48 28 42 32 28C38 34 40 40 40 46C48 36 54 22 52 2Z', a) + D('M51 44C55 56 67 60 67 74C67 86 59 93 50 93C41 93 33 86 33 75C33 66 40 62 42 55C46 59 47 62 47 66C51 60 53 53 51 44Z', b),
 
-  /** 桜 */
   sakura: (a, b) => spin(5, D('M50 50C38 40 32 24 42 8L50 15L58 8C68 24 62 40 50 50Z', a)) + spin(5, L('M50 46V31', b, 2.4) + C(50, 28, 2.8, b)) + C(50, 50, 5, b),
 
-  /** 舵輪 */
   helm: (a, b) => spin(8, P([[46.5, 2], [53.5, 2], [52.5, 40], [47.5, 40]], a)) + `<circle cx="50" cy="50" r="29" fill="none" stroke="${a}" stroke-width="8"/>` + C(50, 50, 12, b) + C(50, 50, 5, a),
 
-  /** 雉の尾羽 */
   pheasant: (a, b) => [-34, -17, 0, 17, 34].map((t, i) => T(D('M50 94C44 66 43 34 50 3C57 34 56 66 50 94Z', i % 2 ? b : a) + L('M50 84V22', i % 2 ? a : b, 2), `rotate(${t} 50 94)`)).join('') + C(50, 88, 9, a),
 
-  /** 三本の矢 */
   arrows: (a, b) => [-32, 32, 0].map((t, i) => T(P([[50, 0], [60, 18], [53, 16], [53, 84], [47, 84], [47, 16], [40, 18]], i === 2 ? b : a) + P([[47, 78], [38, 88], [38, 99], [50, 90], [62, 99], [62, 88], [53, 78]], i === 2 ? b : a), `rotate(${t} 50 56)`)).join(''),
 
-  /** 蜂 */
   bee: (a, b) => mirror(D('M46 38C34 16 12 10 5 22C0 34 20 48 45 46Z', a)) + D('M50 28C64 28 70 44 66 62C62 80 54 92 50 98C46 92 38 80 34 62C30 44 36 28 50 28Z', b) + L('M35 50H65M35 64H65M40 78H60', a, 6, 'butt') + C(50, 22, 9, b) + mirror(L('M46 16C44 8 40 5 34 4', b, 3)),
 
-  /** 鳩 */
   dove: (a, b) => D('M4 54C20 58 30 54 38 46C28 34 24 20 26 6C40 14 52 24 60 36C64 30 72 28 78 30L94 38L82 44C80 62 66 74 48 74C40 82 28 86 14 86C22 80 26 74 28 68C18 68 10 62 4 54Z', a) + D('M42 48C36 38 32 26 32 16C42 24 50 34 55 44Z', b) + C(77, 36, 2.4, b),
 
-  /** 雪の結晶 */
   snow: (a, b) => spin(6, L('M50 50V6M50 20L38 11M50 20L62 11M50 34L36 24M50 34L64 24', a, 5.5, 'butt')) + P(Array.from({ length: 6 }, (_, i) => [50 + Math.cos((i * Math.PI) / 3) * 13, 50 + Math.sin((i * Math.PI) / 3) * 13]), b),
 
-  /** うみねこ */
   gull: (a, b) => D('M2 34C18 22 36 26 50 46C64 26 82 22 98 34C84 32 70 40 62 56L50 72L38 56C30 40 16 32 2 34Z', a) + P([[44, 58], [56, 58], [50, 84]], b) + wave(92, 7, b, 5),
 
-  /** 二つの星と天の川 */
   twinstars: (a, b) => star(32, 32, 28, a) + star(72, 66, 22, a) + L('M8 88C30 72 40 60 50 50C60 40 72 26 94 12', b, 5) + C(20, 66, 3, b) + C(84, 34, 3, b),
 
-  /** 稲妻 */
   bolt: (a, b) => P([[66, 0], [18, 56], [44, 56], [30, 100], [84, 38], [56, 38]], a) + P([[60, 14], [31, 50], [53, 50], [43, 80], [71, 44], [47, 44]], b),
 
-  /** 山なみ */
   peaks: (a, b) => P([[2, 88], [32, 34], [44, 54], [62, 14], [98, 88]], a) + P([[62, 14], [74, 39], [66, 36], [60, 44], [54, 34], [52, 36]], b) + P([[32, 34], [40, 48], [34, 46], [29, 52], [24, 48]], b) + P([[2, 92], [98, 92], [98, 98], [2, 98]], b),
 
-  /** 首長竜 */
   plesiosaur: (a, b) => D('M86 6C94 6 98 12 98 18L82 22C76 24 74 32 74 42C74 56 70 66 60 70C74 74 82 82 84 92C70 90 58 86 48 78C40 80 32 80 26 78C22 86 14 92 4 94C6 84 10 76 16 70C10 64 6 58 2 48C14 56 24 56 34 52C52 46 60 40 61 26C62 12 72 6 86 6Z', a) + C(86, 13, 2.6, b) + L('M28 66C40 68 50 64 58 56', b, 3.6),
 
-  /** 蔵 */
   storehouse: (a, b) => P([[50, 4], [96, 34], [90, 42], [50, 18], [10, 42], [4, 34]], a) + P([[17, 42], [50, 22], [83, 42], [83, 96], [17, 96]], a) + Array.from({ length: 4 }, (_, i) => P([[24 + i * 14, 72], [31 + i * 14, 80], [24 + i * 14, 88], [17 + i * 14, 80]].map(([x, y]) => [x + 4, y]), b)).join('') + P([[42, 40], [58, 40], [58, 60], [42, 60]], b),
 
-  /** 雄牛の角 */
   bull: (a, b) => mirror(D('M50 44C40 42 32 40 28 34C22 26 14 22 8 6C2 22 4 40 18 50C16 52 12 54 6 54C10 62 18 64 26 62L34 82L42 94H50Z', a)) + mirror(P([[34, 56], [44, 60], [38, 64]], b)) + P([[42, 82], [58, 82], [54, 90], [46, 90]], b),
 
-  /** 広げた翼 */
   wings: (a, b) => mirror(D('M47 74C30 74 10 60 2 22C10 30 18 32 24 32C20 26 18 20 18 14C28 30 42 34 47 50Z', a) + L('M42 64C28 60 18 50 12 38M43 54C34 50 28 44 25 38', b, 3)) + star(50, 28, 13, b) + P([[50, 46], [55, 92], [50, 98], [45, 92]], b),
 
-  /** 大波 */
   bigwave: (a, b) => D('M2 92C2 48 22 14 58 12C80 11 94 26 94 40C86 32 74 30 66 36C76 40 78 52 72 60C70 52 62 48 56 52C46 60 52 78 98 78V92Z', a) + L('M14 82C16 54 32 32 56 26', b, 5) + L('M30 84C28 66 34 52 44 44', b, 4) + C(80, 18, 3, b) + C(90, 26, 2.2, b),
 
-  /** 四つ割りの菱 */
   fourdiamonds: (a, b) => [[50, 25], [26, 50], [74, 50], [50, 75]].map(([x, y]) => P([[x, y - 23], [x + 22, y], [x, y + 23], [x - 22, y]], a) + P([[x, y - 10], [x + 9.5, y], [x, y + 10], [x - 9.5, y]], b)).join(''),
 
-  /** 白鳥 */
   swan: (a, b) => D('M22 14C34 4 50 12 48 28C46 42 34 50 34 62C50 60 56 46 60 28C72 34 80 44 82 54C88 50 94 48 98 48C96 74 78 92 50 92C26 92 14 78 18 58C22 42 38 36 36 26C35 20 30 20 26 23Z', a) + P([[24, 13], [8, 24], [27, 24]], b) + L('M46 76C62 76 74 68 80 56', b, 4),
 
-  /** チューリップ */
   tulip: (a, b) => D('M50 60C30 60 22 42 26 10C34 14 38 20 41 26C43 18 46 10 50 4C54 10 57 18 59 26C62 20 66 14 74 10C78 42 70 60 50 60Z', a) + L('M50 58V96', b, 6, 'butt') + mirror(D('M49 96C30 92 20 78 16 60C32 64 46 74 49 90Z', b)),
 
-  /** 尾の長い小鳥 */
   flycatcher: (a, b) => D('M4 30L22 24C28 14 42 12 50 20C62 22 78 18 96 6C88 28 76 40 62 46C74 58 82 76 84 98C70 86 58 72 48 54C34 54 22 46 18 34Z', a) + D('M44 28C56 32 70 28 80 22C72 34 62 40 50 42Z', b) + C(29, 25, 2.8, b),
 
-  /** 藤の花房 */
   wisteria: (a, b) => mirror(D('M50 14C40 2 20 4 12 18C24 26 40 24 50 14Z', b)) + [[0, 26, 3], [-10, 32, 2], [10, 32, 2]].map(([dx, y0, n], j) => Array.from({ length: 6 - (j ? 2 : 0) }, (_, r) => Array.from({ length: Math.max(1, n - (r > 2 ? 1 : 0) - (r > 4 ? 1 : 0)) }, (_, c, k = Math.max(1, n - (r > 2 ? 1 : 0) - (r > 4 ? 1 : 0))) => C(50 + dx * 1.7 + (c - (k - 1) / 2) * 10, y0 + r * 11, 5.4 - r * 0.3, a)).join('')).join('')).join(''),
 
-  /** 渦潮 */
   whirlpool: (a, b) => spin(3, D('M50 50C46 34 58 18 78 20C92 22 98 36 96 48C92 38 82 34 74 38C64 42 62 52 50 50Z', a)) + spin(3, D('M50 50C54 40 64 36 72 40C64 42 62 52 50 50Z', b), 60) + `<circle cx="50" cy="50" r="44" fill="none" stroke="${b}" stroke-width="4" stroke-dasharray="52 17"/>`,
 
-  /** 帆船 */
   sail: (a, b) => P([[48, 4], [48, 66], [12, 66]], a) + P([[54, 14], [84, 66], [54, 66]], b) + P([[6, 72], [94, 72], [80, 90], [20, 90]], a) + wave(96, 5, b, 4, 3),
 
-  /** 砂粒が固まった岩 */
   sandstone: (a, b) => [[50, 18], [35, 43], [65, 43], [20, 68], [50, 68], [80, 68]].map(([x, y], i) => P(Array.from({ length: 6 }, (_, k) => [x + Math.cos((k / 6) * 6.2832 + 0.5236) * 16, y + Math.sin((k / 6) * 6.2832 + 0.5236) * 16]), [0, 3, 5].includes(i) ? a : b)).join('') + P([[4, 90], [96, 90], [90, 98], [10, 98]], a),
 
-  /** 三位一体の環 */
   trinity: (a, b) => spin(3, L('M50 50C30 40 28 14 50 8C72 14 70 40 50 50', a, 8)) + `<circle cx="50" cy="50" r="24" fill="none" stroke="${b}" stroke-width="5"/>`,
 
-  /** 椰子と太陽 */
   palm: (a, b) => C(66, 34, 24, b) + D('M40 96C44 76 45 58 41 42L48 40C53 58 54 78 53 96Z', a) + [[-160, 38], [-120, 34], [-70, 34], [-28, 36], [8, 34], [172, 34]].map(([t, l]) => T(D(`M44 40C${44 + l * 0.35} 30 ${44 + l * 0.8} 32 ${44 + l} 44C${44 + l * 0.7} 40 ${44 + l * 0.4} 40 44 44Z`, a), `rotate(${t} 44 41)`)).join(''),
 
-  /** 火の鳥 */
   firebird: (a, b) => D('M50 98C38 82 34 70 36 56C24 58 10 50 2 30C12 36 20 36 26 34C20 26 18 16 20 4C28 18 40 24 46 34C44 24 46 14 54 6C64 8 70 14 78 16L68 24C66 34 70 40 78 40C84 40 92 36 98 28C96 46 84 58 66 58C68 72 62 86 50 98Z', a) + D('M50 86C44 74 44 64 50 54C56 64 56 74 50 86Z', b) + C(60, 16, 2.6, b),
 
-  /** 三つの雷 */
   thunder: (a, b) => [[-27, 0.66, b], [27, 0.66, b], [0, 1, a]].map(([dx, s, c]) => T(P([[60, 2], [26, 54], [46, 54], [36, 98], [76, 38], [54, 38]], c), `translate(${50 + dx - 50 * s} ${50 - 50 * s}) scale(${s})`)).join(''),
 
-  /** 湯けむり */
   hotspring: (a, b) => [30, 50, 70].map((x, i) => L(`M${x} ${i === 1 ? 6 : 14}C${x + 12} ${i === 1 ? 20 : 26} ${x - 12} ${i === 1 ? 36 : 40} ${x} ${i === 1 ? 54 : 56}`, b, 7)).join('') + D('M8 58C16 66 32 70 50 70C68 70 84 66 92 58C96 80 76 96 50 96C24 96 4 80 8 58Z', a),
 
-  /** みみずく */
   owl: (a, b) => D('M14 4C24 14 36 16 50 16C64 16 76 14 86 4C92 34 90 72 50 98C10 72 8 34 14 4Z', a) + mirror(C(33, 42, 14, b) + C(33, 42, 6.5, a)) + P([[50, 46], [57, 56], [50, 68], [43, 56]], b) + mirror(L('M26 72L38 80', b, 4)),
 
-  /** 城 */
   castle: (a, b) => P([[50, 0], [60, 14], [40, 14]], b) + P([[26, 24], [36, 12], [64, 12], [74, 24]], a) + P([[35, 26], [65, 26], [65, 38], [35, 38]], b) + P([[18, 50], [30, 36], [70, 36], [82, 50]], a) + P([[28, 52], [72, 52], [72, 64], [28, 64]], b) + P([[8, 78], [22, 62], [78, 62], [92, 78]], a) + P([[20, 80], [80, 80], [88, 98], [12, 98]], a) + [36, 50, 64].map((x) => P([[x - 3, 55], [x + 3, 55], [x + 3, 62], [x - 3, 62]], a)).join(''),
 
-  /** 獅子 */
   lion: (a, b) => spin(14, P([[50, 1], [60, 24], [40, 24]], a)) + C(50, 50, 33, a) + D('M50 28C64 28 70 36 68 48C67 60 60 66 58 74L50 80L42 74C40 66 33 60 32 48C30 36 36 28 50 28Z', b) + mirror(P([[36, 46], [46, 50], [38, 52]], a)) + P([[43, 60], [57, 60], [50, 68]], a),
 
-  /** 梅鉢 */
   plum: (a, b) => spin(5, C(50, 22, 17, a)) + spin(5, L('M50 48V34', b, 3.4)) + C(50, 50, 10, b),
 
-  /** 鮎 */
   ayu: (a, b) => D('M4 46C20 26 46 22 68 38C76 30 86 26 97 26C91 38 90 50 96 64C86 62 76 58 68 52C48 68 20 64 4 46Z', a) + C(19, 44, 3.2, b) + L('M34 34C38 42 38 50 34 57M46 33C50 41 50 49 46 56', b, 3) + wave(82, 9, b, 5),
 
-  /** 湖と月 */
   lake: (a, b) => D('M62 6C44 10 36 30 46 46C54 58 72 60 82 50C78 76 40 78 28 52C18 28 38 4 62 6Z', b) + [70, 82, 94].map((y, i) => wave(y, 7, i === 1 ? b : a, 6)).join('') + star(72, 26, 10, a),
 
-  /** 千成びょうたん */
   gourd: (a, b) => D('M50 14C64 14 70 24 66 36C64 42 64 44 70 50C86 66 76 94 50 94C24 94 14 66 30 50C36 44 36 42 34 36C30 24 36 14 50 14Z', a) + L('M34 45H66', b, 6, 'butt') + L('M50 14C50 8 54 4 60 2', b, 5) + star(50, 70, 14, b),
 
-  /** 五重塔 */
   pagoda: (a, b) => L('M50 0V16', b, 4, 'butt') + [0, 1, 2, 3, 4].map((i) => {
     const y = 14 + i * 16;
     const w = 22 + i * 5;
     return P([[50 - w, y + 9], [50 - w * 0.55, y], [50 + w * 0.55, y], [50 + w, y + 9]], a) + P([[50 - w * 0.5, y + 9], [50 + w * 0.5, y + 9], [50 + w * 0.5, y + 16], [50 - w * 0.5, y + 16]], b);
   }).join('') + P([[8, 94], [92, 94], [96, 100], [4, 100]], a),
 
-  /** 砂丘 */
   dunes: (a, b) => C(68, 26, 15, b) + D('M2 70C18 52 32 38 44 40C54 42 56 58 98 64V72H2Z', a) + D('M44 40C50 52 46 62 34 72H2V70C18 52 32 38 44 40Z', b, ' opacity=".55"') + D('M2 96V80C30 70 52 82 98 76V96Z', a) + L('M14 86C36 80 58 90 86 84', b, 3),
 
-  /** 五連の木橋 */
   arches: (a, b) => L('M2 58C10 40 24 40 32 58C38 36 62 36 68 58C76 40 90 40 98 58', a, 9) + [32, 68].map((x) => P([[x - 5, 58], [x + 5, 58], [x + 7, 80], [x - 7, 80]], a)).join('') + wave(90, 7, b, 6) + P([[50, 6], [55, 18], [68, 20], [58, 28], [61, 40], [50, 33], [39, 40], [42, 28], [32, 20], [45, 18]], b),
 
-  /** 交差する鎌 */
   sickles: (a, b) => mirror(D('M72 92L64 98L30 46C18 28 26 10 50 4C38 16 38 28 46 38Z', a)) + C(50, 64, 9, b) + C(50, 64, 4, a),
 
-  /** 柑橘 */
   citrus: (a, b) => C(50, 56, 40, a) + C(50, 56, 33, b) + spin(8, P([[50, 53], [40.5, 30], [59.5, 30]], a), 22.5, 50, 56) + D('M52 18C54 6 66 0 82 4C78 16 66 22 52 18Z', a),
 
-  /** くじら */
   whale: (a, b) => D('M4 58C8 38 28 28 48 32C62 34 70 44 80 40C78 32 72 28 66 24C76 22 84 26 88 32C90 24 94 18 100 16C102 30 98 42 90 50C84 70 62 84 38 82C16 80 4 72 4 58Z', a) + L('M8 66C24 74 42 72 54 64', b, 4) + C(24, 52, 3, b) + L('M34 24C34 14 28 8 20 8M34 24C34 14 40 8 48 8', b, 4.5),
 
-  /** ひまわり */
   sunflower: (a, b) => spin(12, D('M50 40C42 28 42 14 50 2C58 14 58 28 50 40Z', a)) + C(50, 50, 18, b) + [[0, 0], [8, 0], [-8, 0], [4, 7], [-4, 7], [4, -7], [-4, -7]].map(([x, y]) => C(50 + x, 50 + y, 2.5, a)).join(''),
 
-  /** 駆ける馬 */
   horse: (a, b) => D('M96 24L84 14L82 6L74 12C60 14 50 24 46 38C36 44 24 42 14 34C10 44 14 54 22 58C18 68 10 74 4 86C16 82 28 74 34 66C46 68 54 66 60 62C64 72 74 80 90 82C82 74 76 64 76 52C82 46 82 40 82 34L92 32Z', a) + D('M74 12C60 14 50 24 46 38C54 34 58 36 62 30C64 24 70 20 74 12Z', b) + C(82, 21, 2.2, b),
 
-  /** 火の山 */
   volcano: (a, b) => P([[2, 92], [36, 38], [42, 44], [50, 38], [58, 44], [64, 38], [98, 92]], a) + D('M38 32C28 30 26 18 36 14C38 4 54 0 60 10C72 8 76 22 66 28C62 34 46 36 38 32Z', b) + P([[50, 46], [56, 64], [52, 62], [50, 78], [46, 60], [43, 64]], b),
 
-  /** ハイビスカス */
   hibiscus: (a, b) => spin(5, D('M50 52C34 44 26 24 38 8C44 12 47 8 50 5C53 8 56 12 62 8C74 24 66 44 50 52Z', a) + L('M50 44V22', b, 2.6)) + L('M50 50L74 22', b, 5.5) + [[76, 18], [69, 18], [78, 26]].map(([x, y]) => C(x, y, 3.8, b)).join(''),
 };
 
@@ -11059,8 +10004,6 @@ Object.assign($out, { MOTIFS, MOTIF_NAMES });
 
 'js/clubpack/kit/crest.js': ($out) => {
 Object.assign($out, { createClubCrestSVG, createClubCrestDataURL, preloadCrests, paintCrest, clubGradientCSS });
-// クラブの色と柄の約束事から、エンブレム代わりのSVGクレストを組み立てる。
-// 実在のエンブレムは使わず、形・柄・紋章の組み合わせで60クラブを描き分ける。
 const { getClubMaster } = $use('js/clubpack/data/clubs-master.js');
 const { darken, lighten, isHex } = $use('js/clubpack/kit/palette.js');
 const { svgPattern } = $use('js/clubpack/kit/patterns.js');
@@ -11069,7 +10012,6 @@ const { MOTIFS } = $use('js/clubpack/kit/motifs.js');
 
 const CREST_VIEW = Object.freeze({ width: 100, height: 120 });
 
-/** 外形。どれも 100×120 の枠に収まり、中心 (50, 58) に対して縮めると内側の線になる */
 const CREST_SHAPES = Object.freeze({
   shield: 'M5 7H95V62C95 90 72 106 50 117C28 106 5 90 5 62Z',
   crown: 'M5 15C22 17 38 13 50 3C62 13 78 17 95 15V64C95 92 72 106 50 117C28 106 5 92 5 64Z',
@@ -11088,14 +10030,6 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 let serial = 0;
 
-/**
- * クレストのSVGを文字列で返す。
- * @param {string} clubId
- * @param {object} [o]
- * @param {number|string} [o.size]  高さ。数値ならpx。省略時は親要素に合わせる
- * @param {boolean} [o.label]       略称の帯を入れるか（小さく出すときは false が見やすい）
- * @param {string} [o.className]    svg に付けるクラス名
- */
 function createClubCrestSVG(clubId, { size = null, label = true, className = '' } = {}) {
   const club = getClubMaster(clubId);
   const k = club.crest;
@@ -11138,14 +10072,12 @@ function createClubCrestSVG(clubId, { size = null, label = true, className = '' 
     + '</svg>';
 }
 
-/** <img src> や CSS の背景に使える data URL */
 function createClubCrestDataURL(clubId, options) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(createClubCrestSVG(clubId, options))}`;
 }
 
 const crestImages = new Map();
 
-/** 胸のクレストを紋章入りで描けるよう、先に画像にしておく。失敗しても簡略形で描けるので例外は投げない */
 async function preloadCrests(clubIds) {
   await Promise.all([...new Set(clubIds)].filter((id) => !crestImages.has(id)).map(async (id) => {
     const image = new Image();
@@ -11154,17 +10086,12 @@ async function preloadCrests(clubIds) {
       await image.decode();
       crestImages.set(id, image);
     } catch {
-      // 画像にできない環境では、paintCrest の簡略形のままにする
     }
   }));
 }
 
 const crestReady = (clubId) => crestImages.has(clubId);
 
-/**
- * 服の胸に入れる小さなクレストを Canvas に描く。
- * preloadCrests を済ませたクラブは紋章入り、まだなら待ち時間のない簡略形になる
- */
 function paintCrest(ctx, clubId, cx, cy, height) {
   const image = crestImages.get(clubId);
   if (image) {
@@ -11199,7 +10126,6 @@ function paintCrest(ctx, clubId, cx, cy, height) {
   });
 }
 
-/** 画面の背景などに敷く、クラブカラーの帯（CSSの background に渡せる） */
 function clubGradientCSS(clubId, angle = 105) {
   const { main, sub, accent } = getClubMaster(clubId).colors;
   return `linear-gradient(${Number(angle) || 105}deg, ${darken(main, 0.25)} 0 38%, ${main} 38% 66%, ${sub} 66% 78%, ${accent} 78% 84%, ${lighten(main, 0.08)} 84%)`;
@@ -11209,8 +10135,6 @@ Object.assign($out, { CREST_VIEW, CREST_SHAPES, crestReady });
 
 'js/clubpack/kit/svg-node.js': ($out) => {
 Object.assign($out, { svgNode });
-// 自分で組み立てたSVGの文字列（crest.js）を、HTMLとして解釈させずに、部品を1つずつ作って画面に載せる。
-// 使ってよいタグと属性だけを受け付け、それ以外が混ざっていたら例外にする。HTMLの文字列を画面へ流しこむ書き方は使わないので、文字が命令として働く道がない。
 const SVG = 'http://www.w3.org/2000/svg';
 const TAGS = new Set(['svg', 'defs', 'clipPath', 'linearGradient', 'stop', 'g', 'path', 'circle', 'ellipse', 'rect']);
 const ATTRS = new Set([
@@ -11220,7 +10144,6 @@ const ATTRS = new Set([
 const NAMED = Object.freeze({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" });
 const plain = (v) => v.replace(/&(?:amp|lt|gt|quot|#39);/g, (x) => NAMED[x]);
 
-/** @param {string} markup crest.js が返すSVG  @returns {SVGSVGElement} */
 function svgNode(markup) {
   const token = /<(\/?)([A-Za-z]+)((?:\s+[\w:-]+="[^"<>]*")*)\s*(\/?)>/y;
   let root = null;
@@ -11251,15 +10174,12 @@ function svgNode(markup) {
 
 'js/save/device-io.js': ($out) => {
 Object.assign($out, { copyText, pasteText, createFileSaver, readTextFile });
-// 端末とのやり取り：コピー、貼り付け、ファイルの書き出しと読み込み。
-// 使える手段は端末や開き方で違うので、上から順に試し、結果を正直に返す。
 
-/** 文字をコピーする。必ずタップの処理の中から呼ぶこと。@returns {Promise<boolean>} コピーできたか */
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
-  } catch { /* 古い端末や、許可のない表示枠では下の方法を使う */ }
+  } catch {  }
   const area = document.createElement('textarea');
   area.value = text;
   area.readOnly = true;
@@ -11279,7 +10199,6 @@ async function copyText(text) {
   }
 }
 
-/** クリップボードから読む。許可されなければ null（その場合は長押しで貼り付けてもらう） */
 async function pasteText() {
   try {
     const t = await navigator.clipboard.readText();
@@ -11287,16 +10206,13 @@ async function pasteText() {
   } catch { return null; }
 }
 
-/** claude.ai のページとして開いたときの保存機能。ない環境では null */
 const claudeDownloads = () => {
   try { return typeof globalThis.claude?.use === 'function' ? globalThis.claude.use('downloads').catch(() => null) : Promise.resolve(null); } catch { return Promise.resolve(null); }
 };
 
-/** ファイルの書き出し口。画面を開いたときに作っておくと、タップの直後に保存へ進める */
 function createFileSaver() {
   let native = null;
   claudeDownloads().then((d) => { native = d; });
-  /** @returns {Promise<'saved'|'cancelled'|'failed'>} */
   return async function save({ name, text }) {
     if (native) {
       try { await native.save({ filename: name, data: new Blob([text], { type: 'application/json' }) }); return 'saved'; } catch (err) { return /declin|cancel|abort/i.test(`${err?.name} ${err?.code} ${err?.message}`) ? 'cancelled' : 'failed'; }
@@ -11320,7 +10236,6 @@ function createFileSaver() {
   };
 }
 
-/** 選ばれたファイルを文字として読む。大きすぎるもの（limit バイトより上）は、読み込む前に断る */
 async function readTextFile(file, limit) {
   if (!file || file.size > limit) return null;
   return file.text();
@@ -11329,18 +10244,11 @@ async function readTextFile(file, limit) {
 
 'js/save/range-coder.js': ($out) => {
 Object.assign($out, { toBase64Url, fromBase64Url, crc32 });
-// 適応型の算術符号（1ビットずつ、出やすさを学びながら詰める）。
-//
-// ・書く側(Encoder)と読む側(Decoder)は、同じ順番で同じ文脈名(ctx)を使えば必ず同じ確率を見る。
-// ・確率の計算は四則演算だけ。Math.exp や Math.log は端末ごとに末尾の桁が違うことがあり、
-//   別の端末で復元できなくなるため使わない。
-// ・CompressionStream と違って同期処理なので、iPhoneの「タップした瞬間だけコピーを許す」制限にかからない。
 
 const ONE = 65536;
 const MIN_P = 24;
 const TOP = 0xff000000;
 
-/** 文脈ごとの出現回数から確率を出す。親の文脈(parent)があれば、学習が浅いうちはそちらを頼る */
 class Model {
   constructor() { this.map = new Map(); }
 
@@ -11350,7 +10258,6 @@ class Model {
     return s;
   }
 
-  /** ビットが1になる確率（1/65536単位の整数） */
   p1(ctx, parent) {
     let base = 0.5;
     let weight = 0.9;
@@ -11377,7 +10284,6 @@ const split = (lo, hi, p) => {
 };
 
 class Encoder {
-  /** @param budget 書ける手数。読む側（Decoder）と同じ上限を渡すと、読み戻せない長さになった時点で止まる */
   constructor(budget = 4_000_000) {
     this.budget = budget;
     this.reading = false;
@@ -11406,7 +10312,6 @@ class Encoder {
     return b;
   }
 
-  /** 学習しない1ビット。p は1になる確率 */
   flat(v, p = 0.5) {
     const b = v ? 1 : 0;
     const q = Math.floor(p * ONE);
@@ -11414,7 +10319,6 @@ class Encoder {
     return b;
   }
 
-  /** 残りを最短のビット数で確定する。読む側は足りない分を0とみなす */
   finish() {
     for (let k = 0; k <= 32; k++) {
       const unit = 2 ** (32 - k);
@@ -11474,13 +10378,11 @@ class Decoder {
   }
 }
 
-// ---- Base64URL とチェックサム -------------------------------------------
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const VALUE = new Map([...ALPHABET].map((ch, i) => [ch, i]));
 const digitOf = (ch) => VALUE.get(ch) ?? -1;
 
-/** bits ビット分だけを Base64URL にする（端数は0で埋める） */
 function toBase64Url(bytes, bits = bytes.length * 8) {
   const n = Math.ceil(bits / 6);
   let s = '';
@@ -11517,7 +10419,6 @@ const CRC = (() => {
   return t;
 })();
 
-/** CRC-32。連続する32ビット以内の誤り（＝隣り合う4文字までの変化）は必ず見つかる */
 function crc32(text) {
   let c = 0xffffffff;
   for (let i = 0; i < text.length; i++) {
@@ -11531,35 +10432,23 @@ Object.assign($out, { Encoder, Decoder, ALPHABET, digitOf });
 },
 
 'js/save/transfer-dict.js': ($out) => {
-// 引き継ぎコードの短縮表。番号でやり取りするので、中身を変えると古いコードが読めなくなる。
-//
-// 守ること：
-//   ・並べ替えない、消さない、途中に足さない。
-//   ・表にない値（新しいクラブや新しい髪型など）は、自動で文字のまま入る。コードが少し長くなるだけで、壊れない。
-//   ・表を育てたくなったら、transfer-code.js の版(FORMAT)を1つ上げ、古い版の表を残したまま新しい表を足す。
-//     版によって中身が変わる表は、いちばん下の TABLES にまとめてある（版Dまで＝OLD、版Eから＝フィールドの選手とGKで別）。
 
-/** [クラブID, 略称, 初期の戦力] 。20クラブずつ J1・J2・J3・欧州 の順（2026/27シーズン開幕時点） */
 const CLUBS = Object.freeze([
-  // J1
   ['kashima', '鹿島', 79], ['mito', '水戸', 71], ['urawa', '浦和', 76], ['chiba', '千葉', 71],
   ['kashiwa', '柏', 78], ['ftokyo', 'FC東京', 75], ['tokyov', '東京V', 73], ['machida', '町田', 78],
   ['kawasakif', '川崎F', 77], ['yokohamafm', '横浜FM', 74], ['shimizu', '清水', 73], ['nagoya', '名古屋', 74],
   ['kyoto', '京都', 76], ['gosaka', 'G大阪', 76], ['cosaka', 'C大阪', 75], ['kobe', '神戸', 79],
   ['okayama', '岡山', 72], ['hiroshima', '広島', 78], ['fukuoka', '福岡', 72], ['nagasaki', '長崎', 72],
-  // J2
   ['sapporo', '札幌', 67], ['hachinohe', '八戸', 62], ['sendai', '仙台', 67], ['akita', '秋田', 63],
   ['yamagata', '山形', 65], ['iwaki', 'いわき', 65], ['tochigic', '栃木C', 64], ['omiya', '大宮', 67],
   ['yokohamafc', '横浜FC', 68], ['shonan', '湘南', 68], ['kofu', '甲府', 65], ['niigata', '新潟', 68],
   ['toyama', '富山', 62], ['iwata', '磐田', 67], ['fujieda', '藤枝', 63], ['tokushima', '徳島', 67],
   ['imabari', '今治', 65], ['tosu', '鳥栖', 67], ['oita', '大分', 64], ['miyazaki', '宮崎', 64],
-  // J3
   ['fukushima', '福島', 56], ['tochigi', '栃木SC', 58], ['gunma', '群馬', 57], ['sagamihara', '相模原', 57],
   ['matsumoto', '松本', 58], ['nagano', '長野', 55], ['kanazawa', '金沢', 60], ['gifu', '岐阜', 58],
   ['shiga', '滋賀', 56], ['fosaka', 'FC大阪', 59], ['nara', '奈良', 57], ['tottori', '鳥取', 56],
   ['yamaguchi', '山口', 61], ['sanuki', '讃岐', 54], ['ehime', '愛媛', 60], ['kochi', '高知', 56],
   ['kitakyushu', '北九州', 59], ['kumamoto', '熊本', 61], ['kagoshima', '鹿児島', 60], ['ryukyu', '琉球', 55],
-  // 欧州
   ['eu_realmadrid', 'レアル', 91], ['eu_mancity', 'マンC', 90], ['eu_bayern', 'バイエルン', 90], ['eu_liverpool', 'リヴァプール', 89],
   ['eu_arsenal', 'アーセナル', 89], ['eu_inter', 'インテル', 87], ['eu_dortmund', 'ドルトムント', 85], ['eu_atletico', 'アトレティコ', 86],
   ['eu_brighton', 'ブライトン', 83], ['eu_palace', 'パレス', 82], ['eu_sociedad', 'ソシエダ', 82], ['eu_frankfurt', 'フランクフルト', 81],
@@ -11582,7 +10471,6 @@ const OFFER_ROLES = list('主力 先発候補 将来の軸 出場機会を約束
 const TOTALS = list('apps minutes goals assists dribbles tackles intercepts passes mom');
 const SEASON = list('apps starts minutes goals assists divGoals divAssists ratingSum ratingN mom best yellows reds missions');
 
-// 外見と体格（player/appearance-data.js のIDと同じ）
 const FACES = list('oval round square sharp long');
 const EYES = list('normal sharp round narrow droopy single');
 const BROWS = list('natural thick thin arched straight angry');
@@ -11592,7 +10480,6 @@ const BEARDS = list('none stubble mustache chin goatee circle full');
 const HAIRS = list('bald buzz short softmohawk twoblock center medium perm slick bun long afro');
 const BUILDS = list('slim standard solid');
 
-// 週間練習・怪我・ミッション・スキル・出来事・新聞（career/training.js、career/skills.js、data/life-*.js のIDと同じ）
 const MENUS = list('shoot dribble pass physical stamina setpiece defend tactics rest');
 const LOADS = list('light normal hard');
 const GRADES = list('S A B C');
@@ -11603,24 +10490,18 @@ const SCENES = list('derby_top derby_local ex_club rival_ahead rival_close rival
 const PRESS_SIZES = list('front inner local');
 const HEADLINES = list('止まらない3発 独り舞台 試合球は俺だ ついに来た初弾 プロ初ゴール 街の英雄 俺たちの街だ 古巣へ恩返し弾 喜ばなかった男 痛恨の赤 無念の退場 圧巻の2発 二度刺した 救世主は控え 切り札が決めた 決めた。勝った 値千金 街が揺れた 屈辱の夜 仕留めた 一撃 演出家 支配した 主役はこの男 見えていた 最高の贈り物 完封の壁 通さない 抜群の存在感 別格 沈黙 試練の夜 大敗 崩れた 出番は来た 短い時間で 勝点3 勝ち切った 届かず 遠い1点 痛み分け 勝点1 白星 黒星');
 
-/** 賞やオファーの文によく出る言い回し。長いものから先に当てはめる */
 const PHRASES = Object.freeze([
   ' ベストヤングプレーヤー賞', ' ベストイレブン', ' 最優秀選手賞', '日本代表に選出', ' アシスト王（', ' 得点王（',
   'アシスト）', 'ゴール）', '昇格（', ' 優勝（', 'J1', 'J2', 'J3', '欧州', '）', '（', ' ',
 ]);
 
-// ---- 版ごとの表 ------------------------------------------------------------
 
-/** 版B・C・Dの表 */
 const OLD = Object.freeze({ STATS, STYLES, MARKS, TROPHIES, TOTALS, SEASON, MENUS, MISSIONS, TREE, SCENES, HEADLINES, PHRASES, HISTORY: list('apps starts goals assists'), DRILLS: list('curve duel') });
 
-/** 版E、フィールドの選手。3.2.0 で増えた「逆足」の練習を足しただけ。表が短いほどコードも短いので、GKの項目は混ぜない */
 const FIELD_E = Object.freeze({ ...OLD, MENUS: Object.freeze([...MENUS, 'weak']) });
 
-/** 版F・G、フィールドの選手。2.11 で増えた、パス・シュート・守備の特訓を足しただけ */
 const FIELD = Object.freeze({ ...FIELD_E, DRILLS: list('curve duel pass shoot defend') });
 
-/** 版E・F、ゴールキーパー。使う能力も練習もスキルも違うので、GKだけの表を持つ */
 const KEEPER_E = Object.freeze({
   STATS: list('sav ref cat air one kic spd men'),
   STYLES: list('guardian sweeper spotkeeper tower launcher'),
@@ -11638,10 +10519,8 @@ const KEEPER_E = Object.freeze({
   PHRASES: Object.freeze([' 最優秀GK賞（無失点', '試合）', ...PHRASES]),
 });
 
-/** 版G、ゴールキーパー。2.12 で増えた、1対1・ハイボール・配球の特訓を足しただけ */
 const KEEPER = Object.freeze({ ...KEEPER_E, DRILLS: list('save one high feed') });
 
-/** 版の文字とポジションから、使う表を選ぶ。ポジションが分かる前（名前など）は null を渡す */
 const tablesFor = (format, pos) => {
   if (format < 'E') return OLD;
   if (pos === 'GK') return format < 'G' ? KEEPER_E : KEEPER;
@@ -11652,21 +10531,14 @@ Object.assign($out, { CLUBS, PHASES, POSITIONS, STATS, STYLES, ORIGINS, MARKS, T
 
 'js/save/transfer-fields.js': ($out) => {
 Object.assign($out, { setKey, deepEqual });
-// 値の種類ごとの詰め方（整数、小数、文字、表の番号、自由なJSON）。
-//
-// どの関数も「書くとき」と「読むとき」で同じ1本のコードを通る。
-//   書くとき: 渡された値を書き、実際に書けた値を返す（想定外の値なら無難な値に置き換えて返す）
-//   読むとき: 渡された値は無視し、読み取った値を返す
-// 置き換えた分の差は、transfer-code.js が差分として別に書くので失われない。
 const { CLUBS, tablesFor } = $use('js/save/transfer-dict.js');
 const { LIMIT } = $use('js/save/transfer-gate.js');
 
 const F64 = new DataView(new ArrayBuffer(8));
-const MAX_LEN = 20_000; // 1つの並びの長さ
-const MAX_SPLIT = 2000; // 組に分ける数の合計（1シーズンのクラブの総得点など）
+const MAX_LEN = 20_000;
+const MAX_SPLIT = 2000;
 const SCALES = [1, 10, 100, 1000];
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-/** 書くときは値の中身を、読むときは undefined を渡すための安全な参照 */
 const at = (v, k) => (v !== null && typeof v === 'object' && Object.hasOwn(v, k) ? v[k] : undefined);
 
 function setKey(obj, k, v) {
@@ -11675,7 +10547,6 @@ function setKey(obj, k, v) {
   return obj;
 }
 
-/** JSONで表せる値どうしの完全一致（-0 と 0 も区別する） */
 function deepEqual(a, b) {
   if (Object.is(a, b)) return true;
   if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => deepEqual(x, b[i]));
@@ -11685,7 +10556,6 @@ function deepEqual(a, b) {
 }
 
 class Fields {
-  /** @param format コードの版。番号の表は版ごとに違う（transfer-dict.js の tablesFor） */
   constructor(io, format) {
     this.io = io;
     this.format = format;
@@ -11694,23 +10564,20 @@ class Fields {
     this.seen = [];
     this.seenAt = new Map();
     this.expectNext = 0;
-    this.made = 0; // ここまでに読み書きした文字の合計
+    this.made = 0;
   }
 
-  /** 文字の合計を数え、多すぎれば止める（書く側も、読む側と同じ所で止まる） */
   #count(text) {
     this.made += text.length + 1;
     if (this.made > LIMIT.text) throw new Error('string: too long');
     return text;
   }
 
-  /** ポジションが分かったところで、GKなら表をGK用に替える（書くときも読むときも、同じ場所で呼ぶ） */
   usePosition(pos) { this.dict = tablesFor(this.format, pos); }
 
   bit(ctx, v, parent) { return this.io.bit(ctx, v, parent); }
   flag(ctx, v, parent) { return this.io.bit(ctx, v === true, parent) === 1; }
 
-  /** 0〜n-1 が同じくらい出る値 */
   uniform(v, n) {
     let lo = 0;
     let hi = n;
@@ -11732,7 +10599,6 @@ class Fields {
     return out;
   }
 
-  /** 0以上の整数。小さいほど短い。出やすさを文脈ごとに学ぶ */
   uint(ctx, v, parent) {
     const x = Number.isSafeInteger(v) && v >= 0 && !Object.is(v, -0) && v < 2 ** 48 ? v : 0;
     const p = (s) => (parent ? parent + s : undefined);
@@ -11753,13 +10619,11 @@ class Fields {
     return neg ? -n - 1 : n;
   }
 
-  /** 近い値(near)が見当つくときの整数 */
   nearInt(ctx, v, near) {
     const ok = Number.isSafeInteger(v) && Math.abs(v) < 2 ** 47;
     return near + this.int(ctx, ok ? v - near : 0);
   }
 
-  /** 少ない種類から1つ。よく出るものほど短い */
   choice(ctx, v, n, parent) {
     const x = Number.isInteger(v) && v >= 0 && v < n ? v : 0;
     let node = 1;
@@ -11774,10 +10638,6 @@ class Fields {
     return lo;
   }
 
-  /**
-   * total 個を、出やすさ weights の組に分けた数。counts はその内訳（合計は total）。
-   * 前の組から順に「残りのうち何個がここに入るか」を、二項分布の確率で書く
-   */
   split(total, weights, counts) {
     if (!(total <= MAX_SPLIT)) throw new Error('split: too large');
     let left = total;
@@ -11786,9 +10646,9 @@ class Fields {
       if (left === 0 || i === weights.length - 1) { const k = left; left = 0; return k; }
       const p = w / sum;
       sum -= w;
-      let chance = 1; // ちょうど k 個になる確率
+      let chance = 1;
       for (let n = 0; n < left; n++) chance *= 1 - p;
-      let tail = 1; // k 個以上になる確率
+      let tail = 1;
       let k = 0;
       while (k < left && !this.io.flat(counts[i] === k, tail > 0 ? Math.min(1, chance / tail) : 0.5)) {
         tail -= chance;
@@ -11800,7 +10660,6 @@ class Fields {
     });
   }
 
-  /** 数値。整数と、小数3桁までは短く、それ以外は倍精度の64ビットをそのまま（丸めない） */
   num(ctx, v, near = 0) {
     const x = typeof v === 'number' ? v : 0;
     const short = Object.is(x, -0) || Math.abs(x) >= 1e12 ? -1 : SCALES.findIndex((k) => Math.round(x * k) / k === x);
@@ -11824,9 +10683,7 @@ class Fields {
     return F64.getFloat64(0);
   }
 
-  // ---- 文字 --------------------------------------------------------------
 
-  /** 文字列。一度出たものは番号だけで済ませる */
   str(ctx, v) {
     const s = typeof v === 'string' ? v : '';
     const n = this.seen.length;
@@ -11843,7 +10700,6 @@ class Fields {
     return out;
   }
 
-  /** はじめて出る文字列。よくある言い回し、数字、クラブの略称、かな、漢字、英数字に分けて詰める */
   spell(s) {
     const { PHRASES } = this.dict;
     let out = '';
@@ -11868,7 +10724,6 @@ class Fields {
     }
   }
 
-  /** 表にある値は番号、ない値は文字のまま */
   oneOf(ctx, list, v) {
     const i = this.reading ? 0 : list.indexOf(v);
     if (this.io.bit(`${ctx}.new`, i < 0, 'enum.new')) return this.str(ctx, v);
@@ -11883,14 +10738,11 @@ class Fields {
 
   clubOrNull(ctx, v) { return this.io.bit(`${ctx}.has`, typeof v === 'string') ? this.club(ctx, v) : null; }
 
-  // ---- 組み合わせ --------------------------------------------------------
 
-  /** 見当(guess)どおりなら1ビット未満で済ませる。違うときだけ fn で書く */
   guess(ctx, guess, v, fn) {
     return this.io.bit(`${ctx}.ok`, !this.reading && deepEqual(guess, v), 'guess') ? structuredClone(guess) : fn(v);
   }
 
-  /** 同じ形の要素の並び */
   list(ctx, v, fn) {
     const src = Array.isArray(v) ? v : [];
     const n = this.uint(`${ctx}.n`, src.length);
@@ -11902,7 +10754,6 @@ class Fields {
 
   orNull(ctx, v, fn) { return this.io.bit(`${ctx}.has`, isObj(v)) ? fn(v) : null; }
 
-  /** 形の決まっていないJSON。項目名の型を学びながら書く */
   json(ctx, v, depth = 0) {
     if (depth > 60) throw new Error('json: too deep');
     const kind = this.choice(`${ctx}.t`, jsonKind(v), 7, 'json.t');
@@ -11942,7 +10793,6 @@ function jsonKind(v) {
   return Array.isArray(v) ? 5 : 6;
 }
 
-/** 文字列 s の位置 i から、いちばん得な切り出し方を返す */
 function token(s, i, phrases) {
   if (i >= s.length) return null;
   const phrase = phrases.findIndex((p) => s.startsWith(p, i));
@@ -11962,15 +10812,6 @@ Object.assign($out, { isObj, at, Fields });
 
 'js/save/season-replay.js': ($out) => {
 Object.assign($out, { replaySeason });
-// 今季の全試合の結果と得点者を、もう一度計算して戻す（引き継ぎコード用）。
-//
-// ほかのクラブの試合は、種・年・節で決まる乱数で進んでいる（career/season.js の playRound）。読み込む側で同じ計算をやり直せば
-// 同じ結果になるので、コードに入れるのは「自分が出た試合のスコア」と「その試合の得点者」だけでよい。
-//
-//   ・計算と合わない所（作り方が違う古いセーブなど）があれば、そこだけスコアを書く。だから、どんなセーブでも欠けずに戻る。
-//   ・得点者は名簿の番号ではなく「点を取りそうな順の何番目か」で書く。名簿が更新されても、コードの読み取りはずれない。
-//
-// 書くときも読むときも同じ replaySeason を通る。書く側は、先に makePlan で「どこまで計算と合うか」を調べておく。
 const { ROUNDS, CLUBS_PER_DIVISION } = $use('js/data/leagues.js');
 const { getClub } = $use('js/data/index.js');
 const { calendar, finishLeague, finishYear, involves, myDiv, myRest, playRound, playedCount } = $use('js/career/season.js');
@@ -11981,11 +10822,10 @@ const { moveScorers } = $use('js/save/migrations.js');
 const { at, deepEqual, isObj } = $use('js/save/transfer-fields.js');
 
 const DIVS = [0, 1, 2, 3];
-const LAST_YEAR = 2090; // schema.js が受け付ける年の上限
-const MAX_GOALS = 99; // 1試合の、1チームの得点の上限
+const LAST_YEAR = 2090;
+const MAX_GOALS = 99;
 const PAIRS = Array.from({ length: CLUBS_PER_DIVISION / 2 }, (_, i) => i * 2);
 
-// 点を取りそうな順に並べたときの、順番ごとの出やすさ。試合エンジンの135試合ぶんの記録をならした値
 const GOAL_SHARE = share([70, 24, 17, 14, 22, 11, 5, 5, 5, 3, 2.5, 4, 7, 6, 4, 2, 1.5, 1.5, 1.2, 1, 0.8, 0.7, 0.6, 0.5]);
 const ASSIST_SHARE = share([30, 30, 17, 12, 13, 8, 9, 6, 4, 6, 3.5, 5, 4, 3, 2.5, 2.5, 2.2, 2, 1.6, 1.4, 1.2, 1, 0.9, 0.8]);
 const ASSISTED = [0.74, 0.26];
@@ -11994,13 +10834,11 @@ function share(head) { return [...head, ...Array(48 - head.length).fill(0.3)]; }
 const GOAL_POS = { GK: 0.001, CB: 0.7, LSB: 0.5, RSB: 0.5, DMF: 0.6, CMF: 1.3, OMF: 3, LWG: 3.2, RWG: 3.2, CF: 6 };
 const ASSIST_POS = { GK: 0.05, CB: 0.4, LSB: 2, RSB: 2, DMF: 1.2, CMF: 2.4, OMF: 3.4, LWG: 3.2, RWG: 3.2, CF: 1.8 };
 
-/** 名簿の番号を、点（アシスト）を取りそうな順に並べる */
 function likely(squad, weight, slope) {
   const w = squad.map((p) => weight[p.pos] * Math.exp((p.ovr - squad[0].ovr) * slope));
   return squad.map((p) => p.sid).sort((a, b) => w[b] - w[a] || a - b);
 }
 
-/** 実在の名簿が入る前の版（v2まで）で使っていた、架空の名簿 */
 const oldSquads = new Map();
 function oldSquadOf(c, clubId) {
   const str = c.world.str[clubId];
@@ -12012,9 +10850,7 @@ function oldSquadOf(c, clubId) {
   return oldSquads.get(key);
 }
 
-// ---- 今季の始まりから1段ずつ進める ----------------------------------------
 
-/** 冬に移籍していれば、移る前のクラブ。していなければ、いまのクラブ */
 function clubBeforeWinter(c) {
   if (c.winterAt == null || c.phase === 'winter') return c.clubId;
   const i = c.moves.findLastIndex((m) => m.year === c.year && m.round === c.winterAt && m.type !== 'return');
@@ -12026,7 +10862,6 @@ const begin = (c) => ({
   clubId: clubBeforeWinter(c), round: 0, results: [[], [], [], []], scorers: {},
 });
 
-/** 次に行うこと。'round'=自分の1試合 'year'=冬の中断までの残り 'rest'=最終節までの残り。sim を進めながら呼ぶ */
 function* stages(sim, c) {
   while (sim.round < (c.winterAt ?? c.round)) { yield 'round'; sim.round++; }
   if (c.winterAt != null) {
@@ -12038,7 +10873,6 @@ function* stages(sim, c) {
   if (c.round === ROUNDS) yield 'rest';
 }
 
-/** 日付順に進めるようになる前の版（movedFrom より前の節）。節の全試合を、カテゴリと試合の番号の順に行う */
 function playOldRound(sim, m, squads) {
   const rng = Rng.from('round', sim.seed, sim.year, sim.round);
   for (const d of DIVS) {
@@ -12060,13 +10894,11 @@ function playOldRound(sim, m, squads) {
 
 const isOld = (sim, c) => sim.round < c.movedFrom;
 
-/** これから行う自分の試合 { home, away, r, i }。残っていなければ null */
 function myGame(sim, c) {
   if (isOld(sim, c)) return calendar(sim, myDiv(sim)).find((g) => g.r === sim.round && involves(sim, g)) ?? null;
   return myRest(sim)[0] ?? null;
 }
 
-/** 1段進めた後の姿を、sim を変えずに返す。mine は自分の試合の [ホーム, アウェイ]。計算に任せるなら null */
 function tryStage(sim, c, stage, mine, squads = squadOf) {
   const next = { ...sim, results: sim.results.map((d) => d.map((row) => row.slice())), scorers: {} };
   const m = mine && { hg: mine[0], ag: mine[1], goals: [] };
@@ -12077,7 +10909,6 @@ function tryStage(sim, c, stage, mine, squads = squadOf) {
   return next;
 }
 
-/** 1段で新しく埋まった試合 [d, 節, 番号×2] */
 function filled(before, after) {
   const out = [];
   for (const d of DIVS) {
@@ -12088,15 +10919,9 @@ function filled(before, after) {
 
 const pairAt = (results, [d, r, i]) => { const row = results?.[d]?.[r]; return row?.[i] == null || row[i + 1] == null ? null : [row[i], row[i + 1]]; };
 const pay = (total, extra) => { for (const [k, [g, a]] of Object.entries(extra)) { const e = total[k] ?? (total[k] = [0, 0]); e[0] += g; e[1] += a; } return total; };
-/** pay で足したものを引く。何も残らない項目は消す */
 const refund = (total, extra) => { for (const [k, [g, a]] of Object.entries(extra)) { const e = total[k]; e[0] -= g; e[1] -= a; if (!e[0] && !e[1]) delete total[k]; } return total; };
 
-// ---- 書く前の下調べ --------------------------------------------------------
 
-/**
- * 各段について { mine: 自分の試合のスコア（計算どおりなら null）, ok: 全試合が計算と合うか, skip: 行っていない段か }。
- * played に入っている段は、スコアがたまたま計算と同じでも「自分が出た試合」として扱う
- */
 function planStages(c, actual, played) {
   const sim = begin(c);
   const list = [];
@@ -12112,8 +10937,8 @@ function planStages(c, actual, played) {
       after = tryStage(sim, c, stage, mine);
       ok = fits(after);
     }
-    if (stage === 'year' && !ok) { after = { ...sim, scorers: {} }; ok = true; } // 冬の中断のときに、ほかのカテゴリの試合を進めていなかった前の版のセーブ
-    const unsure = Boolean(!mine && real) && fits(tryStage(sim, c, stage, real)); // 本番のスコアが計算とたまたま同じで、どちらとも取れる
+    if (stage === 'year' && !ok) { after = { ...sim, scorers: {} }; ok = true; }
+    const unsure = Boolean(!mine && real) && fits(tryStage(sim, c, stage, real));
     list.push({ mine, ok, unsure, skip: after.results === sim.results, credit: after.scorers, before: { ...sim }, stage });
     for (const x of filled(sim, after)) if (!deepEqual(pairAt(after.results, x), pairAt(actual, x))) put(after.results, x, pairAt(actual, x));
     sim.results = after.results;
@@ -12123,7 +10948,6 @@ function planStages(c, actual, played) {
 
 const put = (results, [d, r, i], v) => { results[d][r][i] = v ? v[0] : null; results[d][r][i + 1] = v ? v[1] : null; };
 
-/** 実際の記録から計算ぶんを引いた残り。引ききれなければ null */
 function remain(scorers, credit) {
   const out = {};
   for (const [k, [g, a]] of Object.entries(credit)) if (!Array.isArray(at(scorers, k)) || scorers[k][0] < g || scorers[k][1] < a) return null;
@@ -12134,10 +10958,8 @@ function remain(scorers, credit) {
   return out;
 }
 
-/** その段を、架空の名簿の時代に行ったとしたときの得点者 */
 const earlyOf = (c, s) => (s.skip ? {} : tryStage(s.before, c, s.stage, s.mine, oldSquadOf).scorers);
 
-/** 段ごとの得点者の合計。はじめの old 段は、架空の名簿の時代に行ったものとして数える */
 function creditOf(c, list, old) {
   const early = {};
   const late = {};
@@ -12145,7 +10967,6 @@ function creditOf(c, list, old) {
   return old ? pay(moveScorers({ ...c, scorers: early }), late) : late;
 }
 
-/** どの段まで計算と合い、得点者がどれだけ残るか */
 function makePlan(c, src) {
   const actual = at(src, 'results');
   const scorers = isObj(at(src, 'scorers')) ? src.scorers : {};
@@ -12154,7 +10975,6 @@ function makePlan(c, src) {
   const lists = unsure.length ? [first, planStages(c, actual, new Set(unsure))] : [first];
   const maps = new Map();
   for (const list of lists) {
-    // old を1つ進めるたびに、その段の分だけを入れ替える（creditOf(c, list, old) と同じ中身になる）
     const credit = creditOf(c, list, 0);
     for (let old = 0; old <= list.length; old++) {
       if (old > 0) pay(refund(credit, list[old - 1].credit), moveScorers({ ...c, scorers: earlyOf(c, list[old - 1]) }, maps));
@@ -12165,9 +10985,7 @@ function makePlan(c, src) {
   return { list: first, old: 0, rest: null };
 }
 
-// ---- 自分が出た試合の得点者 --------------------------------------------------
 
-/** 自分が出た試合での、クラブごとの総得点 */
 function goalsByClub(list) {
   const out = new Map();
   for (const { game, mine } of list) {
@@ -12184,7 +11002,6 @@ function tally(rest, clubId, size, which) {
   return Array.from({ length: size }, (_, sid) => at(rest, `${clubId}:${sid}`)?.[which] ?? 0);
 }
 
-/** 残りの得点者が、総得点の中に収まる形か（収まらなければ、得点者は全部そのまま書く） */
 function fitsGoals(c, list, rest) {
   const goals = goalsByClub(playedGames(c, list));
   const sum = new Map();
@@ -12206,7 +11023,6 @@ function restOf(f, c, games, rest) {
     const mine = clubId === c.clubId;
     const counts = [0, 1].map((which) => (f.reading ? [] : tally(rest, clubId, size, which)));
     const sums = counts.map((l) => l.reduce((t, n) => t + n, 0));
-    // 自分のクラブでは、総得点から自分のゴールを引いたものが仲間の得点になる
     const n = total - (mine ? f.nearInt('sc.mine', total - sums[0], c.season.goals) : f.uint('sc.own', total - sums[0]));
     if (n < 0 || n > total) throw new Error('scorers: bad total');
     const m = f.split(total, ASSISTED, [sums[1], total - sums[1]])[0];
@@ -12219,13 +11035,7 @@ function restOf(f, c, games, rest) {
   return out;
 }
 
-// ---- 本体 ------------------------------------------------------------------
 
-/**
- * 今季の結果と得点者を書く・読む。c は、種・年・節・所属・戦力・今季の成績まで分かっているキャリア
- * @param whole 得点者を計算し直せないときに、全部そのまま書く・読む関数
- * @returns {{results: number[][][], scorers: object}}
- */
 function replaySeason(f, c, src, whole) {
   if (c.round > ROUNDS || (c.winterAt ?? 0) > ROUNDS || c.year > LAST_YEAR) throw new Error('replay: bad season');
   const plan = f.reading ? null : makePlan(c, src);
@@ -12237,7 +11047,7 @@ function replaySeason(f, c, src, whole) {
     const game = stage === 'round' ? myGame(sim, c) : null;
     let mine = null;
     if (game && f.bit('rp.played', p?.mine)) {
-      const home = game.home === sim.clubId ? 0 : 1; // スコアは「自分のクラブ・相手」の順に書いて、出やすさを学ばせる
+      const home = game.home === sim.clubId ? 0 : 1;
       const a = f.uint('rp.my', p?.mine?.[home]);
       const b = f.uint('rp.op', p?.mine?.[1 - home]);
       if (a > MAX_GOALS || b > MAX_GOALS) throw new Error('replay: bad score');
@@ -12258,14 +11068,12 @@ function replaySeason(f, c, src, whole) {
   return { results, scorers: pay(rest, creditOf(c, list, old)) };
 }
 
-/** 計算と違うかもしれない1試合 */
 function cell(f, guess, real) {
   if (guess && f.bit('rp.same', deepEqual(guess, real))) return guess;
   if (!f.bit('rp.has', real)) return null;
   return [f.uint('rp.h', real?.[0]), f.uint('rp.a', real?.[1])];
 }
 
-/** 進め方からは出てこない試合が残っていれば、それも書く */
 function leftover(f, results, actual) {
   if (f.bit('rp.all', !f.reading && deepEqual(results, actual))) return results;
   return DIVS.map((d) => {
@@ -12284,29 +11092,22 @@ Object.assign($out, { LAST_YEAR });
 
 'js/save/world-path.js': ($out) => {
 Object.assign($out, { walk, findPaths });
-// 2年目からのクラブの所属と戦力を、昇格と降格の足あとだけで表す（引き継ぎコード用）。
-//
-// 戦力の浮き沈みは種と年で決まる（career/season.js の driftLuck・driftStrength）。だから、年ごとに「どのカテゴリにいたか」が
-// 分かれば、いまの戦力は小数2桁まで計算し直せる。足あとはセーブに残っていないので、いまの戦力にちょうど行き着くものを探す。
 const { START_YEAR } = $use('js/career/career.js');
 const { driftLuck, driftStrength } = $use('js/career/season.js');
 const { CLUBS } = $use('js/save/transfer-dict.js');
 
-const DIVS = 3; // 動くのは J1・J2・J3 だけ。欧州のクラブは動かない
+const DIVS = 3;
 const LOW = 5200;
-const SIZE = 8401 - LOW; // 戦力 52.00〜84.00 を百分の一ごとに並べた升目
+const SIZE = 8401 - LOW;
 const NONE = 255;
-/** これより長いキャリアでは、足あとより戦力をそのまま書くほうが短い */
 const PATH_YEARS = 16;
 
 const luckOf = (seed, year) => Array.from({ length: Math.max(0, year - START_YEAR) }, (_, i) => driftLuck(seed, START_YEAR + i));
 
-/** 足あと(年ごとのカテゴリ)から、いまの戦力を出す */
 function walk(base, path, luck, club) {
   return path.reduce((s, d, y) => driftStrength(s, d, luck[y][club]), base);
 }
 
-/** 1クラブの足あとのうち、カテゴリを移る回数がいちばん少ないもの。見つからなければ null */
 function search(from, base, div, str, luck, club) {
   const years = luck.length;
   if (from >= DIVS) {
@@ -12345,7 +11146,6 @@ function search(from, base, div, str, luck, club) {
   return walk(base, path, luck, club) === str ? path : null;
 }
 
-/** 全クラブの足あと。1つでも計算が合わなければ null（そのときは戦力をそのまま書く） */
 function findPaths(world, seed, year, homeDiv) {
   const luck = luckOf(seed, year);
   if (!luck.length || luck.length > PATH_YEARS) return null;
@@ -12362,19 +11162,6 @@ Object.assign($out, { PATH_YEARS, luckOf });
 
 'js/save/transfer-schema.js': ($out) => {
 Object.assign($out, { career });
-// キャリア（career）のどの項目を、どの順番で、どう短くするか。
-//
-// 考え方：
-//   ・ほかの項目から分かるものは「見当どおり」の印だけにする（例：昇格クラブは最終順位から分かる）。
-//   ・クラブ名、日程、順位表など、本体のデータから作り直せるものは入れない。
-//   ・ほかのクラブの試合結果と戦力は、種からもう一度計算して戻す（season-replay.js、world-path.js）。
-//   ・ここに書いていない項目が増えても、transfer-code.js が差分として自動で書き足すので消えない。
-// 注意：処理の順番と文脈名を変えると古いコードが読めなくなる。変えるときは版(FORMAT)を上げ、前の版の道も残す。
-//   版B＝全試合のスコアをそのまま書く（3.0.0 で配った。読むだけ）　版C＝結果を計算し直す（3.1.0〜1.1 で配った。読むだけ）
-//   版D＝版Cに、背ネームと逆足を足した形（1.2〜1.6 で配った。読むだけ）
-//   版E＝ゴールキーパーが加わった形（〜2.10 で配った。読むだけ）。GKのときだけ、能力・記録・練習などの表と項目がGK用に替わる（f.dict）
-//   版F＝版Eに、パス・シュート・守備の特訓の最高ランクを足した形（2.11 で配った。読むだけ）
-//   版G＝版Fに、GKの1対1・ハイボール・配球の特訓の最高ランクを足した、いまの形
 const D = $use('js/save/transfer-dict.js');
 const { at, isObj, setKey } = $use('js/save/transfer-fields.js');
 const { simScore } = $use('js/career/quicksim.js');
@@ -12388,7 +11175,6 @@ const CLUBS_PER_DIV = 20;
 const DIVS = [0, 1, 2, 3];
 const HOME_DIV = new Map(D.CLUBS.map((c, i) => [c[0], Math.floor(i / CLUBS_PER_DIV)]));
 
-/** 選手の外見と体格。形が違うセーブのために、あるかどうかも書く */
 function look(f, v) {
   return {
     skin: f.uint('ap.skin', at(v, 'skin')),
@@ -12412,7 +11198,6 @@ const physique = (f, v) => ({
 
 const LETTERS = " .'-ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-/** 版Dから入れている項目：背ネーム（自動で決まるものは slim.js が外している）と、逆足の精度・頻度 */
 function shirt(f, p) {
   const out = {};
   const back = at(p, 'back');
@@ -12465,7 +11250,6 @@ function player(f, p, extra) {
   return extra ? Object.assign(all, shirt(f, p)) : all;
 }
 
-/** ポジション。ここから先は、GKかどうかで番号の表が替わる */
 function position(f, v) {
   const pos = f.oneOf('p.pos', D.POSITIONS, v);
   f.usePosition(pos);
@@ -12473,19 +11257,16 @@ function position(f, v) {
 }
 
 const since = (f, format) => f.format >= format;
-/** フィールドの選手ではいつも0の項目。コードには書かず、0として置く（0でなければ、差分として transfer-code.js が書く） */
 const blank = (out, keys) => { for (const k of keys) out[k] ??= 0; return out; };
 
 const clampInt = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : lo);
 
-/** 10や100の倍数が多い金額 */
 function tens(f, ctx, v) {
   const x = Number.isSafeInteger(v) && v >= 0 ? v : 0;
   const zeros = f.choice(`${ctx}.z`, x === 0 ? 0 : x % 100 === 0 ? 2 : x % 10 === 0 ? 1 : 0, 3, 'tens.z');
   return f.uint(ctx, x / 10 ** zeros) * 10 ** zeros;
 }
 
-/** クラブの所属と戦力。並びは本体のクラブ一覧と同じ */
 function world(f, w, c) {
   const paths = c && !f.reading ? findPaths(w, c.seed, c.year, HOME_DIV) : null;
   if (c && f.bit('w.path', paths)) return worldByPath(f, paths, c);
@@ -12500,7 +11281,6 @@ function world(f, w, c) {
   return out;
 }
 
-/** 昇格と降格の足あとから、所属と戦力を出す */
 function worldByPath(f, paths, c) {
   const luck = luckOf(c.seed, c.year);
   const out = { div: {}, str: {} };
@@ -12518,10 +11298,6 @@ function worldByPath(f, paths, c) {
   return out;
 }
 
-/**
- * 4リーグ分の全スコア。ホームとアウェイで出やすさを分けて学ぶ。
- * まだ行っていない試合は両方 null。日付順に進むので、途中の節だけが歯抜けになる
- */
 function results(f, v, round) {
   return DIVS.map((d) => {
     const src = Array.isArray(at(v, d)) ? v[d] : [];
@@ -12542,7 +11318,6 @@ function results(f, v, round) {
   });
 }
 
-/** 得点とアシストの記録。{"クラブID:選手番号": [得点, アシスト]}。選手番号ごとに出やすさを学ぶ */
 function scorers(f, v) {
   const out = {};
   const src = isObj(v) ? v : {};
@@ -12584,7 +11359,6 @@ function season(f, v) {
   return since(f, 'E') ? blank(out, ['saves', 'cleans', 'conceded']) : out;
 }
 
-/** 1シーズンの数字。GKは、セーブ・無失点・失点も書く */
 function record(f, h) {
   const out = {};
   for (const k of f.dict.HISTORY) out[k] = f.uint(`h.${k}`, at(h, k));
@@ -12610,7 +11384,6 @@ function history(f, v, startYear) {
   });
 }
 
-/** 受賞歴。文面は通算成績(history)の awards と同じなので、ほとんどは種類(key)だけで済む */
 function trophies(f, v, hist) {
   const known = hist.flatMap((h) => h.awards.map((label) => ({ year: h.year, label })));
   return f.list('t', v, (t, i) => {
@@ -12629,7 +11402,6 @@ const moves = (f, v, startYear) => f.list('m', v, (m, i, prev) => ({
   type: f.oneOf('m.type', D.MOVES, at(m, 'type')),
 }));
 
-/** シーズン総括。最終順位さえあれば、昇格・降格・自分の順位は見当がつく */
 function review(f, v, c, replayed) {
   const ranks = DIVS.map((d) => {
     const src = at(at(v, 'ranks'), d);
@@ -12669,7 +11441,6 @@ function game(f, v, pair) {
   });
 }
 
-/** 版C：昇格プレーオフ。自分が出ていない試合は、本体と同じ計算でスコアまで分かる（season.js の completePlayoffStage と同じ順） */
 function playoffAgain(f, v, c) {
   const stage = f.uint('po.stage', at(v, 'stage'));
   const out = { stage };
@@ -12690,7 +11461,6 @@ function playoffAgain(f, v, c) {
   return out;
 }
 
-/** 昇格プレーオフ。組み合わせはリーグ戦の順位、勝者はスコアから分かる */
 function playoff(f, v, c) {
   const one = (d) => {
     const x = at(v, d);
@@ -12729,7 +11499,6 @@ const offers = (f, v) => f.list('o', v, (o) => {
   };
 });
 
-/** 1週間の生活：調子、序列、怪我、ミッション、特殊スキル、特訓の記録、今週の練習、出来事、新聞の切り抜き */
 function life(f, v, c) {
   const grade = (ctx, g) => f.choice(ctx, D.GRADES.indexOf(g) + 1, D.GRADES.length + 1, 'lf.grade');
   const toGrade = (i) => (i ? D.GRADES[i - 1] : null);
@@ -12781,7 +11550,6 @@ function life(f, v, c) {
   return out;
 }
 
-/** キャリア全体。返り値の項目の並びは、本体の createCareer と同じ。short=false は版B、extra=false は版BとCのコードを読むとき */
 function career(f, v, short = true, extra = true) {
   const c = {};
   c.seed = f.raw(clampInt(at(v, 'seed'), 0, 4294967295), 32);
@@ -12791,7 +11559,6 @@ function career(f, v, short = true, extra = true) {
   c.realFrom = f.uint('c.real', at(v, 'realFrom'));
   c.movedFrom = f.uint('c.moved', at(v, 'movedFrom'));
   c.winterAt = f.bit('c.winter', Number.isInteger(at(v, 'winterAt'))) ? f.uint('c.winter', at(v, 'winterAt')) : null;
-  // このあと、年と節の数だけ計算をくり返す。ありえない数なら、始める前に止める
   if (c.year < 2026 || c.year > LAST_YEAR || c.round > ROUNDS || (c.winterAt ?? 0) > ROUNDS) throw new Error('career: bad season');
   c.clubId = f.club('c.club', at(v, 'clubId'));
   c.loanFrom = f.clubOrNull('c.loan', at(v, 'loanFrom'));
@@ -12812,7 +11579,6 @@ function career(f, v, short = true, extra = true) {
   } else {
     c.results = results(f, at(v, 'results'), c.round);
     c.scorers = scorers(f, at(v, 'scorers'));
-    // 昇格プレーオフの勝者は昇格クラブの3つめと同じ。先に書いておき、総括の見当に使う
     for (const d of [1, 2]) {
       const w = at(at(at(v, 'po'), d), 'winner');
       if (f.bit('po.done', typeof w === 'string')) c.poHint[d] = { winner: { id: f.club('po.club', w) } };
@@ -12841,18 +11607,6 @@ const listLength = (v) => (Array.isArray(v) ? v.length : 0);
 
 'js/save/transfer-code.js': ($out) => {
 Object.assign($out, { encodeTransferCode, decodeTransferCode, createBackup, readBackup });
-// 短い引き継ぎコードと、保険のJSONファイル。
-//
-// コードの形（すべて Base64URL の文字だけ。改行や空白は入らない）
-//   JC F LLL H 本体… CCCCCC
-//   ├ JC      識別子
-//   ├ F       コードの版(FORMAT)。F はGKの操作の特訓（1対1・ハイボール・配球）が入る前の形、E は操作の特訓（パス・シュート・守備）が入る前の形、D はゴールキーパーが入る前の形、C は背ネームと逆足がない形、B は 3.0.0 で配った長い形（F・E・D・C・B は読むだけ）。A は選手エディットだけの試作版で、本体では配っていない
-//   ├ LLL     本体の文字数（途中で切れたことと、あと何文字足りないかが分かる）
-//   ├ H       先頭6文字の検査値
-//   ├ 本体    transfer-schema.js の並びで算術符号にしたもの。最後に、復元した中身の検査値（12ビット）
-//   └ CCCCCC  先頭から本体までの CRC-32
-//
-// 画面には触らないので Node でもそのまま動く。画面は transfer-panel.js。
 const { Encoder, Decoder, ALPHABET, digitOf, toBase64Url, fromBase64Url, crc32 } = $use('js/save/range-coder.js');
 const { Fields, deepEqual, isObj, setKey } = $use('js/save/transfer-fields.js');
 const { career } = $use('js/save/transfer-schema.js');
@@ -12888,7 +11642,6 @@ const MESSAGES = {
   filebig: () => 'ファイルが大きすぎます。書き出した .json ファイルを選んでください。',
 };
 
-/** 引き継ぎの失敗。message はそのまま画面に出せる日本語。code で種類を見分ける */
 class TransferError extends Error {
   constructor(code, detail = {}) {
     super(MESSAGES[code](detail));
@@ -12898,9 +11651,7 @@ class TransferError extends Error {
   }
 }
 
-// ---- 中身を詰める・戻す ---------------------------------------------------
 
-/** JSONで表せる形に写し取る。undefined の項目は JSON と同じく無いものとして扱う */
 function plain(v, depth = 0) {
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
   if (typeof v === 'number' && Number.isFinite(v)) return v;
@@ -12913,7 +11664,6 @@ function plain(v, depth = 0) {
   throw new TransferError('unsupported');
 }
 
-/** base を want に変えるための差分。[{path, del}] または [{path, value}] */
 function diff(base, want, path = [], out = []) {
   if (deepEqual(base, want)) return out;
   if (isObj(base) && isObj(want)) {
@@ -12948,16 +11698,11 @@ const patchOp = (f, op) => {
   return { path, value: f.json(`j.${path.at(-1) ?? ''}`, op?.value) };
 };
 
-/**
- * 試合結果などの、計算し直して戻した中身の検査値。得点者は入れない（名簿が更新されると、同じ番号でも別の選手になるため。
- * 結果と順位は変わらないので、そのまま続けられる）
- */
 const contentCheck = (save) => {
   const { scorers, ...rest } = save;
   return crc32(JSON.stringify(rest, (k, v) => (isObj(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v))) >>> 20;
 };
 
-/** 書くときも読むときも通る本体。byRule=false は、形の合わないデータ用の予備 */
 function body(io, src, saveVersion, byRule, format, known = 99) {
   const f = new Fields(io, format);
   const version = f.uint('version', saveVersion);
@@ -12974,7 +11719,6 @@ function body(io, src, saveVersion, byRule, format, known = 99) {
   return { save, saveVersion: version };
 }
 
-/** 版ごとの上限。版B（長いコード）だけ大きい */
 const cap = (pair, format) => pair[format === LONG ? 1 : 0];
 
 function read(text, format, known) {
@@ -12984,11 +11728,11 @@ function read(text, format, known) {
 function write(src, saveVersion) {
   for (const byRule of [true, false]) {
     try {
-      const io = new Encoder(cap(LIMIT.steps, FORMAT)); // 読む側が受け付けない長さなら、書き終える前にやめる
+      const io = new Encoder(cap(LIMIT.steps, FORMAT));
       body(io, src, saveVersion, byRule, FORMAT);
       const { bytes, bits } = io.finish();
       const text = toBase64Url(bytes, bits);
-      const back = read(text, FORMAT); // 渡す前に必ず自分で復元して、完全に一致することを確かめる
+      const back = read(text, FORMAT);
       if (text.length <= cap(LIMIT.body, FORMAT) && back.saveVersion === saveVersion && deepEqual(back.save, src)) return text;
     } catch (err) {
       if (!byRule) throw new TransferError('unsupported', { cause: String(err?.message) });
@@ -12997,7 +11741,6 @@ function write(src, saveVersion) {
   throw new TransferError('unsupported');
 }
 
-// ---- 枠（識別子・文字数・検査値） ------------------------------------------
 
 const crcText = (s) => {
   const c = crc32(s);
@@ -13005,12 +11748,6 @@ const crcText = (s) => {
 };
 const headCheck = (s) => ALPHABET[(crc32(s) >>> 13) & 63];
 
-/**
- * セーブを引き継ぎコードにする。
- * @param {object} save キャリアのデータ（JSONで表せるもの）
- * @param {{saveVersion?: number}} [options] 本体の SAVE_VERSION。読み込む側で移行処理に使う
- * @returns {string} コード
- */
 function encodeTransferCode(save, { saveVersion = 1 } = {}) {
   if (!isObj(save) || !Number.isInteger(saveVersion) || saveVersion < 1) throw new TransferError('unsupported');
   const text = write(plain(save), saveVersion);
@@ -13021,7 +11758,6 @@ function encodeTransferCode(save, { saveVersion = 1 } = {}) {
   return code + crcText(code);
 }
 
-/** 文章ごと貼り付けられても、全角や改行や長い横線に変わっていても、中のコードを取り出せるようにする */
 function tidy(text, longDash) {
   return String(text ?? '').normalize('NFKC')
     .replace(/[\s\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '')
@@ -13029,7 +11765,6 @@ function tidy(text, longDash) {
     .replace(/[\u2010-\u2013\u2212\u30fc]/g, '-');
 }
 
-/** コードの始まりらしい所を調べる数の上限 */
 const START_LIMIT = 40;
 
 function open(text) {
@@ -13052,7 +11787,7 @@ function openAt(text, from) {
   if (headCheck(head.slice(0, HEAD - 1)) !== head[HEAD - 1]) throw new TransferError('head');
   if (![FORMAT, FIELD_DRILLS, KEEPERS, FIELD_ONLY, PLAIN, LONG].includes(head[2])) throw new TransferError(RETIRED.includes(head[2]) ? 'older' : 'newer');
   const n = digitOf(head[3]) * 4096 + digitOf(head[4]) * 64 + digitOf(head[5]);
-  if (n > cap(LIMIT.body, head[2])) throw new TransferError('head'); // 本物では、ありえない長さ
+  if (n > cap(LIMIT.body, head[2])) throw new TransferError('head');
   const rest = text.slice(from + HEAD);
   const run = /^[A-Za-z0-9_-]*/.exec(rest)[0];
   const need = n + TAIL;
@@ -13067,14 +11802,8 @@ function openAt(text, from) {
   return { text: run.slice(0, n), format: head[2] };
 }
 
-/**
- * 引き継ぎコードを読み込む。前の版の長いコード（JC B と JUICHI1:）も読める。
- * @param {{known?: number}} [options] 読み込む側が知っているセーブの版。これより新しい版のコードは、読まずに断る
- * @returns {{save: object, saveVersion: number, legacy: boolean}}
- * @throws {TransferError}
- */
 function decodeTransferCode(input, { known = 99 } = {}) {
-  const pass = gate(input); // 長さと文字の種類だけの検査。ここを通ったものだけを読む
+  const pass = gate(input);
   if (pass.error) throw new TransferError(pass.error);
   if (pass.kind === 'legacy') return decodeLegacy(pass.text);
   let found = null;
@@ -13089,9 +11818,7 @@ function decodeTransferCode(input, { known = 99 } = {}) {
   return { ...out, legacy: false };
 }
 
-// ---- 前の版のコード --------------------------------------------------------
 
-/** 前の版が使っていた検査値（本体の core/rng.js の hash32 と同じ計算） */
 function legacySum(text) {
   let h = 2166136261 >>> 0;
   for (const part of [text, String(text.length)]) {
@@ -13102,7 +11829,6 @@ function legacySum(text) {
   return (h ^ (h >>> 13)) >>> 0;
 }
 
-/** @param text 「JUICHI1:」より後ろ */
 function decodeLegacy(text) {
   let env;
   try {
@@ -13113,16 +11839,14 @@ function decodeLegacy(text) {
   try {
     const save = JSON.parse(env.body);
     if (isObj(save) && Number.isInteger(env.v)) return { save, saveVersion: env.v, legacy: true };
-  } catch { /* 下でまとめて伝える */ }
+  } catch {  }
   throw new TransferError('broken');
 }
 
-// ---- 保険のJSONファイル ----------------------------------------------------
 
 const FILE_FORMAT = 'juichi-backup';
 const pad = (n) => String(n).padStart(2, '0');
 
-/** 書き出すファイルの名前と中身を作る */
 function createBackup(save, { saveVersion = 1, now = new Date() } = {}) {
   if (!isObj(save)) throw new TransferError('unsupported');
   const data = plain(save);
@@ -13131,7 +11855,6 @@ function createBackup(save, { saveVersion = 1, now = new Date() } = {}) {
   return { name: `juichi-save-${stamp}.json`, text };
 }
 
-/** ファイルの中身を検査して読み込む */
 function readBackup(text) {
   if (typeof text !== 'string') throw new TransferError('file');
   if (text.length > LIMIT.file) throw new TransferError('filebig');
@@ -13140,7 +11863,7 @@ function readBackup(text) {
   if (!isObj(env) || env.format !== FILE_FORMAT || !isObj(env.save)) throw new TransferError('file');
   if (!Number.isInteger(env.version) || env.version > 1 || !Number.isInteger(env.saveVersion)) throw new TransferError('newer');
   let sum;
-  try { sum = crc32(JSON.stringify(env.save)); } catch { /* 入れ子が深すぎて、書き直せない */ }
+  try { sum = crc32(JSON.stringify(env.save)); } catch {  }
   if (sum !== env.check) throw new TransferError('filechanged');
   return { save: env.save, saveVersion: env.saveVersion, savedAt: env.savedAt };
 }
@@ -13149,8 +11872,6 @@ Object.assign($out, { deepEqual, TransferError });
 
 'js/save/slim.js': ($out) => {
 Object.assign($out, { slim });
-// 引き継ぎコードに入れる前の下ごしらえ。ほかの項目から分かる値を外し、コードを短く保つ。
-// 外した項目は、復元のときに schema.js の validateCareer が同じ値で補う。
 const { toBackName } = $use('js/data/romaji.js');
 const { cleanWeak, plainWeak } = $use('js/data/feet.js');
 
@@ -13170,7 +11891,6 @@ function slim(save) {
 
 'js/ui/safe-keep.js': ($out) => {
 Object.assign($out, { safeKeep });
-// 設定の「セーブ」：いま端末に何があり、控えはいつ取ったか。ワンタップで控えるボタンと、オフラインの用意の様子も出す。
 const { h, replace, setText } = $use('js/ui/dom.js');
 const { isPersistent, savedAt } = $use('js/save/storage.js');
 const { backupLine, backupState, noteBackup } = $use('js/save/backup-log.js');
@@ -13189,7 +11909,6 @@ const OFFLINE = Object.freeze({
   failed: () => '用意できませんでした。電波のよい所で開き直してください',
 });
 
-/** 「セーブは端末の中だけにある」人に、そろそろ控えたほうがよいと知らせるか。クラウドの控えがあるなら知らせない */
 const shouldBackup = (c) => Boolean(c) && isPersistent && cloudState() !== 'ready' && backupState(c).due;
 
 const clock = (at) => {
@@ -13198,7 +11917,6 @@ const clock = (at) => {
   return `${day} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
-/** @param c 控えるキャリア（なければ null）  @param onChange 控えの様子が変わったときに呼ぶ  @returns {{el: Element, enter(): void, leave(): void}} */
 function safeKeep(app, c, onChange = () => {}) {
   const line = (label) => { const dd = h('dd'); return { dd, row: h('div', h('dt', label), dd) }; };
   const [device, kept, cloud, away] = [line('端末'), line('控え'), line('クラウド'), line('オフライン')];
@@ -13259,7 +11977,6 @@ Object.assign($out, { shouldBackup });
 
 'js/ui/parts.js': ($out) => {
 Object.assign($out, { badge, divTag, meter, xpBar, nav, statBars, standingsTable, pitchBoard, tabs });
-// 画面をまたいで使う部品
 const { h, s } = $use('js/ui/dom.js');
 const { hash32 } = $use('js/core/rng.js');
 const { inkOn } = $use('js/core/util.js');
@@ -13278,13 +11995,12 @@ const SHAPES = Object.freeze([
   'M6 5C14 7 19 5 24 2C29 5 34 7 42 5C46 22 44 38 24 47C4 38 2 22 6 5Z',
 ]);
 
-/** クラブを表すクレスト。size は高さ。Jリーグの60クラブは clubpack の図柄、欧州のクラブは色と略号だけの記章 */
 function badge(clubId, size = 40) {
   if (!isReal(clubId)) return plainBadge(clubId, size);
   const el = svgNode(createClubCrestSVG(clubId, { size, label: size >= 44, className: 'badge' }));
   el.removeAttribute('role');
   el.removeAttribute('aria-label');
-  el.setAttribute('aria-hidden', 'true'); // クラブ名は必ず横に文字で出す
+  el.setAttribute('aria-hidden', 'true');
   return el;
 }
 
@@ -13312,15 +12028,11 @@ function meter(value, max = 100, cls = '') {
   return h('div.meter', { class: cls }, h('i', { style: { width: `${Math.max(0, Math.min(100, (value / max) * 100))}%` } }));
 }
 
-/**
- * 能力の経験値バー。端まで届くと能力が1上がる。value はいまの値、gain はこれから（いま）伸びるぶん
- * @returns {{bar: Element, ups: number}} ups は、この伸びで上がる整数ぶん
- */
 function xpBar(value, gain) {
   const from = Math.floor(value);
   const ups = Math.floor(value + gain) - from;
   const start = (value - from) * 100;
-  const end = ups > 0 ? 100 : gain > 0 ? Math.max(start + 4, (value + gain - from) * 100) : start; // わずかな伸びも、見える太さにする
+  const end = ups > 0 ? 100 : gain > 0 ? Math.max(start + 4, (value + gain - from) * 100) : start;
   return { bar: h('span.xp', { 'aria-hidden': 'true' }, h('i', { style: { width: `${start}%` } }), h('u', { style: { left: `${start}%`, width: `${Math.min(100, end) - start}%` } })), ups };
 }
 
@@ -13337,25 +12049,22 @@ const ICON = Object.freeze({
 
 function nav(app, active) {
   const items = [['hub', 'home', 'ホーム'], ['standings', 'table', '順位表'], ['player', 'player', '選手'], ['record', 'record', '記録'], ['settings', 'gear', '設定']];
-  const points = app.career?.life?.sp ?? 0; // まだ使っていないスキルポイント
-  const dot = active !== 'settings' && shouldBackup(app.career); // しばらく控えていない
+  const points = app.career?.life?.sp ?? 0;
+  const dot = active !== 'settings' && shouldBackup(app.career);
   return h('nav.nav', { 'aria-label': 'メニュー' }, items.map(([to, icon, label]) => h('button', {
     class: to === active ? 'on' : '', 'aria-current': to === active ? 'page' : null,
     onclick: () => { if (to !== active) { sfx.tap(); app.go(to); } },
   }, s('svg', { viewBox: '0 0 24 24', width: 22, height: 22, 'aria-hidden': 'true' }, s('path', { d: ICON[icon], 'fill-rule': 'evenodd' })), h('span', label), to === 'player' && points > 0 ? h('i.nav-n', points) : null, to === 'settings' && dot ? h('i.nav-dot', { role: 'img', 'aria-label': '控えのおすすめ' }) : null)));
 }
 
-/** 能力の高さの段。80以上は武器、60未満はこれから伸ばす所 */
 const rank = (v) => (v >= 80 ? 'top' : v < 60 ? 'low' : '');
 
-/** 能力の一覧（1行に1つ）。目盛りの左右の端がそろうので、得意と苦手がひと目で分かる */
 function statBars(stats) {
   const own = Number.isFinite(stats.sav) ? GK_STATS : STATS;
   const keys = Number.isFinite(stats.wf) ? [...own, 'wf'] : own;
   return h('dl.stat-bars', keys.map((k) => h('div', { class: rank(stats[k]) }, h('dt', STAT_LABEL[k]), meter(stats[k]), h('dd', Math.floor(stats[k])))));
 }
 
-/** 順位表。onPick(clubId) を渡すと、クラブ名がボタンになる */
 function standingsTable(rows, myId, div, onPick = null) {
   const zone = (r) => {
     const d = DIVISIONS[div];
@@ -13372,9 +12081,8 @@ function standingsTable(rows, myId, div, onPick = null) {
       h('td.pts', r.pts), h('td.wdl', `${r.w}-${r.d}-${r.l}`), h('td', r.gd > 0 ? `+${r.gd}` : r.gd), h('td', r.p)))));
 }
 
-/** 縦のピッチに陣形を置く。players: [{x,y,label,me,rating}]（攻撃方向が上） */
 function pitchBoard(spots, onPick = null) {
-  const deep = Math.min(...spots.map((p) => p.y)); // GK。名前が下の端で切れない所に置き、ほかの選手は、GKの番号に名前が重ならない高さまでにする（--foot と --tall は css/parts.css）
+  const deep = Math.min(...spots.map((p) => p.y));
   return h('div.board', s('svg.board-lines', { viewBox: '0 0 68 105', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
     s('path', { d: 'M1 1H67V104H1ZM1 52.500H67M14 1V17.500H54V1M14 104V87.500H54V104M25 1V6.500H43V1M25 104V98.500H43V104', fill: 'none' }),
     s('ellipse', { cx: 34, cy: 52.5, rx: 9, ry: 9, fill: 'none' })),
@@ -13388,10 +12096,8 @@ function pitchBoard(spots, onPick = null) {
 
 const posName = (pos) => POSITIONS[pos].name;
 
-/** 姓だけ、または入りきる長さの名前（陣形の図などの狭い場所用） */
 const shortName = (n) => n.split(/[ 　]/)[0].slice(0, 6);
 
-/** タブを切りかえると、画面はタブの列ごと作り直される。外付けキーボードで選んでいた位置（フォーカス）が外れないよう、新しい列の、いま選んだタブへ移す */
 function keepFocus(tab, draw) {
   const lists = () => [...document.querySelectorAll('[role="tablist"]')];
   const at = document.activeElement === tab ? lists().indexOf(tab.parentElement) : -1;
@@ -13399,22 +12105,18 @@ function keepFocus(tab, draw) {
   if (at >= 0) lists()[at]?.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
 }
 
-/** 区切り替えのタブ。items は [キー, 文字] の並びで、出さないものは null */
 function tabs(items, active, onPick, cls = '') {
   return h('div.tabs', { class: cls, role: 'tablist' }, items.filter(Boolean).map(([key, label]) => h('button', {
     role: 'tab', 'aria-selected': key === active ? 'true' : 'false', class: key === active ? 'on' : '', onclick: (ev) => { sfx.tap(); keepFocus(ev.currentTarget, () => onPick(key)); },
   }, label)));
 }
 
-/** タブの中で、さらに中身を切りかえる小さな列 */
 const segments = (items, active, onPick) => tabs(items, active, onPick, 'segs');
 Object.assign($out, { ratingClass, ratingChip, posName, shortName, segments });
 },
 
 'js/ui/broadcast.js': ($out) => {
 Object.assign($out, { once, segment, slider });
-// 中継風の画面を作る小さな道具。本体の ui/dom.js がなくても動くように、このモジュールだけで完結させている。
-// 文字は必ずテキストとして入れるので、入力された名前などがHTMLとして解釈されることはない。
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -13444,14 +12146,11 @@ function append(el, kids) {
   }
 }
 
-/** h('button.cta', { onclick }, '文字', 子要素...) */
 const h = (spec, props, ...kids) => fill(document.createElement(/^[a-z0-9]+/i.exec(spec)[0]), spec, props, kids);
 const svg = (spec, props, ...kids) => fill(document.createElementNS(SVG, /^[a-z0-9]+/i.exec(spec)[0]), spec, props, kids);
 
-/** 「|」のある所でだけ折り返す文。iPhoneのSafariでも単語の途中で切れない */
 const phrases = (text) => text.split('|').map((t) => h('span.nb', t));
 
-/** 連打よけ。処理が終わるまで次のタップを受け付けない */
 function once(fn) {
   let busy = false;
   return async (ev) => {
@@ -13461,7 +12160,6 @@ function once(fn) {
   };
 }
 
-/** 斜めの切り替えボタン */
 function segment(items, value, onPick, label) {
   const row = h('div.bc-seg', { role: 'radiogroup', 'aria-label': label });
   const draw = (now) => row.replaceChildren(...items.map(([v, text]) => h('button.bc-chip', {
@@ -13473,7 +12171,6 @@ function segment(items, value, onPick, label) {
   return row;
 }
 
-/** −と＋が付いたスライダー */
 function slider({ id, label, unit, min, max, value, onInput }) {
   const out = h('b.bc-slider-value');
   const input = h('input', { type: 'range', id, min, max, step: 1, 'aria-label': `${label}（${unit}）`, oninput: () => change(Number(input.value)) });
@@ -13494,25 +12191,12 @@ Object.assign($out, { h, svg, phrases });
 
 'js/save/transfer-panel.js': ($out) => {
 Object.assign($out, { mountTransferPanel });
-// 引き継ぎ画面。コードを作る・コピーする・貼り付けて復元する・JSONファイルに書き出す・読み込む。
-//
-//   const panel = mountTransferPanel(rootElement, {
-//     getSave: () => career,          いまのキャリア。なければ null（復元だけできる）
-//     saveVersion: SAVE_VERSION,
-//     check: (save, version) => career,  本体の migrate と validateCareer を通す。だめなら例外
-//     summarize: (career) => '長野　2028/29 第12節の前',
-//     onRestore: (career) => {},      復元が決まったとき
-//     onBackup: (career) => {},       コピーかファイルの書き出しが終わったとき
-//     last: (career) => ['3日前', 'そのあと12節進みました'],   前に控えたのはいつか（省けば出さない）
-//     onBack: () => {},
-//   });
 const { createBackup, decodeTransferCode, encodeTransferCode, readBackup, TransferError } = $use('js/save/transfer-code.js');
 const { gate, LIMIT } = $use('js/save/transfer-gate.js');
 const { slim } = $use('js/save/slim.js');
 const { copyText, createFileSaver, pasteText, readTextFile } = $use('js/save/device-io.js');
 const { h, once, phrases, segment } = $use('js/ui/broadcast.js');
 
-/** コードの全文が見えるよう、欄の高さを中身に合わせる（上限は css の max-height。3.0.0 までの長いコードは中でスクロールする） */
 function fit(area) {
   if (!area?.isConnected) return;
   area.style.height = 'auto';
@@ -13520,7 +12204,7 @@ function fit(area) {
 }
 
 const num = (n) => n.toLocaleString('ja-JP');
-const BIG = 4000; // いまの形のコードは、いちばん長くても900文字ほど
+const BIG = 4000;
 
 function mountTransferPanel(root, { getSave, saveVersion = 1, check = (save) => save, summarize = (c) => c.player?.name ?? '', onRestore = () => {}, onBackup = () => {}, last = null, onBack = null, start = null } = {}) {
   const saveFile = createFileSaver();
@@ -13533,10 +12217,9 @@ function mountTransferPanel(root, { getSave, saveVersion = 1, check = (save) => 
     body);
   root.replaceChildren(el);
 
-  const status = () => h('p.tr-status', { role: 'status', 'aria-live': 'polite' }); // 中身が空のあいだは場所だけ取って見せない
+  const status = () => h('p.tr-status', { role: 'status', 'aria-live': 'polite' });
   const tell = (box, kind, text) => { box.className = `tr-status ${kind}`; box.replaceChildren(...(Array.isArray(text) ? text : [text])); };
 
-  // ---- 作る ---------------------------------------------------------------
 
   function give() {
     const save = getSave();
@@ -13572,14 +12255,12 @@ function mountTransferPanel(root, { getSave, saveVersion = 1, check = (save) => 
     ];
   }
 
-  // ---- 復元する ------------------------------------------------------------
 
   function take() {
     found = null;
     const note = status();
     const actions = h('div.tr-actions');
     const area = h('textarea.tr-code', { id: 'tr-input', rows: 5, placeholder: 'ここにコードを貼り付け', 'aria-label': '引き継ぎコードの入力', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', oninput: () => look(area.value), onpaste: (e) => { if (refused(e.clipboardData?.getData('text/plain') ?? '')) e.preventDefault(); } });
-    /** 大きな文字は、欄に入れる前に読んでみて、だめならそのまま断る。何万文字も欄に並べさせると、それだけで画面が止まるため */
     const refused = (text) => {
       if (text.length < BIG) return false;
       let fault = null;
@@ -13652,8 +12333,8 @@ function mountTransferPanel(root, { getSave, saveVersion = 1, check = (save) => 
   }
   draw();
   const refit = () => fit(body.querySelector('.tr-code'));
-  requestAnimationFrame(refit); // 画面に載ってからでないと、高さを測れない
-  document.fonts?.addEventListener('loadingdone', refit); // 書体が届くと、1行に入る文字数が変わる
+  requestAnimationFrame(refit);
+  document.fonts?.addEventListener('loadingdone', refit);
 
   return { el, show(next) { mode = next; draw(); }, dispose() { document.fonts?.removeEventListener('loadingdone', refit); el.remove(); } };
 }
@@ -13661,7 +12342,6 @@ function mountTransferPanel(root, { getSave, saveVersion = 1, check = (save) => 
 
 'js/ui/screens/carry.js': ($out) => {
 Object.assign($out, { stageLine, carryScreen });
-// 引き継ぎ。コードかファイルで、キャリアを別の端末へ移す。画面の中身は save/transfer-panel.js
 const { h } = $use('js/ui/dom.js');
 const { getClub } = $use('js/data/index.js');
 const { DIVISIONS, seasonLabel } = $use('js/data/leagues.js');
@@ -13672,16 +12352,13 @@ const { mountTransferPanel } = $use('js/save/transfer-panel.js');
 const { backupLine, noteBackup } = $use('js/save/backup-log.js');
 const { sfx } = $use('js/audio/sound.js');
 
-/** いまどこまで進んでいるか（2026/27 第8節の前） */
 function stageLine(c) {
   const at = c.phase === 'week' ? `第${(nextFixture(c)?.round ?? c.round) + 1}節の前` : c.phase === 'winter' ? '冬の中断期間' : c.phase === 'playoff' ? 'プレーオフ' : c.phase === 'retired' ? '引退' : 'シーズン終了';
   return `${seasonLabel(c.year)} ${at}`;
 }
 
-/** セーブの中身を1行で表す */
 const summaryLine = (c) => `${DIVISIONS[c.world.div[c.clubId]].short} ${getClub(c.clubId).short}　${stageLine(c)}`;
 
-/** @param params {career: いまのキャリア（省けば端末のセーブ）, back: {name, params} 戻る先, mode: 'give' | 'take'} */
 function carryScreen(app, { career = app.career ?? app.loadLocal().career ?? null, back = { name: 'title' }, mode = null }) {
   app.theme(null);
   const el = h('div.create-root');
@@ -13697,7 +12374,6 @@ Object.assign($out, { summaryLine });
 
 'js/ui/screens/title.js': ($out) => {
 Object.assign($out, { titleScreen });
-// タイトル画面。イラストを全面に見せ、夜空にゲーム名、芝の上にメニューを置く
 const { h, replace } = $use('js/ui/dom.js');
 const { badge } = $use('js/ui/parts.js');
 const { GAME } = $use('js/config.js');
@@ -13718,7 +12394,7 @@ function titleScreen(app) {
   const fresher = h('button.btn.title-new', { hidden: !offline().update, onclick: () => { sfx.ok(); applyUpdate(); } }, '新しい版があります。更新する');
   let unwatch = null;
   let alive = true;
-  let stuck = false; // 新しい版で進めた続きがあって、開き直すのを待っているか。このときは「開き直す」が更新も兼ねる
+  let stuck = false;
 
   const resume = (c) => { app.settleCloud(); app.career = c; app.save({ take: true }); sfx.ok(); app.go(c.phase === 'retired' ? 'ending' : 'hub'); };
 
@@ -13737,7 +12413,7 @@ function titleScreen(app) {
     legends.hidden = app.hall().length === 0;
     stuck = local.status === 'newer';
     fresher.hidden = stuck || !offline().update;
-    if (stuck) { // 開き直すまでは、何も始めさせない。新しい版で進めた続きを、消してしまわないように
+    if (stuck) {
       replace(menu, h('button.btn.wide.primary.resume', { onclick: () => { sfx.ok(); reopen(); } }, h('span.t', h('span', '開き直す'), h('small', '新しい版で進めた続きがあります'))),
         h('button.btn', { disabled: true }, 'NEW GAME'), h('button.btn', { disabled: true }, '引き継ぎ'));
       return;
@@ -13745,7 +12421,6 @@ function titleScreen(app) {
     const mine = local.career ?? null;
     const other = cloud && (!mine || cloud.at > local.at + 1000 || losesProgress(cloud.career, mine)) && !same(cloud.career, mine) ? cloud : null;
     const main = mine ?? other?.career ?? null;
-    /** at を渡すと、クラウドの控えとして保存した時刻を出す */
     const saved = (cls, label, c, at = null) => h('button.btn.wide.resume', { class: cls, onclick: () => resume(c) }, badge(c.clubId, 36), h('span.t', h('span', label), h('small', h('span', document.createTextNode(c.player.name)), h('span', document.createTextNode(at ? `クラウド ${when(at)}` : stageLine(c))))));
     const fresh = h('button.btn', { class: main ? '' : 'primary wide', onclick: () => startNew(Boolean(main)) }, 'NEW GAME');
     const carry = h('button.btn', { onclick: () => { sfx.tap(); app.go('carry', { career: main }); } }, '引き継ぎ');
@@ -13781,17 +12456,14 @@ function titleScreen(app) {
 
 'js/ui/style-panel.js': ($out) => {
 Object.assign($out, { stylePanel });
-// スタイル選択の画面の下半分：立ち回りの解説、能力のレーダー、動き方の図、相性のよいスキル
 const { h, s } = $use('js/ui/dom.js');
 const { STAT_LABEL } = $use('js/data/positions.js');
 const { TRAIT_TEXT, aboutOf, nearSkills, pitchPlan } = $use('js/data/style-maps.js');
 const { skillCost, skillNode } = $use('js/career/skills.js');
 
-// ---- 能力のレーダー ----------------------------------------------------------
 
-const R = 62; // いちばん外の輪の半径。まんなかが (0, 0)
-const [LOW, HIGH] = [22, 74]; // 中心と外の輪に当たる能力値
-/** 攻撃の能力が上、守備の能力が下に来る並び。GKは、シュートを止める能力が上、前へ出る能力と配球が下。いちばん長い名前（キャッチング）は、左右に余裕のある真上に置く */
+const R = 62;
+const [LOW, HIGH] = [22, 74];
 const FIELD_AXES = Object.freeze(['sho', 'dri', 'spd', 'sta', 'def', 'phy', 'men', 'pas']);
 const KEEPER_AXES = Object.freeze(['cat', 'ref', 'spd', 'one', 'kic', 'air', 'men', 'sav']);
 const SIDES = 8;
@@ -13811,7 +12483,6 @@ function radar(stats) {
       s('path.base', { d: shape(axes, of, 'base') }),
       s('path.mine', { d: shape(axes, of, 'value') }),
       axes.map((k, i) => { if (of[k].plus <= 0) return null; const [x, y] = at(i, reach(of[k].value)); return s('circle.dot', { cx: x.toFixed(1), cy: y.toFixed(1), r: 2.8 }); })),
-    // 能力の名前は、図といっしょに縮んで読めなくならないよう、図の外に置く（位置は css/style-panel.css の .sp-ring span）
     axes.map((k, i) => {
       const { plus } = of[k];
       const [x, y] = at(i, 1);
@@ -13820,7 +12491,6 @@ function radar(stats) {
 }
 
 const PIPS = 5;
-/** 伸びやすい能力の上位3つ。目盛りは5段階 */
 function growList(stats) {
   return h('ul.sp-grow', [...stats].sort((a, b) => b.grow - a.grow).slice(0, 3).map((x) => {
     const n = Math.max(1, Math.round(x.grow * PIPS));
@@ -13831,16 +12501,14 @@ function growList(stats) {
 const plusList = (stats) => h('ul.sp-plus', stats.filter((x) => x.plus).sort((a, b) => b.plus - a.plus)
   .map((x) => h('li', { class: x.plus > 0 ? 'up' : 'down' }, h('span', STAT_LABEL[x.k]), h('b', `${x.plus > 0 ? '+' : '−'}${Math.abs(x.plus)}`))));
 
-// ---- 動き方の図 --------------------------------------------------------------
 
 const X = (x) => (x + 34).toFixed(1);
 const Y = (y) => (52.5 - y).toFixed(1);
 const LINES = 'M1 .6H67V104.400H1ZM1 52.500H67M13.800 .6V17H54.200V.6M13.800 104.400V88H54.200V104.400M24.800 .6V6H43.200V.6M24.800 104.400V99H43.200V104.400';
 
-/** 動きのある側のゴールを枠の端にそろえ、余った高さは反対側へ広げて見せる */
 function frame(p) {
   const ys = [p.at[1], ...p.moves.flatMap((m) => m.path.map((q) => q[1]))];
-  const deep = Math.max(...ys) < 26; // 守備のスタイルは、自分のゴールを下端に置く
+  const deep = Math.max(...ys) < 26;
   return { viewBox: deep ? '0 46 68 61.500' : '0 -2 68 61.500', preserveAspectRatio: deep ? 'xMidYMax meet' : 'xMidYMin meet' };
 }
 
@@ -13854,16 +12522,14 @@ function tactics(p, id) {
     s('path.line', { d: LINES }), s('circle.line', { cx: 34, cy: 52.5, r: 9.15 }),
     p.moves.map(({ kind, path: [a, b, c] }, i) => s('path', { class: `way ${kind}`, style: { '--i': i }, pathLength: kind === 'run' ? 1 : null, d: `M${X(a[0])} ${Y(a[1])}Q${X(b[0])} ${Y(b[1])} ${X(c[0])} ${Y(c[1])}`, 'marker-end': `url(#${id}-${kind})` })),
     s('circle.me', { cx: X(p.at[0]), cy: Y(p.at[1]), r: 2.7 }),
-    p.moves.map(({ path: [a, b, c] }, i) => { // 番号は、線の真ん中に置く
+    p.moves.map(({ path: [a, b, c] }, i) => {
       const x = 0.25 * a[0] + 0.5 * b[0] + 0.25 * c[0];
       const y = 0.25 * a[1] + 0.5 * b[1] + 0.25 * c[1];
       return s('g.num', { transform: `translate(${X(x)} ${Y(y)})` }, s('circle', { r: 2.9 }), s('text', { y: 1.65, 'text-anchor': 'middle' }, i + 1));
     }));
 }
 
-// ---- まとめ ------------------------------------------------------------------
 
-/** @param style styles.js の1件  @param pos ポジション  @param view career/style-view.js の stylePreview() の返り値 */
 function stylePanel(style, pos, view) {
   const p = pitchPlan(style.id, pos);
   return h('div.sp', { 'data-style': style.id },
@@ -13885,12 +12551,9 @@ function stylePanel(style, pos, view) {
 
 'js/clubpack/kit/keeper.js': ($out) => {
 Object.assign($out, { keeperKits });
-// ゴールキーパーの服選び。フィールドの選手とひと目で見分けられる色を、その試合に出る服から決める。
-// 絵は描かないので、3Dを読み込む前の画面からも使える。
 const { shade } = $use('js/core/util.js');
 const { keeperSides } = $use('js/clubpack/kit/spec.js');
 
-/** clubpack に載っていないクラブ（欧州など）のGKの色 */
 const POOL = Object.freeze(['#19c3b2', '#f05a28', '#b6e021', '#8d3fd1', '#f2c200', '#e84393']);
 
 function gap(a, b) {
@@ -13899,11 +12562,6 @@ function gap(a, b) {
   return Math.hypot(((p >> 16) & 255) - ((q >> 16) & 255), ((p >> 8) & 255) - ((q >> 8) & 255), (p & 255) - (q & 255));
 }
 
-/**
- * 見分けやすいGKのユニフォーム。両チームのフィールド選手のどちらとも違う色を選ぶ。
- * @param kits 各チームのフィールドの服 [{shirt, trim, …}, {…}]
- * @returns 各チームのGKの服（kits.js の kitTextures にそのまま渡せる形）
- */
 function keeperKits(kits) {
   const sides = keeperSides(kits);
   const far = (hex, others) => Math.min(...others.map((o) => gap(hex, o)));
@@ -13916,7 +12574,6 @@ function keeperKits(kits) {
 
 'js/ui/life/cast.js': ($out) => {
 Object.assign($out, { castMe, castLegend, teamCast, drillCast });
-// 特訓・写真・見せ場に出る選手を、いまのクラブの服・背番号・実際の名簿でそろえる
 const { Rng } = $use('js/core/rng.js');
 const { getClub } = $use('js/data/index.js');
 const { squadOf } = $use('js/career/squad.js');
@@ -13925,26 +12582,22 @@ const { keeperKits } = $use('js/clubpack/kit/keeper.js');
 const { isKeeper } = $use('js/data/positions.js');
 const { toSimpleLook } = $use('js/player/appearance-data.js');
 
-/** そのクラブの服。GKなら、フィールドの選手とは色の違うGKの服 */
 function clothes(club, pos) {
   const kits = pickKits(club, club);
   return isKeeper(pos) ? keeperKits(kits)[0] : kits[0];
 }
 
-/** 自分。試合に出るときと同じ顔・髪・体格・背番号 */
 function castMe(c) {
   const club = getClub(c.clubId);
   const u = userMatchPlayer(c.player);
   return { clubId: c.clubId, kit: clothes(club, c.player.pos), number: u.num, name: u.name, back: u.back, look: u.look, foot: u.foot, height: u.height, figure: u.figure, keeper: isKeeper(c.player.pos) };
 }
 
-/** 歴代の選手（save/hall.js の1人ぶん）。最後のクラブのユニフォームを着る */
 function castLegend(r) {
   const club = getClub(r.clubId);
   return { clubId: r.clubId, kit: clothes(club, r.pos), number: r.number, name: r.name, back: r.back, look: toSimpleLook(r.appearance), foot: r.foot, height: r.body.height, figure: { appearance: r.appearance, body: r.body }, keeper: isKeeper(r.pos) };
 }
 
-/** 節目の見せ場に並ぶ自分と仲間。主力から順に n 人（自分がGKでなければ、GKを1人含む） */
 function teamCast(c, n = 10) {
   const club = getClub(c.clubId);
   const kits = pickKits(club, club);
@@ -13957,7 +12610,6 @@ function teamCast(c, n = 10) {
   return { me: castMe(c), kit, mates: mates.map((p) => ({ clubId: c.clubId, kit: p === keeper ? keeperKits(kits)[0] : kit, number: p.num, name: p.name, back: p.back, look: look(p), foot: p.foot === 'L' ? 'L' : 'R', height: p.height ?? null, keeper: p === keeper })) };
 }
 
-/** 指で弾道を描く特訓（FKとセーブ）に出る人。kicker は、GKの特訓でシュートを打ってくる味方の点取り屋 */
 function drillCast(c) {
   const club = getClub(c.clubId);
   const kits = pickKits(club, club);
@@ -13971,23 +12623,14 @@ function drillCast(c) {
 
 'js/ui/wordmark.js': ($out) => {
 Object.assign($out, { runsOf, wordWidth, wordmark, fitWords });
-// 大きな見出しの文字組み。漢字と英字が混ざる言葉（横浜FM・FC東京・J2昇格）を、ひとつのロゴのように見えるように組む。
-//
-// 見出しの英字（Barlow Condensed）は細長く、大文字の高さが字の枠の7割しかない。漢字は枠いっぱいの9割4分ある。
-// 同じ大きさで並べると、漢字だけが巨大に見える。そこで英字と数字を LATIN 倍に大きくし、上下の中心を漢字にそろえて、
-// 斜めに倒した漢字の右上が次の英字に食いこまないだけの間を空ける。字の幅は実際に測って --n（全角1文字＝1）に入れるので、
-// CSS は「画面の幅の何割に収めるか」を決めるだけでよい（ceremony.css）。
 const { h } = $use('js/ui/dom.js');
 
-/** 英字と数字を、漢字の何倍にするか */
 const LATIN = 1.2;
-/** 漢字→英字、英字→漢字のすき間（漢字の大きさに対する割合）。2文字の漢字だけは、文字の間を少し広げて堂々と見せる */
 const GAP = Object.freeze({ toLatin: 0.12, toHan: 0.055, pair: 0.14 });
 const FONT = '"Barlow Condensed", "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif';
 
 const isLatin = (ch) => /[\u0021-\u024f]/.test(ch);
 
-/** 言葉を、漢字かなのまとまりと、英字数字のまとまりに分ける */
 function runsOf(text) {
   const out = [];
   for (const ch of text) {
@@ -14002,7 +12645,6 @@ function runsOf(text) {
 const spread = (text) => /^[\p{Script=Han}々ヶ]{2}$/u.test(text);
 
 let ruler = null;
-/** 組んだときの幅（漢字1文字＝1）。画面の文字を測れないときは、おおよその字幅で数える */
 function wordWidth(text) {
   const runs = runsOf(text);
   const pair = spread(text) ? GAP.pair : 0;
@@ -14015,14 +12657,12 @@ function wordWidth(text) {
   return runs.reduce((sum, r, i) => sum + one(r) * (r.latin ? LATIN : 1) + (i ? (r.latin ? GAP.toLatin : GAP.toHan) : 0), 0) + pair;
 }
 
-/** 組んだ文字の要素。読み上げと検索では、もとの言葉のまま扱われる */
 function wordmark(text) {
   const runs = runsOf(text);
   if (spread(text)) return h('span.wm', [...text].map((ch, i) => h('span.wm-ja', { class: i ? 'apart' : '' }, document.createTextNode(ch))));
   return h('span.wm', runs.map((r, i) => h(r.latin ? 'span.wm-en' : 'span.wm-ja', { class: i ? 'next' : '' }, document.createTextNode(r.text))));
 }
 
-/** 見出し el の --n に、いちばん長い行の幅を入れる。書体の読みこみが終わったら、もう一度測り直す */
 function fitWords(el, words) {
   const set = () => el.style.setProperty('--n', Math.max(1, ...words.map(wordWidth)).toFixed(3));
   set();
@@ -14034,8 +12674,6 @@ Object.assign($out, { LATIN });
 
 'js/ui/screens/ceremony.js': ($out) => {
 Object.assign($out, { ceremonyScreen, backstage });
-// 節目の見せ場。3Dの舞台に言葉を重ね、終わったら次の画面へ送る。3Dが使えない端末では、言葉だけを見せる。
-// 場面は伏せたまま用意し、はじめの1コマが描けたところで、言葉・音・3Dを同時に見せる。先に音だけが鳴ったり、止まった画面を見せたりしない。
 const { h, replace } = $use('js/ui/dom.js');
 const { badge } = $use('js/ui/parts.js');
 const { teamCast } = $use('js/ui/life/cast.js');
@@ -14046,7 +12684,6 @@ const { preloadCrests } = $use('js/clubpack/kit/crest.js');
 const S = $use('js/career/season.js');
 const { sfx, buzz, startCrowd, crowdHeat, stopCrowd } = $use('js/audio/sound.js');
 
-/** 場面ごとの音と振動。crowd=場内のざわめき（0なら鳴らさない） */
 const MOOD = Object.freeze({
   trophy: { crowd: 1, heat: 1, sound: () => { sfx.fanfare(); sfx.cheer(1); }, buzz: [60, 60, 60, 60, 160] },
   promote: { crowd: 0.8, heat: 0.9, sound: () => { sfx.fanfare(); sfx.cheer(0.9); }, buzz: [50, 50, 50, 50, 120] },
@@ -14057,33 +12694,23 @@ const MOOD = Object.freeze({
   farewell: { crowd: 1, heat: 0.5, sound: () => { sfx.cheer(0.7); }, buzz: [60, 80, 60, 80, 200] },
 });
 
-const SETTLE = 350; // 行き先を決める画面で、選んでから見せ場の用意を始めるまで（ms）。画面の切り替えと、続けての選び直しを邪魔しない
-const PATIENCE = 5000; // 3Dの用意を待つ、いちばん長い時間（ms）。過ぎたら言葉と音を先に見せ、3Dは用意ができしだい浮かび上がらせる
-const LETTERS = 2500; // 書体が届くのを待つ、いちばん長い時間（ms）。遅れて届いた書体は、あとから入れ替わる
-const HOLD = 1000; // 見せた直後の、ボタンを受け付けない時間（ms）。言葉が出そろうまで。前の画面の連打で、見せ場を飛ばさない。端末が重いと、指の知らせは遅れて届くので、届いた時刻ではなく押した時刻で数える
+const SETTLE = 350;
+const PATIENCE = 5000;
+const LETTERS = 2500;
+const HOLD = 1000;
 
-/** p が終わるか、ms たつまで待つ。先に終わったら、時計はすぐ片づける（残すと、閉じた画面がそのあいだメモリに残る） */
 const within = (p, ms) => new Promise((done) => {
   const t = setTimeout(done, ms);
   const end = () => { clearTimeout(t); done(); };
   p.then(end, end);
 });
 
-/**
- * @param params {acts: career/moments.js が返す場面の並び, next:()=>void 見終えたあとに行うこと, last: 最後のボタンの文字,
- *   ahead: rehearse で先に用意しておいた画面（あれば、それをそのまま見せる）}
- */
 function ceremonyScreen(app, params) {
   const c = app.career;
   if (!c || !params.acts?.length || typeof params.next !== 'function') return { el: h('main.screen'), enter() { queueMicrotask(() => app.go(c ? 'hub' : 'title')); } };
   return params.ahead ?? ceremony(app, c, params);
 }
 
-/**
- * 見せ場の画面を、見せる前に用意しておく。返り値の el を、見せるときと同じ大きさの場所へ入れておくと（.ahead で隠れる）、裏で組み立てが進む。
- * 見せるときは ceremonyScreen の params.ahead に渡す。要らなくなったら leave を呼び、el を外す
- * @param c まだ app.career に入れていないキャリアでもよい  @param params ceremonyScreen と同じ
- */
 function rehearse(app, c, params) {
   const view = ceremony(app, c, params);
   view.el.classList.add('ahead');
@@ -14092,14 +12719,8 @@ function rehearse(app, c, params) {
   return view;
 }
 
-/**
- * 行き先を決める画面（契約、冬と夏の移籍）が、決めたあとの見せ場を裏で用意しておくための係。用意するのは、いつも1つだけ。
- * 画面を離れるときは drop を呼ぶ
- * @param box 見せ場を隠して置く、画面いっぱいの要素
- */
 function backstage(app, box) {
-  let set = null; // {make, made: make の返り値（作り終えていれば）, timer}
-  /** 用意した分を片づける。選び直したとき、選ぶのをやめたとき、画面を離れるとき */
+  let set = null;
   const drop = () => {
     if (!set) return;
     clearTimeout(set.timer);
@@ -14110,7 +12731,6 @@ function backstage(app, box) {
   };
   return {
     drop,
-    /** 選んだ。@param make 決めたあとのキャリアと、見せ場の params を {career, show} で返す関数。いまのキャリアは書きかえず、保存もしない */
     plan(make) {
       drop();
       const mine = set = { make, made: null, timer: 0 };
@@ -14120,7 +12740,6 @@ function backstage(app, box) {
         box.append(show.ahead.el);
       }, SETTLE);
     },
-    /** 決めた。{career, show} を受けとる。ここから先の片づけは、見せ場の画面が受け持つ */
     take() {
       const { make, made, timer } = set;
       clearTimeout(timer);
@@ -14134,10 +12753,10 @@ function ceremony(app, c, { acts, next, last = '次へ' }) {
   const club = getClub(c.clubId);
   const el = h('main.screen.ceremony');
   let i = 0;
-  let set = null; // いまの場面 {stage: 3Dの舞台, off: もう要らないか, failed: 3Dを用意できなかったか, done: 用意が終わると決まる約束}
+  let set = null;
   let raf = 0;
   let alive = true;
-  let shown = 0; // いまの場面を見せた時刻
+  let shown = 0;
 
   const close = () => {
     cancelAnimationFrame(raf);
@@ -14149,7 +12768,7 @@ function ceremony(app, c, { acts, next, last = '次へ' }) {
   };
 
   const loop = ({ stage }) => {
-    let last = 0; // 前のコマの時刻。はじめのコマを performance.now() と比べると、端末が重いときはコマの時刻のほうが前になり、時間が逆に進んで選手の姿勢が壊れる
+    let last = 0;
     const step = (now) => {
       raf = requestAnimationFrame(step);
       const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
@@ -14160,10 +12779,9 @@ function ceremony(app, c, { acts, next, last = '次へ' }) {
     raf = requestAnimationFrame(step);
   };
 
-  /** 3Dの舞台を、見せられるところまで組み立てる */
   async function raise(mine, act, host, above, below) {
     try {
-      const [{ CeremonyStage }] = await Promise.all([part('ceremony'), preloadCrests([c.clubId].filter(isReal))]); // 胸の紋章は、先に絵にしておかないと簡略形になる
+      const [{ CeremonyStage }] = await Promise.all([part('ceremony'), preloadCrests([c.clubId].filter(isReal))]);
       if (document.fonts) await within(document.fonts.ready, LETTERS);
       if (mine.off) return;
       mine.stage = new CeremonyStage({ host, kind: act.kind, trophy: act.trophy, club, div: S.myDiv(c), cast: teamCast(c), quality: app.settings.quality, above, below });
@@ -14177,7 +12795,6 @@ function ceremony(app, c, { acts, next, last = '次へ' }) {
     }
   }
 
-  /** 場面を、伏せたまま用意する */
   function build() {
     close();
     const act = acts[i];
@@ -14198,7 +12815,6 @@ function ceremony(app, c, { acts, next, last = '次へ' }) {
     mine.done = raise(mine, act, art, top, low);
   }
 
-  /** 用意ができたら見せる。言葉と音と3Dは、ここで同時に始める */
   async function open() {
     const mine = set;
     const mood = MOOD[acts[i].kind];
@@ -14224,7 +12840,7 @@ function ceremony(app, c, { acts, next, last = '次へ' }) {
       app.theme(c.clubId);
       el.classList.remove('ahead');
       el.inert = false;
-      if (!set || set.failed) build(); // 先の用意が通信切れなどで失敗していたら、もう一度だけ試す
+      if (!set || set.failed) build();
       open();
     },
     leave() { alive = false; close(); stopCrowd(); },
@@ -14234,21 +12850,15 @@ function ceremony(app, c, { acts, next, last = '次へ' }) {
 
 'js/career/style-view.js': ($out) => {
 Object.assign($out, { stylePreview });
-// スタイル選択の画面に出す、能力の見通し。数字は、実際に選手を作る計算（career.js）と伸びる計算（growth.js）から出す。
 const { POSITIONS, statsOf } = $use('js/data/positions.js');
 const { styleById, stylesFor } = $use('js/data/styles.js');
 const { rookieProfile } = $use('js/player/backstory.js');
 const { growthWeights, softCap } = $use('js/career/growth.js');
 const { rookieAttrs } = $use('js/career/squad.js');
 
-const LEVEL = 58; // クラブはまだ決まっていないので、J2の新人なみの総合値で比べる
-const EVEN = Object.freeze({ gauss: () => 0 }); // ばらつきのない「標準の選手」を作るための、つねに0の乱数
+const LEVEL = 58;
+const EVEN = Object.freeze({ gauss: () => 0 });
 
-/**
- * @param o {origin, age, body} エディットで決めた経歴と体格
- * @returns {{stats:{k:string, base:number, value:number, plus:number, grow:number}[]}}
- *   base=同じポジションの標準 value=このスタイルの初期値 plus=スタイルによる増減 grow=伸びやすさ 0〜1（このポジションの全スタイルの中で比べる）
- */
 function stylePreview(pos, styleId, o) {
   const { bonus } = rookieProfile({ ...o, pos });
   const keys = statsOf(pos);
@@ -14271,17 +12881,13 @@ function stylePreview(pos, styleId, o) {
 
 'js/career/moments.js': ($out) => {
 Object.assign($out, { seasonMoments, debutMoment, joinMoment, farewellMoment });
-// シーズンの節目で見せる場面を決める。キャリアの状態を読むだけで、書き換えない。
-//   kind … 舞台の名前（view3d/ceremony-stage.js の SCENES）　over … 上の小さな見出し　word … 大きな言葉（改行を入れると2行に分ける）　full … 大きな言葉がクラブの略称のとき、その下に添える正式名称　sub … クラブ名など　lines … 語り
 const { getClub } = $use('js/data/index.js');
 const { DIVISIONS, CLUBS_PER_DIVISION, seasonLabel } = $use('js/data/leagues.js');
 const { isKeeper } = $use('js/data/positions.js');
 
 const TROPHY = Object.freeze(['plate', 'cup', 'cup', 'grand']);
-/** 残留争いとみなす幅。降格圏のすぐ上から何番目までか */
 const EDGE = 3;
 
-/** 今季の自分の働きを、ひと言で。away は、1試合も出られなかった年の言葉 */
 function myPart(c, away = 'ピッチには立てなかった。次は、自分の足でこの場所へ来る。') {
   const s = c.season;
   if (s.apps === 0) return away;
@@ -14293,7 +12899,6 @@ function myPart(c, away = 'ピッチには立てなかった。次は、自分�
   return `${s.apps}試合に出場。その1分1分が、ここへつながった。`;
 }
 
-/** シーズン総括の前に見せる場面。何もなければ空の配列 */
 function seasonMoments(c) {
   const r = c.review;
   if (!r) return [];
@@ -14310,7 +12915,7 @@ function seasonMoments(c) {
   } else if (div.down > 0 && r.rank > CLUBS_PER_DIVISION - div.down - EDGE) {
     out.push({ kind: 'stay', over: `${over}　年間${r.rank}位`, word: `${div.short}残留`, sub: club.name, lines: ['最後まで、しがみついた。', myPart(c, 'ピッチには立てなかった。来季は、自分の足でチームを助ける。')] });
   }
-  const mine = r.awards.filter((a) => a.key !== 'champion' && a.key !== 'promotion'); // クラブの優勝と昇格は、上の場面で見せた
+  const mine = r.awards.filter((a) => a.key !== 'champion' && a.key !== 'promotion');
   if (mine.length) {
     const [top, ...rest] = mine;
     const [, name, note] = /^\S+\s(.+?)(?:（(.+)）)?$/.exec(top.label) ?? [null, top.label, null];
@@ -14319,17 +12924,14 @@ function seasonMoments(c) {
   return out;
 }
 
-/** 略称と正式名称が同じクラブ（FC東京・横浜FC など）では、ホームタウンを添える */
 const fullOf = (club) => (club.name === club.short ? club.town : club.name);
 
-/** プロになった日 */
 function debutMoment(c) {
   const club = getClub(c.clubId);
   const p = c.player;
   return { kind: 'join', over: '新加入', word: club.short, full: fullOf(club), sub: `背番号${p.number}　${p.name}`, lines: [] };
 }
 
-/** 移籍したとき、新しいクラブのスタジアムに立つ場面。fromDiv は移る前のカテゴリ */
 function joinMoment(c, fromDiv, loan) {
   const club = getClub(c.clubId);
   const to = c.world.div[c.clubId];
@@ -14338,7 +12940,6 @@ function joinMoment(c, fromDiv, loan) {
   return { kind: 'join', over: loan ? '期限付き移籍' : '完全移籍', word: club.short, full: fullOf(club), sub: `背番号${p.number}　${p.name}`, lines: [step] };
 }
 
-/** 引退の日 */
 function farewellMoment(c, quote) {
   const t = c.player.totals;
   return { kind: 'farewell', over: c.moves[0].year === c.year ? seasonLabel(c.year) : `${seasonLabel(c.moves[0].year)} − ${seasonLabel(c.year)}`, word: c.player.name, sub: isKeeper(c.player.pos) ? `通算${t.apps}試合　${t.saves}セーブ　無失点${t.cleans}` : `通算${t.apps}試合　${t.goals}得点　${t.assists}アシスト`, lines: [quote ? `「${quote}」` : null].filter(Boolean), name: true };
@@ -14347,7 +12948,6 @@ function farewellMoment(c, quote) {
 
 'js/ui/screens/create.js': ($out) => {
 Object.assign($out, { createScreen });
-// 新しい選手の作成：外見と経歴（3Dエディット）→ ポジション → スタイル → クラブ → 背番号と契約
 const { h, replace, setText } = $use('js/ui/dom.js');
 const { badge, divTag, pitchBoard, tabs } = $use('js/ui/parts.js');
 const { stylePanel } = $use('js/ui/style-panel.js');
@@ -14380,7 +12980,6 @@ const LAST = TITLES.length - 1;
 function createScreen(app) {
   app.theme(null);
   const rng = new Rng((Date.now() ^ (performance.now() * 1000)) >>> 0);
-  // look は、エディットで決めた内容（名前・背番号・利き足・外見・体格・経歴）
   const d = { look: null, number: 27, pos: null, style: null, div: null, clubId: null };
   let step = 0;
   let creator = null;
@@ -14390,11 +12989,10 @@ function createScreen(app) {
   const foot = h('footer.foot');
   const steps = h('main.screen.create', head, body, foot);
   const el = h('div.create-root');
-  const wings = backstage(app, el); // 契約のページを開いているあいだに、入団の見せ場を用意する
+  const wings = backstage(app, el);
 
   const okay = () => [true, d.pos, d.style, d.clubId, true][step];
 
-  /** 3Dのエディット画面。Three.js はここで初めて読み込む */
   async function edit() {
     replace(el, h('main.screen.create.loading', h('p.lead', '3Dの準備をしています…')));
     const [THREE, { mountCreator }] = await Promise.all([part('three'), part('creator')]);
@@ -14406,7 +13004,6 @@ function createScreen(app) {
     });
   }
 
-  /** ポジションを決める。エディットで選んだ役割（フィールドかGKか）ともそろえる */
   function role(pos) {
     if (d.pos !== pos) d.style = null;
     d.pos = pos;
@@ -14415,7 +13012,6 @@ function createScreen(app) {
 
   function closeEdit() { creator?.dispose(); creator = null; }
 
-  /** サインしたあとのキャリアと、入団の見せ場 */
   const debut = () => {
     const career = createCareer({ ...d.look, number: d.number, pos: d.pos, style: d.style, clubId: d.clubId, seed: (rng.next() * 4294967296) >>> 0 });
     return { career, show: { acts: [debutMoment(career)], last: 'プロ生活を始める', next: () => app.go('hub', { welcome: true }) } };
@@ -14460,7 +13056,7 @@ function createScreen(app) {
 
   function style() {
     const list = stylesFor(POSITIONS[d.pos].group);
-    d.style ??= list[0].id; // はじめから1つ選んでおき、中身を見比べてもらう
+    d.style ??= list[0].id;
     const panel = h('div.sp-box');
     const cards = list.map((x) => h('button.style-card', { role: 'radio', 'data-id': x.id, onclick: () => { if (d.style === x.id) return; sfx.tap(); d.style = x.id; show(); } }, h('span', linesOf(x).map((t) => h('span.nb', t)))));
     const show = () => {
@@ -14491,7 +13087,6 @@ function createScreen(app) {
     const { look } = d;
     const st = stylesFor(POSITIONS[d.pos].group).find((x) => x.id === d.style);
     const ovr = rookieOverall(c);
-    // 希望の番号が埋まっていたら、いちばん近い空き番号から選び直してもらう
     const wish = numberStatus(c.id, look.number, { pos: d.pos });
     const free = suggestNumbers(c.id, d.pos, { favorite: look.number, count: 5 });
     if (!free.some((x) => x.num === d.number)) d.number = free[0].num;
@@ -14525,7 +13120,6 @@ function createScreen(app) {
 },
 
 'js/ui/life/el.js': ($out) => {
-// 週間練習・取材・新聞などの部品を作る。クラス名の頭に lf- を付けるので、ほかの画面のCSSと名前が重ならない（css/life.css）。
 const { h, s } = $use('js/ui/dom.js');
 
 const names = (v) => String(v ?? '').split(' ').filter(Boolean).map((x) => `lf-${x}`).join(' ');
@@ -14535,7 +13129,6 @@ const own = (make) => (spec, props, ...kids) => {
   return make(tag, plain && props.class ? { ...props, class: names(props.class) } : props, ...kids);
 };
 
-/** dom.js の h と同じ使い方。l('div.cond') は class="lf-cond" になる */
 const l = own(h);
 const ls = own(s);
 const lf = (name) => `lf-${name}`;
@@ -14544,7 +13137,6 @@ Object.assign($out, { l, ls, lf });
 
 'js/ui/life/parts.js': ($out) => {
 Object.assign($out, { toneArrow, trustMark, missionNote, shoot });
-// 週間練習・取材・新聞の画面で使い回す部品
 const { h } = $use('js/ui/dom.js');
 const { l, ls } = $use('js/ui/life/el.js');
 const { castMe } = $use('js/ui/life/cast.js');
@@ -14552,16 +13144,13 @@ const { part } = $use('js/ui/lazy.js');
 const { isReal } = $use('js/data/index.js');
 const { preloadCrests } = $use('js/clubpack/kit/crest.js');
 
-/** 調子の矢印。上向きほど好調 */
 function toneArrow(tone, size = 56) {
   return ls('svg.tone', { class: `t${tone.step + 2}`, viewBox: '-50 -50 100 100', width: size, height: size, role: 'img', 'aria-label': `調子 ${tone.name}` },
     ls('path', { d: 'M-40 -13H4V-37L44 0L4 37V13H-40Z', transform: `rotate(${tone.angle})` }));
 }
 
-/** 変化の一覧（監督の信頼▲ など） */
 const chips = (changes) => l('ul.chips', changes.map((c) => l('li', { class: c.good ? 'good' : 'bad' }, c.label, h('b', c.up ? '▲' : '▼'))));
 
-/** 監督の信頼の動き。細かい数字ではなく、矢印の数で大きさを見せる */
 function trustMark(d) {
   const size = Math.abs(d) < 0.05 ? 0 : Math.abs(d) < 1.5 ? 1 : Math.abs(d) < 3.5 ? 2 : 3;
   if (!size) return h('em', '変わらず');
@@ -14570,28 +13159,22 @@ function trustMark(d) {
 
 const bar = (value, max = 100, cls = '') => l('span.bar', { class: cls }, h('i', { style: { width: `${Math.max(0, Math.min(100, (value / max) * 100))}%` } }));
 
-/** 大きなボタン。sub は小さな説明 */
 const cta = (label, onclick, { sub = null, disabled = false, id = null } = {}) => h('button.btn.big.primary', { onclick, disabled, id }, h('span.lf-cta', h('b', label), sub ? h('small', sub) : null));
 
-/** 評価のランク文字 */
 const gradeMark = (g) => l('span.grade', { class: `g${g}` }, document.createTextNode(g));
 
-/** ミッションの結果 */
 function missionNote(m) {
   const word = { done: '達成', fail: '失敗', void: '取り下げ' }[m.result];
   const bonus = m.streak >= 3 && m.streak % 3 === 0 ? `　${m.streak}回連続` : '';
   return l('div.mission-note', { class: m.result }, h('b', word), h('p', m.text), m.result === 'done' ? h('small', `信頼▲　スキルPT +${m.sp}${bonus}`) : null);
 }
 
-/** 縦組みの見出し用：半角の英数字を全角にする */
 const wide = (text) => String(text).replace(/[!-~]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0xfee0));
 
-/** 紙面や取材に使う自分の写真。3Dが使えない端末では空文字を返す */
 const portrait = (c, pose) => shoot(castMe(c), pose);
 
-/** 選手の並び（life/cast.js の castMe や castLegend）から写真を撮る。通信が切れて道具を読めないときも、写真を省くだけで先へ進める */
 async function shoot(me, pose) {
-  const [kit] = await Promise.all([part('portrait').catch(() => null), preloadCrests([me.clubId].filter(isReal))]); // 胸の紋章は、先に絵にしておかないと簡略形になる
+  const [kit] = await Promise.all([part('portrait').catch(() => null), preloadCrests([me.clubId].filter(isReal))]);
   return !kit ? '' : kit.shootPortrait({ pose, key: JSON.stringify([me.clubId, me.number, me.name, me.figure]), me });
 }
 Object.assign($out, { chips, bar, cta, gradeMark, wide, portrait });
@@ -14599,7 +13182,6 @@ Object.assign($out, { chips, bar, cta, gradeMark, wide, portrait });
 
 'js/ui/labels.js': ($out) => {
 Object.assign($out, { tallyLine, playLines });
-// 画面に出す短い言葉の対応表
 const { isKeeper } = $use('js/data/positions.js');
 
 const ROLE = Object.freeze({
@@ -14609,7 +13191,6 @@ const ROLE = Object.freeze({
   ban: ['出場停止', '今節は出られない。'],
 });
 
-/** 通算記録の節目まで「あと◯◯」 */
 const NEED = Object.freeze({
   goals: (n) => `${n}ゴール`,
   assists: (n) => `${n}アシスト`,
@@ -14626,19 +13207,16 @@ const NEED = Object.freeze({
 
 const MOVE = Object.freeze({ join: '入団', transfer: '完全移籍', loan: '期限付き移籍', return: '期限付き移籍から復帰' });
 
-/** 成績の数字の並び（通算もシーズンも同じ形）。GKは、得点とアシストの代わりにセーブと無失点の試合を見せる */
 const tallies = (pos, x) => (isKeeper(pos)
   ? [['試合', x.apps], ['セーブ', x.saves ?? 0], ['無失点', x.cleans ?? 0]]
   : [['試合', x.apps], ['得点', x.goals], ['アシスト', x.assists]]);
 
-/** 同じものを1行の文にする。「28試合　9得点　4アシスト」「28試合　96セーブ　無失点11」。GKが点に絡んだときは、それも書く */
 function tallyLine(pos, x) {
   if (!isKeeper(pos)) return `${x.apps}試合　${x.goals}得点　${x.assists}アシスト`;
   const rare = [x.goals > 0 ? `${x.goals}得点` : null, x.assists > 0 ? `${x.assists}アシスト` : null].filter(Boolean);
   return [`${x.apps}試合`, Number.isFinite(x.saves) ? `${x.saves}セーブ` : null, `無失点${x.cleans ?? 0}`, ...rare].filter(Boolean).join('　');
 }
 
-/** プレー内容のうち、数字のあるものだけを並べる */
 function playLines(us, pos) {
   const rate = us.passes ? `${Math.round((us.passOk / us.passes) * 100)}%` : '−';
   if (isKeeper(pos)) {
@@ -14654,14 +13232,12 @@ function playLines(us, pos) {
   ];
 }
 
-/** 序列が下でも先発に選ばれたときの、監督の理由 */
 const chanceLine = (sel, form) => (sel.why === 'signing' ? '獲得した力を、監督は試合で見極めたがっている。' : `${form.length ? '前の試合の働き' : '練習での姿'}が、監督を動かした。`);
 Object.assign($out, { ROLE, NEED, MOVE, tallies, chanceLine });
 },
 
 'js/ui/life/home.js': ($out) => {
 Object.assign($out, { fatigueGauge, hero, status, notices, steps, outlook });
-// ホームの部品。次の試合、自分の選手、体の状態、課題、今週の流れを「見る」ためのもの（練習を選ぶのは practice.js）
 const { h } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { badge } = $use('js/ui/parts.js');
@@ -14674,17 +13250,14 @@ const S = $use('js/career/season.js');
 const { FATIGUE_OUT, SLOT_NAMES, STANDINGS, menuById, missionDef } = $use('js/career/training.js');
 const { sfx } = $use('js/audio/sound.js');
 
-/** 疲労の色分け */
 const zone = (fatigue) => (fatigue >= FATIGUE_OUT ? 'red' : fatigue >= 35 ? 'amber' : 'ok');
 
-/** 疲労のゲージ。after を渡すと、これから増える（減る）ぶんも重ねる */
 function fatigueGauge(now, after = now) {
   return l('div.gauge', { class: zone(after), 'aria-hidden': 'true' }, l('i.now', { style: { width: `${Math.min(now, after)}%` } }),
     l('i', { class: after > now ? 'more' : 'less', style: { left: `${Math.min(now, after)}%`, width: `${Math.abs(after - now)}%` } }),
     h('u', { style: { left: `${FATIGUE_OUT}%` } }));
 }
 
-/** いちばん上の面。左に次の試合、右に自分の選手 */
 function hero(app, c, v) {
   const f = v.fixture;
   const p = c.player;
@@ -14694,7 +13267,6 @@ function hero(app, c, v) {
   const table = f.kind === 'league' && c.round ? S.table(c, div) : [];
   const place = (id) => { const r = table.find((x) => x.id === id)?.rank; return r ? `${r}位` : null; };
   const art = l('div.hero-art', { 'aria-hidden': 'true' }, h('b', p.number));
-  // 画面の切り替えが終わってから撮る。3Dが使えない端末では、クラブの色だけの面になる
   setTimeout(() => {
     if (!art.isConnected) return;
     portrait(c, v.injury || v.tone.step < 0 || v.fatigue >= FATIGUE_OUT ? 'tired' : 'stand').then((url) => { if (url && art.isConnected) art.append(h('img', { src: url, alt: '' })); }).catch(() => {});
@@ -14711,7 +13283,6 @@ function hero(app, c, v) {
       l('b.n', p.number), h('span', h('strong', p.name), h('small', `${p.pos}　総合 `, h('b', Math.floor(playerOvr(p))), place(c.clubId) ? `　${getClub(c.clubId).short} ${place(c.clubId)}` : null))));
 }
 
-/** 調子、疲労、序列。数字の細かい中身は選手画面にまかせる */
 function status(app, v) {
   const now = Math.round(v.fatigue);
   const word = v.injury ? '離脱中' : now >= FATIGUE_OUT ? 'ベンチ外の恐れ' : now >= 46 ? '休みたい' : now >= 35 ? 'やや重い' : now >= 18 ? '動ける' : '軽い';
@@ -14722,7 +13293,6 @@ function status(app, v) {
       h('small', '序列'), l('div.state-main', h('b', STANDINGS[v.standing])), l('span.pips', { 'aria-hidden': 'true' }, STANDINGS.map((_, i) => h('i', { class: i <= v.standing ? 'on' : '' }))))));
 }
 
-/** 怪我と監督の課題。あるときだけ1行ずつ出す */
 function notices(v, onOffer) {
   const ms = v.life.mission;
   const d = ms ? missionDef(ms.id) : null;
@@ -14733,7 +13303,6 @@ function notices(v, onOffer) {
   ];
 }
 
-/** 今週の流れ。終えた練習には中身を、最後には試合を置く */
 function steps(c, v) {
   const names = SLOT_NAMES[v.life.week.slots];
   const day = `${'日月火水木金土'[S.fixtureDate(c).getDay()]}曜`;
@@ -14744,7 +13313,6 @@ function steps(c, v) {
   }), l('li', { class: v.slotsLeft ? '' : 'now', 'aria-current': v.slotsLeft ? null : 'step' }, h('small', v.fixture.kind === 'league' ? day : '次'), h('span', '試合')));
 }
 
-/** 練習を終えて、試合を待つ間。監督の見立てと、ポジション争いの差だけを見せる */
 function outlook(c, v) {
   const f = v.fixture;
   const sel = v.selection;
@@ -14762,18 +13330,15 @@ function outlook(c, v) {
       h('p', sel.gap > 0.5 ? `先発を争う相手は${rival.name}。差はあと${Math.ceil(sel.gap)}。` : `${rival.name}を上回り、先発争いで前に出ている。`)));
 }
 
-/** クラブの目標（順位）を、ようこその文に使う */
 const clubLine = (c) => `${getClub(c.clubId).name}の今季の目標は${S.clubGoal(c)}。`;
 Object.assign($out, { zone, clubLine });
 },
 
 'js/ui/life/menu-icons.js': ($out) => {
 Object.assign($out, { menuIcon });
-// 練習メニューの絵。24×24の線画で、文字を読む前に「何の練習か」がわかるようにする
 const { ls } = $use('js/ui/life/el.js');
 
 const BALL = 'a2.600 2.600 0 1 0 .01 0Z';
-/** d: 線　fill: 塗り */
 const ICONS = Object.freeze({
   shoot: { d: 'M2.500 19V5.500H21.500V19M7 5.500V10M12 5.500V9M17 5.500V10M2.500 10H7M17 10H21.500', fill: `M12 13.200${BALL}` },
   pass: { d: 'M8 16.500L18.500 6M12.800 5.500H19V11.700', fill: `M5.200 16.200${BALL}` },
@@ -14794,7 +13359,6 @@ const ICONS = Object.freeze({
   rest: { d: 'M19.500 14.800A8.300 8.300 0 1 1 10.200 3.800A6.800 6.800 0 0 0 19.500 14.800ZM15 4H20L15 9H20', fill: '' },
 });
 
-/** @param id 練習メニューのID（training.js） */
 function menuIcon(id) {
   const icon = ICONS[id] ?? ICONS.tactics;
   return ls('svg.menu-icon', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, ls('path', { d: icon.d }), icon.fill ? ls('path.solid', { d: icon.fill }) : null);
@@ -14803,7 +13367,6 @@ function menuIcon(id) {
 
 'js/ui/life/reports.js': ($out) => {
 Object.assign($out, { gainList, showReports });
-// 練習の結果を見せる面
 const { h } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { cta, gradeMark, missionNote } = $use('js/ui/life/parts.js');
@@ -14813,10 +13376,8 @@ const { ACC_NAMES, accValue } = $use('js/data/feet.js');
 const { FATIGUE_OUT, SLOT_NAMES, loadById, menuById } = $use('js/career/training.js');
 const { sfx } = $use('js/audio/sound.js');
 
-/** 画面に並べる能力値。逆足精度も、ほかの能力と同じ物差しで入れる */
 const statsOf = (p) => ({ ...p.stats, wf: accValue(p.weak.acc) });
 
-/** 伸びた能力を、大きい順に並べる。上がった直後は、新しい値の経験値バーを頭から見せる。伸びがなければ null */
 function gainList(stats, gains, max = 8) {
   const rows = Object.entries(gains).filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]).slice(0, max);
   return rows.length ? l('ul.gains', rows.map(([k, v], i) => {
@@ -14827,14 +13388,8 @@ function gainList(stats, gains, max = 8) {
   })) : null;
 }
 
-/** 今週の練習がまだ残っていれば「木曜の練習へ」。なければ null */
 const nextLabel = (c) => { const w = c.life?.week; const n = w ? SLOT_NAMES[w.slots][w.done.length] : null; return n ? `${n}の練習へ` : null; };
 
-/**
- * L.train の返り値を、1回ぶんでも数回ぶんでもまとめて見せる。閉じられるまで待つ
- * @param next 続けて次の練習を選ぶボタンの文字。null なら「次へ」だけ
- * @returns {Promise<boolean>} 続けて次の練習を選ぶなら true
- */
 async function showReports(app, list, { next = null } = {}) {
   const sum = {};
   for (const r of list) for (const [k, v] of Object.entries({ ...r.gains, wf: r.weak ?? 0 })) sum[k] = (sum[k] ?? 0) + v;
@@ -14868,14 +13423,12 @@ Object.assign($out, { statsOf, nextLabel });
 
 'js/career/advice.js': ($out) => {
 Object.assign($out, { recommend });
-// 練習のおすすめ。いまの状態から、理由のついた候補を選ぶ（読むだけで、キャリアは書き換えない）
 const { POSITIONS, isKeeper, weightsOf } = $use('js/data/positions.js');
 const { ensureLife, lastPlan, previewSession, suggestion } = $use('js/career/life.js');
 const { SLOT_NAMES, fatigueOf, menuById, menusFor, missionDef, staleness } = $use('js/career/training.js');
 
 const MAX = 4;
 
-/** 監督の課題を進める練習。試合でしか進まない課題なら空 */
 function forMission(c, life) {
   const def = life.mission ? missionDef(life.mission.id) : null;
   if (!def) return [];
@@ -14884,10 +13437,6 @@ function forMission(c, life) {
   return [];
 }
 
-/**
- * おすすめの練習を、上から順に並べて返す。1つめがコーチのいち押し
- * @returns {{menuId:string, loadId:string, why:string}[]} 1〜4件。同じ練習は重ならず、休養はかならず入る
- */
 function recommend(c) {
   const life = ensureLife(c);
   if (life.inj) return [{ menuId: 'rest', loadId: 'normal', why: '治すことに専念する' }, { menuId: 'tactics', loadId: 'normal', why: '体を使わずにできる' }];
@@ -14898,7 +13447,6 @@ function recommend(c) {
   const loadId = tired ? 'light' : coach.loadId;
   const out = [];
   const add = (menuId, load, why) => { if (out.length < MAX && !out.some((x) => x.menuId === menuId)) out.push({ menuId, loadId: load, why }); };
-  /** ポジションに効く伸びの大きさ */
   const worth = (m) => Object.entries(previewSession(c, m.id, loadId).gains).reduce((t, [k, v]) => t + v * weights[k], 0);
   const byWorth = (list) => list.slice().sort((a, b) => worth(b) - worth(a));
 
@@ -14909,7 +13457,6 @@ function recommend(c) {
   if (last && last.menuId !== 'rest' && staleness(life.recent, last.menuId) > 0.9) add(last.menuId, last.loadId, `前の${SLOT_NAMES[life.week.slots][life.week.done.length]}と同じ`);
   if (p.weak.acc < 1.9 && staleness(life.recent, 'weak') > 0.9 && POSITIONS[p.pos].line !== 'DF' && !isKeeper(p.pos)) add('weak', loadId, '逆足が狙われはじめている');
   const rest = () => add('rest', 'normal', '疲れを抜いて試合に備える');
-  // 残りの枠は、あと少しで能力が上がる練習、ポジションに効く練習の順に。最後の1つは休養のために空けておく
   const work = byWorth(menusFor(p.pos).filter((m) => m.gain > 0 && m.id !== 'weak' && !out.some((x) => x.menuId === m.id)));
   const limit = out.some((x) => x.menuId === 'rest') ? MAX : MAX - 1;
   const near = work.map((m) => ({ m, k: Object.entries(previewSession(c, m.id, loadId).gains).find(([k, v]) => Math.floor(p.stats[k] + v) > Math.floor(p.stats[k]))?.[0] })).find((x) => x.k);
@@ -14922,7 +13469,6 @@ function recommend(c) {
 
 'js/ui/life/practice.js': ($out) => {
 Object.assign($out, { choosePractice });
-// 練習を選ぶ面。画面の下から出て、おすすめか種類別に1つ選び、強さを決めて始める
 const { h, replace } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { tabs, xpBar } = $use('js/ui/parts.js');
@@ -14937,7 +13483,6 @@ const { previewSession, weekView } = $use('js/career/life.js');
 const { FATIGUE_OUT, LOADS, SLOT_NAMES, menuById, menuGains, riskBand } = $use('js/career/training.js');
 const { sfx } = $use('js/audio/sound.js');
 
-/** 種類ごとの練習。どの札も4つまでなので、面の中はスクロールしない */
 const FIELD = Object.freeze({
   groups: Object.freeze({ kick: ['shoot', 'pass', 'setpiece', 'weak'], play: ['dribble', 'defend', 'tactics'], body: ['physical', 'stamina', 'rest'] }),
   tabs: Object.freeze([['pick', 'おすすめ'], ['kick', 'キック'], ['play', '攻守'], ['body', '体づくり']]),
@@ -14947,16 +13492,10 @@ const KEEPER = Object.freeze({
   tabs: Object.freeze([['pick', 'おすすめ'], ['save', 'セーブ'], ['hands', '守備範囲'], ['other', '配球・調整']]),
 });
 
-/** 札の右に出す能力の名前。長いものは、練習の名前とぶつからないように縮める（読み上げは元の名前） */
 const BRIEF = Object.freeze({ sav: 'セーブ', ref: '反応', cat: 'キャッチ' });
 
-/** その練習でいちばん伸びる能力 */
 const mainStat = (m, pos) => (m.other ? 'wf' : Object.entries(menuGains(m, pos)).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null);
 
-/**
- * 練習を選んでもらう。
- * @returns {Promise<{menuId:string, loadId:string, how:'auto'|'play'}|null>} 選ばずに閉じたら null
- */
 async function choosePractice(app, c) {
   const v = weekView(c);
   const name = SLOT_NAMES[v.life.week.slots][v.slot];
@@ -15019,7 +13558,6 @@ async function choosePractice(app, c) {
     return l('div.prac-go', cta(m.fatigue < 0 ? (v.injury ? 'リハビリする' : '休む') : `${m.name}に取り組む`, () => { sfx.ok(); finish('auto'); }, { id: 'do-train' }));
   };
 
-  /** 種類を切り替える。選んでいた練習がその中になければ、いちばん上のできる練習へ移す（見えないものを実行させない） */
   function show(tab) {
     state.tab = tab;
     const items = shown();
@@ -15041,17 +13579,12 @@ async function choosePractice(app, c) {
 
 'js/ui/bracket.js': ($out) => {
 Object.assign($out, { brackets, bracket });
-// 昇格プレーオフの組み合わせ表
 const { h, replace } = $use('js/ui/dom.js');
 const { badge, segments } = $use('js/ui/parts.js');
 const { getClub } = $use('js/data/index.js');
 const { DIVISIONS } = $use('js/data/leagues.js');
 const { playoffPairs } = $use('js/career/season.js');
 
-/**
- * J1昇格とJ2昇格の2つを切りかえて見る欄。J3のクラブにいるときは、J2昇格のほうを先に見せる
- * @param state 開いているほうを覚えておく入れ物。画面を描き直すときは、同じものを渡す
- */
 function brackets(c, div, state = {}) {
   state.view ??= div === 2 ? 2 : 1;
   const el = h('div.brackets');
@@ -15075,11 +13608,6 @@ function bracket(c, div) {
 
 'js/data/venues.js': ($out) => {
 Object.assign($out, { venueOf });
-// 試合会場。ふだんは各クラブの本拠地（clubs.js の stadium と cap）で、2026/27シーズンだけ、実際に別の会場で行う試合をここに持つ。
-//
-// 出典：Jリーグ公式の試合日程（前半は2026年7月1日、後半は同12月11日発表）と「MUFG THE国立DAY」の発表、長野の代替会場は同クラブの発表を伝える記事。
-//       収容人数は、発表のあるものは入場可能数、ないものは施設の収容人数。2026年12月24日に確かめた内容。
-// track は、スタンドとピッチの間に陸上のトラックがあるか。客席の近さと見た目が変わる。
 const { REAL_SEASON } = $use('js/data/fixtures2026.js');
 
 const venue = (name, cap, track) => Object.freeze({ name, cap, track });
@@ -15101,7 +13629,6 @@ const PLACES = Object.freeze({
   ojiyama: venue('皇子山総合運動公園陸上競技場', 12000, true),
 });
 
-/** 2026/27シーズンに、本拠地以外で行うリーグ戦（ホーム-アウェイ）。同じ組み合わせのホームゲームは1シーズンに1回だけ */
 const ELSEWHERE = Object.freeze({
   kokuritsu: 'yokohamafm-kashima tokyov-kashiwa ftokyo-chiba machida-urawa kawasakif-shimizu machida-yokohamafm ftokyo-nagoya yokohamafm-tokyov kobe-urawa ftokyo-kawasakif kashima-tokyov tokyov-urawa ftokyo-nagasaki kawasakif-machida tokyov-yokohamafm chiba-urawa shimizu-kashima fukuoka-kashima yokohamafc-iwata fukushima-kanazawa',
   mizuho: 'nagoya-hiroshima nagoya-ftokyo nagoya-nagasaki nagoya-kobe nagoya-kawasakif nagoya-tokyov',
@@ -15121,58 +13648,41 @@ const ELSEWHERE = Object.freeze({
 
 const byPair = new Map(Object.entries(ELSEWHERE).flatMap(([id, pairs]) => pairs.split(' ').map((p) => [p, PLACES[id]])));
 
-/** 本拠地にトラックがあるクラブ */
 const TRACK = new Set(('mito machida kawasakif yokohamafm okayama akita yamagata shonan kofu niigata toyama tokushima '
   + 'fukushima tochigi gunma sagamihara gifu shiga nara yamaguchi sanuki ehime kochi kumamoto kagoshima ryukyu').split(' '));
 
-/** クラブの本拠地 */
 const homeOf = (club) => venue(club.stadium, club.cap, TRACK.has(club.id));
 
-/**
- * その試合の会場 {name, cap, track, away: 本拠地ではないか}
- * @param home ホームのクラブ（getClub の返り値）  @param o {year, awayId, league: リーグ戦か}
- */
 function venueOf(home, { year, awayId, league }) {
   const other = league && year === REAL_SEASON.year ? byPair.get(`${home.id}-${awayId}`) : null;
   return other ? { ...other, away: true } : { ...homeOf(home), away: false };
 }
 
-/** 決まっている組み合わせの一覧（検査用） */
 const elsewherePairs = () => [...byPair.keys()];
 Object.assign($out, { homeOf, elsewherePairs });
 },
 
 'js/core/gait.js': ($out) => {
-// 走りの歩調。試合の計算と、動きを描く側（player/motion.js）が同じ値を使う。
-// 歩みの位相は 2π で左右2歩ぶん。0 で左足が着き、π で右足が着く。
 
-/** その速さ(m/s)のとき、2歩で進む距離(m)。歩くと約1.5m、全力で走ると4mを超える */
 const strideLength = (speed) => 0.9 + 0.46 * speed;
 
-/** その速さで1秒走ると進む、歩みの位相(rad) */
 const strideRate = (speed) => (speed * Math.PI * 2) / strideLength(speed);
 Object.assign($out, { strideLength, strideRate });
 },
 
 'js/match/constants.js': ($out) => {
-// ピッチと物理の定数。座標はメートル、yが大きいほど画面の上（自チームの攻撃方向）。
 const P = Object.freeze({
   HW: 34, HL: 52.5, GOAL_HW: 3.66, GOAL_H: 2.44,
   BOX_HW: 20.16, BOX_D: 16.5, SIX_HW: 9.16, SIX_D: 5.5, SPOT: 11, CIRCLE: 9.15,
 });
 
-/** ボールの半径（m） */
 const BALL_R = 0.11;
 
-/** コーナーキックの球を置く所。ゴールラインとタッチラインから内側へ何mか。1mのコーナーアークの中で、旗から離して置き、蹴る人が立てる所をあける */
 const CORNER_SPOT = Object.freeze({ x: 0.85, y: 0.5 });
 
-/** ブロックに出した体の、いちばん上（m）。跳べば、そのぶん高くなる */
 const BLOCK_H = 1.7;
-/** 浮き球に、頭で届く所。top=高さの上限（m）、near=横の届く距離（m）、rise=これより速く上がっている間は合わせられない（m/秒） */
 const HEAD = Object.freeze({ top: 2.75, near: 1.35, rise: 3 });
 
-/** フリーキックの壁。gap=となりとの間（m。体の中心どうし）、jump=そろって跳ぶ高さ、over=壁を越すとみなすボールの高さ（跳んだ頭に、わずかなゆとりを足す）、side=壁の選手から球の通り道までの距離（m） */
 const WALL = Object.freeze({ gap: 0.6, jump: 0.36, over: BLOCK_H + 0.36 + 0.25, side: 0.75 });
 
 const PHY = Object.freeze({
@@ -15181,21 +13691,18 @@ const PHY = Object.freeze({
 
 const STEP = 1 / 60;
 
-// 試合時間の設定: 片側ハーフの実秒数と、得点が増減しすぎないための決定率補正
 const LENGTHS = Object.freeze({
   short: Object.freeze({ id: 'short', name: 'サクッと（約3分）', half: 80, finish: 1.28 }),
   normal: Object.freeze({ id: 'normal', name: 'ふつう（約4分）', half: 120, finish: 0.9 }),
   long: Object.freeze({ id: 'long', name: 'じっくり（約6分）', half: 180, finish: 0.66 }),
 });
 
-// 自分がGKのとき。出番のない間は早送りになるので、ハーフを長くとって、ピンチの数を増やす（実際にかかる時間は上とほぼ同じ）
 const KEEPER_LENGTHS = Object.freeze({
   short: Object.freeze({ id: 'short', half: 135, finish: 0.84 }),
   normal: Object.freeze({ id: 'normal', half: 205, finish: 0.62 }),
   long: Object.freeze({ id: 'long', half: 300, finish: 0.48 }),
 });
 
-// 難しさ: 相手の寄せの速さ・奪取率と、自分のキック補助の強さ
 const DIFFICULTY = Object.freeze({
   easy: Object.freeze({ id: 'easy', name: 'やさしい', oppTackle: 0.78, assist: 1.25 }),
   normal: Object.freeze({ id: 'normal', name: 'ふつう', oppTackle: 1.0, assist: 1.0 }),
@@ -15206,18 +13713,16 @@ Object.assign($out, { P, BALL_R, CORNER_SPOT, BLOCK_H, HEAD, WALL, PHY, STEP, LE
 
 'js/match/ball.js': ($out) => {
 Object.assign($out, { advance, groundPass, loft, clearsWall, bendTo });
-// ボールの物理。蹴り出し・転がり・空中・曲がり・着地点の予測
 const { HEAD, P, PHY } = $use('js/match/constants.js');
 const { angDiff, hypot } = $use('js/core/util.js');
 
-const STRIDE = 0.8; // 壁の選手が、蹴られてから球へ寄る1歩（m）
+const STRIDE = 0.8;
 
 class Ball {
   constructor() {
     this.x = 0; this.y = 0; this.z = 0;
     this.vx = 0; this.vy = 0; this.vz = 0;
     this.curl = 0;
-    /** 神足の物理で飛んでいる間だけ入る。step と predict を引き受ける */
     this.flight = null;
   }
 
@@ -15234,7 +13739,6 @@ class Ball {
     advance(this, dt);
   }
 
-  /** t秒後の位置（曲がりを含む概算） */
   predict(t) {
     if (this.flight) return this.flight.predict(this, t);
     const c = { x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, curl: this.curl };
@@ -15249,7 +13753,6 @@ function advance(b, dt) {
   const k = air ? PHY.DRAG_AIR : PHY.DRAG_GROUND;
   const f = Math.max(0, 1 - k * dt);
   if (b.curl) {
-    // 進行方向に垂直な力で曲げる
     const ax = -b.vy * b.curl;
     const ay = b.vx * b.curl;
     b.vx += ax * dt; b.vy += ay * dt;
@@ -15268,30 +13771,26 @@ function advance(b, dt) {
   } else if (hypot(b.vx, b.vy) < PHY.STOP) { b.vx = 0; b.vy = 0; }
 }
 
-/** 距離dに速さarriveで届くグラウンダーの初速と所要時間 */
 function groundPass(d, arrive) {
   const v0 = Math.min(28, arrive + PHY.DRAG_GROUND * d);
   const end = Math.max(1.5, v0 - PHY.DRAG_GROUND * d);
   return { v: v0, t: Math.log(v0 / end) / PHY.DRAG_GROUND };
 }
 
-/** 飛行時間tで距離dに落ちる浮き球の初速 */
 function loft(d, t) {
   const k = PHY.DRAG_AIR;
   return { v: (d * k) / (1 - Math.exp(-k * t)), vz: (PHY.G * t) / 2 };
 }
 
-/** b から {ang, v, vz, curl} で蹴った浮き球が、壁の選手たち（[{x, y}…]）の頭に触れずに落ちるか */
 function clearsWall(b, { ang, v, vz, curl }, wall) {
   const s = { x: b.x, y: b.y, z: Math.max(0.05, b.z), vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, vz, curl };
-  while (s.z > 0.02) { // これより低い球は、もう転がっている（advance と同じ境目）
+  while (s.z > 0.02) {
     if (s.z < HEAD.top && s.vz < HEAD.rise && wall.some((q) => hypot(q.x - s.x, q.y - s.y) < HEAD.near + STRIDE)) return false;
     advance(s, 0.02);
   }
   return true;
 }
 
-/** b から向き ang・曲がり curl で蹴ると、t 秒後（浮き球は落ちた所）にどこへ着くか。inside=途中でラインの外へ出ないか */
 function reach(b, ang, v, vz, curl, t) {
   const s = { x: b.x, y: b.y, z: Math.max(0.05, b.z), vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, vz, curl };
   let inside = true;
@@ -15302,11 +13801,6 @@ function reach(b, ang, v, vz, curl, t) {
   return { x: s.x, y: s.y, inside };
 }
 
-/**
- * 曲げて蹴るときに、まっすぐ蹴ったのと同じ所へ着くように、蹴り出す向きをずらす。
- * コーナーなどで、ずらした先がラインの外を通るときは、出なくなるまで曲がりを弱める
- * @param t 着くまでの時間  @returns {{ang, curl}}
- */
 function bendTo(b, ang, v, vz, curl, t) {
   for (let c = curl; Math.abs(c) > 0.03; c *= 0.75) {
     const at = reach(b, ang, v, vz, c, t);
@@ -15319,24 +13813,21 @@ Object.assign($out, { Ball });
 },
 
 'js/match/rating.js': ($out) => {
-// 採点。試合中の出来事を点数に変える。基準点6.0、範囲3.0〜10.0
 const { clamp } = $use('js/core/util.js');
 const { POSITIONS } = $use('js/data/positions.js');
 
 const freshStats = () => ({
   minutes: 0, goals: 0, assists: 0, shots: 0, onTarget: 0, passes: 0, passOk: 0, keyPasses: 0, dribbles: 0,
   tackles: 0, intercepts: 0, aerials: 0, fouls: 0, yellow: 0, red: 0, conceded: 0, rating: 6, mom: false,
-  weak: 0, // 逆足で蹴った数
-  saves: 0, bigSaves: 0, claims: 0, rushes: 0, feeds: 0, // GKの記録（セーブ、決定機を止めた数、クロスの処理、飛び出し成功、通ったロングフィード）
+  weak: 0,
+  saves: 0, bigSaves: 0, claims: 0, rushes: 0, feeds: 0,
 });
 
-// 失点・無失点の重みはラインごとに違う
 const CONCEDE = Object.freeze({ GK: 0.22, DF: 0.2, MF: 0.1, FW: 0.04 });
 
 class Rater {
   constructor() { this.log = []; }
 
-  /** pに出来事を記録し、増減を返す */
   mark(p, kind, extra = 0) {
     const s = p.stats;
     let d = 0;
@@ -15361,7 +13852,6 @@ class Rater {
       case 'clear': d = 0.05; label = 'クリア'; break;
       case 'aerial': s.aerials++; d = 0.06; label = '競り勝ち'; break;
       case 'save': s.saves++; d = extra ? 0.12 + extra * 0.2 : 0.22; label = 'セーブ'; break;
-      // ここから下は、自分がGKのときだけ起きる。extra は止めにくさ 0〜1
       case 'bigSave': s.saves++; s.bigSaves++; d = 0.26 + extra * 0.22; label = 'ビッグセーブ'; break;
       case 'catch': d = 0.03; break;
       case 'claim': s.claims++; d = 0.1; label = 'クロスをキャッチ'; break;
@@ -15376,7 +13866,7 @@ class Rater {
       case 'wonPenalty': d = 0.5; label = 'PK獲得'; break;
       case 'penaltyMiss': d = -0.6; label = 'PK失敗'; break;
       case 'teamGoal': d = 0.06; break;
-      case 'conceded': s.conceded++; d = extra ? -(0.2 + 0.36 * (2 - extra)) : -CONCEDE[line]; label = '失点'; break; // extra＝1＋止めにくさ（自分がGKのとき）
+      case 'conceded': s.conceded++; d = extra ? -(0.2 + 0.36 * (2 - extra)) : -CONCEDE[line]; label = '失点'; break;
       case 'cleanSheet': d = line === 'GK' && p.isUser ? 0.4 : line === 'DF' || line === 'GK' ? 0.55 : line === 'MF' ? 0.2 : 0; label = '無失点'; break;
       case 'win': d = 0.15; break;
       case 'lose': d = -0.12; break;
@@ -15391,76 +13881,49 @@ Object.assign($out, { freshStats, Rater });
 },
 
 'vendor/kamiashi/kamiashi-kick.js': ($out) => {
-/* =====================================================================
- * 神足 ─ FOOT OF GOD ─  キック部分（フリック操作・弾道・狙い）
- * 神足 本体（v16）から、キックに関わるコードだけを取り出したもの。
- * 数式と数値は本体と同じ。DOM に依存しない。
- *
- * 使い方
- *   ブラウザ : <script> にそのまま貼ると window.Kick ができる
- *   Node    : const Kick = require('./kamiashi-kick.js')
- *
- * 座標（単位はメートル・秒）
- *   x : ゴールに向かって右が +
- *   y : 上が +。地面にあるボールの中心は y = PHY.r
- *   z : ゴールへ向かう向きが +。ゴールラインが z = 0、ボールは z < 0 に置く
- * 画面座標は CSS ピクセル。上へのフリックは dy < 0。
- *
- * 1 本のキックの流れ
- *   タッチ点の列 → readFlick() で「速さ S」と「曲がり curl」を読む
- *   → aimFromScreen() でフリックの向きをゴールライン上の狙い x に変換
- *   → solveKick() で初速ベクトルを決める → launch() → 毎フレーム stepBall()
- * ===================================================================== */
 (function (root) {
 "use strict";
 
-// ---------- 物理定数 ----------
 const PHY = {
-  g: 9.81,          // 重力
-  r: 0.11,          // ボール半径
-  drag: 0.0125,     // 空気抵抗。加速度 = -drag × |v| × v（風があれば風との相対速度）
-  dip: 0.05,        // トップスピンの落ち。下向き加速度 = dip × top × |v|
-  magnus: 0.011,    // カーブ。横向き加速度 = magnus × spin × (水平速度)²
-  spinDecay: 0.22,  // 横回転の減衰。毎秒 e^(-0.22) 倍
-  sub: 1 / 240,     // 物理の刻み幅。1 フレームをこの細かさに分けて回す
-  goalHW: 3.66,     // ゴール幅の半分
-  goalH: 2.44,      // ゴールの高さ
-  postR: 0.06,      // ポスト・バーの半径
+  g: 9.81,
+  r: 0.11,
+  drag: 0.0125,
+  dip: 0.05,
+  magnus: 0.011,
+  spinDecay: 0.22,
+  sub: 1 / 240,
+  goalHW: 3.66,
+  goalH: 2.44,
+  postR: 0.06,
 };
 
-// ---------- フリックの読み取りに使う値（HF = 画面の高さ） ----------
 const FLICK = {
-  startDeadPx: 6,     // 指を置いた直後のブレ（px）は無視
-  endDeadPx: 4,       // 指を離す直前の止まり（px）は無視
-  minLen: 0.05,       // これより短いフリックは無効（×HF）
-  minUp: 0.025,       // 上向きにこれだけ動いていないと無効（×HF）
-  minAvgDt: 0.04,     // 平均速度を出すときの最短時間（秒）
-  peakWindowMs: 50,   // 瞬間の速さを測る窓（ms）
-  minPeakDtMs: 16,    // 窓がこれより短いときは測らない（ms）
-  peakWeight: 0.8,    // S = max(平均, 0.8 × 瞬間の最大)
-  autoKick: 0.58,     // 上へ 0.58×HF 動いたら、指を離す前に蹴る
-  startZone: 0.26,    // ボールより 0.26×HF 以上 上で始まったタッチは受け付けない
-  aimXScale: 0.72,    // フリックの横成分を 0.72 倍して狙いを決める（左右に散りすぎない）
-  bowDead: 0.03, bowFull: 0.15,   // 弧のふくらみ（÷弦の長さ）: 0.03 まで無視、0.15 で最大
-  turnDead: 0.15, turnFull: 0.65, // 始めと終わりの向きの差（rad）: 0.15 まで無視、0.65 で最大
+  startDeadPx: 6,
+  endDeadPx: 4,
+  minLen: 0.05,
+  minUp: 0.025,
+  minAvgDt: 0.04,
+  peakWindowMs: 50,
+  minPeakDtMs: 16,
+  peakWeight: 0.8,
+  autoKick: 0.58,
+  startZone: 0.26,
+  aimXScale: 0.72,
+  bowDead: 0.03, bowFull: 0.15,
+  turnDead: 0.15, turnFull: 0.65,
 };
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
-// ---------- フリックの速さ → 初速とゴールライン上の高さ ----------
-// S はフリックの速さ（画面の高さ／秒）。高さの曲線はバーの近くで寝るので、
-// 強く弾いてもふかしにくい。
 function kickProfile(S) {
-  const V = clamp(19.5 + 2.6 * S, 21, 33);                          // 初速 m/s（約 76〜119 km/h）
-  const yt = S <= 1 ? 0.15 : 0.2 + 2.6 * (1 - Math.exp(-(S - 1) / 2.2)); // ゴールラインで狙う高さ m
+  const V = clamp(19.5 + 2.6 * S, 21, 33);
+  const yt = S <= 1 ? 0.15 : 0.2 + 2.6 * (1 - Math.exp(-(S - 1) / 2.2));
   return { V, yt };
 }
-// 逆引き: ゴールラインで高さ y にしたいときのフリックの速さ（CPU のキックに使う）
 function flickForHeight(y) {
   return y <= 0.2 ? 1 : 1 - 2.2 * Math.log(1 - Math.min(0.99, (y - 0.2) / 2.6));
 }
 
-// ---------- ボール ----------
 function newBall(from) {
   return { x: from.x, y: PHY.r, z: from.z, vx: 0, vy: 0, vz: 0, spin: 0, top: 0, held: false };
 }
@@ -15468,8 +13931,6 @@ function launch(b, k) {
   b.vx = k.vx; b.vy = k.vy; b.vz = k.vz; b.spin = k.spin; b.top = 1;
 }
 
-// 1 ステップ進める。h は秒（PHY.sub くらいの細かさで呼ぶ）。wind は {x,z} m/s か null。
-// 戻り値は動く前の位置（当たり判定やライン通過の判定に使う）。
 function stepBall(b, h, wind) {
   const prev = { x: b.x, y: b.y, z: b.z };
   if (b.held) return prev;
@@ -15480,24 +13941,21 @@ function stepBall(b, h, wind) {
   let ax = -PHY.drag * sp * rvx, ay = -PHY.g - PHY.drag * sp * rvy, az = -PHY.drag * sp * rvz;
   if (air) {
     const vh = Math.hypot(b.vx, b.vz);
-    // 曲がりは水平速度の 2 乗に比例: どの強さで蹴っても曲がり幅がほぼ同じになる
     if (vh > 0.5 && b.spin) { const k = PHY.magnus * b.spin * vh * vh; ax += k * b.vz / vh; az += -k * b.vx / vh; }
     ay -= PHY.dip * b.top * sp;
   }
   b.vx += ax * h; b.vy += ay * h; b.vz += az * h;
   b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h;
   b.spin *= Math.exp(-PHY.spinDecay * h);
-  if (b.y < PHY.r) {                                   // 地面: 強く落ちたら弾む、弱ければ転がる
+  if (b.y < PHY.r) {
     b.y = PHY.r;
     if (b.vy < -1.2) { b.vy = -b.vy * 0.45; b.vx *= 0.86; b.vz *= 0.86; b.spin *= 0.5; b.top = 0; }
     else if (b.vy < 0) { b.vy = 0; b.top = 0; }
   }
-  // 転がり摩擦は接地しているときだけ（刻みごとに掛けても強くなりすぎない形）
   if (b.y <= PHY.r + 0.002 && b.vy === 0) { const f = Math.max(0, 1 - 1.3 * h); b.vx *= f; b.vz *= f; }
   return prev;
 }
 
-// 曲がらないシュートが水平に Dh m 進んだときの高さ（打ち出し角を決めるのに使う）
 function simHeightAt(V, e, Dh) {
   let y = PHY.r, s = 0, vy = V * Math.sin(e), vs = V * Math.cos(e);
   const h = 1 / 180;
@@ -15512,12 +13970,6 @@ function simHeightAt(V, e, Dh) {
   return -1;
 }
 
-// フリック → 初速ベクトル。
-//   from   : ボールの位置 {x,z}
-//   target : 狙う点 {x,z}（神足では {x: 狙いx, z: 0} = ゴールライン上）
-//   S      : フリックの速さ、spin : -1〜1（+ で右へ曲がる）
-// 高さは二分探索で打ち出し角を決めて合わせる。カーブは一度試し打ちして、
-// ずれの 0.72 倍だけ外へ向けて蹴り出す（狙った所へ戻ってきて、少し先まで曲がり切る）。
 function solveKick(from, target, S, spin) {
   const { V, yt } = kickProfile(S);
   let hx = target.x - from.x, hz = target.z - from.z; const Dh = Math.hypot(hx, hz); hx /= Dh; hz /= Dh;
@@ -15538,13 +13990,11 @@ function solveKick(from, target, S, spin) {
   return { vx: V * Math.cos(e) * hx, vy: V * Math.sin(e), vz: V * Math.cos(e) * hz, spin, V, S };
 }
 
-// 1 フレーム進める（本体の tick と同じ分け方）。onStep(prev) で当たり判定を挟める。
 function stepFrame(b, dt, wind, onStep) {
   const n = Math.max(1, Math.ceil(dt / PHY.sub)), h = dt / n;
   for (let i = 0; i < n; i++) { const prev = stepBall(b, h, wind); if (onStep) onStep(prev, h); }
 }
 
-// 軌道をまとめて計算する（プレビュー・テスト・CPU 用）。lineZ を通過した点も返す。
 function simulate(from, kick, opts = {}) {
   const b = newBall(from); launch(b, kick);
   const dt = opts.dt || 1 / 60, maxT = opts.maxT || 4, wind = opts.wind || null;
@@ -15565,9 +14015,6 @@ function simulate(from, kick, opts = {}) {
   return { points, cross, ball: b };
 }
 
-// ---------- フリックの読み取り ----------
-// P: タッチ点の配列 [{x,y,t}]（CSS px と ms）。HF: 画面の高さ（下の flickHeight を参照）。
-// 戻り値 ok:false のときは「ボールから上へフリック」と案内する。
 function readFlick(P, HF) {
   if (!P || P.length < 2) return { ok: false, reason: 'short' };
   let i0 = 0; while (i0 < P.length - 2 && Math.hypot(P[i0 + 1].x - P[0].x, P[i0 + 1].y - P[0].y) < FLICK.startDeadPx) i0++;
@@ -15576,8 +14023,6 @@ function readFlick(P, HF) {
   const a = P[i0], b = P[i1], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
   if (len < HF * FLICK.minLen) return { ok: false, reason: 'short' };
   if (dy > -HF * FLICK.minUp) return { ok: false, reason: 'down' };
-  // 速さ: 全体の平均と、約 50ms の瞬間の最大（×0.8）の速い方。
-  // 素早く「弾く」と瞬間の値が効き、長くなでると平均が効く。
   const avg = (len / HF) / Math.max(FLICK.minAvgDt, (b.t - a.t) / 1000);
   let peak = 0;
   for (let j = i0 + 1; j <= i1; j++) {
@@ -15589,9 +14034,6 @@ function readFlick(P, HF) {
   return { ok: true, S, curl: readCurl(P, i0, i1), dx, dy, i0, i1, avg, peak };
 }
 
-// 曲がり: 弧が弦からどれだけふくらんだか（bow）と、始めと終わりで向きがどれだけ変わったか（turn）の
-// 強い方。親指の自然な小さな弧は無視するので、まっすぐ弾けばまっすぐ飛ぶ。
-// + は「左へふくらむ／時計回り」で、ボールは右へ曲がる。
 function readCurl(P, i0, i1) {
   const a = P[i0], b = P[i1], cx = b.x - a.x, cy = b.y - a.y, len = Math.hypot(cx, cy);
   let dev = 0;
@@ -15609,34 +14051,26 @@ function readCurl(P, i0, i1) {
   return Math.abs(sBow) >= Math.abs(sTurn) ? sBow : sTurn;
 }
 
-// 指を動かしている途中で呼ぶ: true なら指を離すのを待たずに蹴る
 function shouldAutoKick(P, HF) {
   return P.length > 1 && P[0].y - P[P.length - 1].y > HF * FLICK.autoKick;
 }
-// タッチを受け付けるか（ボールの画面上の位置 ballY より上すぎる所から始めたら無視）
 function acceptsTouch(touchY, ballY, HF) {
   return touchY >= ballY - HF * FLICK.startZone;
 }
-// フリックの軌跡の色用: 区間の強さ 0〜1（白 → 赤）
 function segmentPower(a, b, HF) {
   const dt = Math.max(8, b.t - a.t);
   return clamp(((Math.hypot(b.x - a.x, b.y - a.y) / HF) / (dt / 1000) - 1.2) / 3, 0, 1);
 }
-// フリックを測る基準の高さ。画面いっぱいに描くホーム画面アプリでも操作感が変わらないよう、
-// ステータスバーの下の高さ（かつ、ページが伝える高さを超えない）を使う。
 function flickHeight(canvasH, safeTop, innerH) {
   return Math.max(200, Math.min(canvasH - (safeTop || 0), innerH || canvasH));
 }
 
-// ---------- カメラ（ボールの 3.6m 後ろ、高さ 2.55m からゴールを見る） ----------
 function makeCamera() {
   return { x: 0, y: 2.55, z: 0, ux: 0, uz: 1, rx: 1, rz: 0, f: 1, hy: 0, W: 360, H: 640, adv: 0, shakeX: 0, shakeY: 0 };
 }
 function sizeCamera(cam, W, H) {
   cam.W = W; cam.H = H; cam.f = 1.64 * Math.min(W, H * 0.47); cam.hy = H * 0.27;
 }
-// from: ボールの置き場所 {x,z}。lookAt: 正面に置く点（神足はゴールの中心 {x:0,z:0}）。
-// sway: 狙っている間に経過時間を渡すと、手持ちカメラのようにわずかに揺れる。
 function aimCamera(cam, from, lookAt, sway) {
   const L = lookAt || { x: 0, z: 0 }, dx = L.x - from.x, dz = L.z - from.z, d = Math.hypot(dx, dz);
   cam.ux = dx / d; cam.uz = dz / d; cam.rx = cam.uz; cam.rz = -cam.ux;
@@ -15649,14 +14083,12 @@ function placeCamera(cam, sway) {
   cam.z = cam.from.z - cam.uz * (3.6 - cam.adv) + cam.rz * side;
   cam.y = 2.55 + bob;
 }
-// 飛んでいる間: ボールを途中まで追いかけ、壁の手前で止まる
 function followBall(cam, ball, dt) {
   const along = (ball.x - cam.from.x) * cam.ux + (ball.z - cam.from.z) * cam.uz;
   const target = clamp((along - 3) * 0.5, 0, 5.5);
   cam.adv += (target - cam.adv) * Math.min(1, dt * 3);
   placeCamera(cam, 0);
 }
-// 3D → 画面。カメラの後ろなら null。o.s は 1m が何 px か（大きさや線の太さに使う）。
 function project(cam, x, y, z, o) {
   o = o || {};
   const dx = x - cam.x, dz = z - cam.z, Z = dx * cam.ux + dz * cam.uz;
@@ -15664,9 +14096,6 @@ function project(cam, x, y, z, o) {
   const X = dx * cam.rx + dz * cam.rz, Y = y - cam.y, s = cam.f / Z;
   o.x = cam.W / 2 + X * s + cam.shakeX; o.y = cam.hy - Y * s + cam.shakeY; o.s = s; o.Z = Z; return o;
 }
-// フリックの向き → ゴールライン上の狙い x。
-// ボールの画面位置からフリックの向き（横は ×0.72）にまっすぐ伸ばし、ゴール中央・高さ 1m の点と
-// 同じ画面の高さまで来た所を、ゴールラインの上に投げ戻す。
 function aimFromScreen(cam, ball, dx, dy, ref) {
   const R = ref || { x: 0, y: 1.0, z: 0 };
   dx *= FLICK.aimXScale;
@@ -15680,9 +14109,6 @@ function aimFromScreen(cam, ball, dx, dy, ref) {
   return clamp(cam.x + tt * dxw, R.x - 16, R.x + 16);
 }
 
-// ---------- キーパーの読み（曲がりを読まない予測） ----------
-// 神足の GK は 0.26〜0.42 秒前のボールの位置と速度から、カーブ抜きでどこを通るかを予測する。
-// だから曲げたシュートほど逆を突ける。lineZ は GK の立つ位置（神足は -0.45）。
 function predictCrossNoCurl(d, lineZ) {
   let x = d.x, y = d.y, z = d.z, vx = d.vx, vy = d.vy, vz = d.vz;
   if (z >= lineZ) return { x, y, t: 0 };
@@ -15698,8 +14124,6 @@ function predictCrossNoCurl(d, lineZ) {
   return null;
 }
 
-// ---------- ポスト・バーとゴールライン ----------
-// ゴールの枠に当たったら跳ね返す（反発 0.62）。当たったら 'post' か 'bar' を返す。
 const FRAME = [
   { k: 'post', a: [-PHY.goalHW, 0], b: [-PHY.goalHW, PHY.goalH] },
   { k: 'post', a: [PHY.goalHW, 0], b: [PHY.goalHW, PHY.goalH] },
@@ -15722,15 +14146,12 @@ function hitFrame(b) {
   }
   return hit;
 }
-// prev → b の間にゴールライン（z=0）を越えたら {x,y,goal} を返す
 function crossGoalLine(prev, b) {
   if (!(prev.z < 0 && b.z >= 0)) return null;
   const t = (0 - prev.z) / (b.z - prev.z), x = prev.x + (b.x - prev.x) * t, y = prev.y + (b.y - prev.y) * t;
   return { x, y, goal: Math.abs(x) < PHY.goalHW && y < PHY.goalH };
 }
 
-// ---------- ボールの見た目の回転（クォータニオン） ----------
-// 転がり + 空中では横回転を足す。q は [w,x,y,z]。描画のときに模様の向きに使う。
 function qmul(a, b) {
   return [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
     a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]];
@@ -15759,30 +14180,16 @@ else root.Kick = Kick;
 
 'js/match/flick-kick.js': ($out) => {
 Object.assign($out, { planFlick, launchFlick, liftOver, wobble });
-// 神足キックに、特殊スキルの補正を重ねる共通部品。試合（kamiashi.js）と実技特訓（drill/rules.js）が同じ計算を使うので、
-// 特訓で覚えた蹴り方が、そのまま試合の弾道になる。
-//
-// 物理と狙いの式は vendor/kamiashi/kamiashi-kick.js（原本のまま）。補正は「渡す前の値」「縦回転の強さ」「風」だけで表す。
-// 座標は神足のもの（x: ゴールへ向かって右、y: 上、z: ゴールへ向かう向き。ゴールラインが z=0）。
 $use('vendor/kamiashi/kamiashi-kick.js');
 const { clamp, hypot } = $use('js/core/util.js');
 
 const Kick = globalThis.Kick;
 
-/** 補正なし。curlGain=曲がりの割り増し、dip=落ちの割り増し、knuckle=無回転を蹴れるか、aimHelp=狙いを引き寄せる強さ 0〜1 */
 const NO_FX = Object.freeze({ curlGain: 0, dip: 0, knuckle: 0, aimHelp: 0 });
 
-const PULL = 2.2; // 引き寄せが働く、狙いとのずれ（m）
-const TRY = 1 / 120; // 壁を越える弾道を探すときの、試し打ちの刻み（秒）
+const PULL = 2.2;
+const TRY = 1 / 120;
 
-/**
- * フリック1本から弾道を決める。
- * @param from   ボールの位置 {x, z}
- * @param S      フリックの速さ  @param curl 曲がり −1〜1
- * @param aimX   ゴールライン上の狙い
- * @param fx     スキルの補正（NO_FX の形）
- * @param target aimHelp で引き寄せる先の x。null なら引き寄せない
- */
 function planFlick({ from, S, curl, aimX, fx = NO_FX, target = null }) {
   const knuckle = fx.knuckle > 0 && Math.abs(curl) < 0.12 && S >= 3;
   const spin = knuckle ? 0 : clamp(curl * (1 + fx.curlGain), -1.35, 1.35);
@@ -15792,13 +14199,11 @@ function planFlick({ from, S, curl, aimX, fx = NO_FX, target = null }) {
   return { ...kick, aimX: x, curl, knuckle, top: S >= 2.4 ? 1 + clamp(fx.dip, 0, 1) : 1 };
 }
 
-/** ボールを蹴り出す */
 function launchFlick(ball, plan) {
   Kick.launch(ball, plan);
   ball.top = plan.top;
 }
 
-/** 弾道 kick を試しに飛ばす。z=0 を通る高さと、壁（[{x, z}…]）のそばを通るとき、いつも over より高いか */
 function trial(from, kick, wall, { over, side }) {
   const b = Kick.newBall(from);
   launchFlick(b, kick);
@@ -15811,18 +14216,12 @@ function trial(from, kick, wall, { over, side }) {
   return { y: -1, clear };
 }
 
-/**
- * 壁がふさいでいたら、その頭を越す弾道に直す。狙う所と曲がりは変えずに、越えるまで強さを抑えて、山なりにする。
- * 曲がり幅は強さによらないので（kamiashi-kick.js の magnus）、蹴り出す向きはそのまま使える
- * @param wall 壁の選手 [{x, z}…]  @param o {over:越える高さ, side:通り道からこれより近い選手がじゃまになる}
- */
 function liftOver(from, plan, wall, o) {
   const first = trial(from, plan, wall, o);
   if (first.clear) return plan;
   const flat = hypot(plan.vx, plan.vz);
   const [hx, hz] = [plan.vx / flat, plan.vz / flat];
-  const goal = clamp(first.y, 0.3, 2.2); // 落とす高さ。はじく速さで決まる（強いほど高い）
-  /** 速さ V で、ちょうど goal の高さへ落ちる弾道 */
+  const goal = clamp(first.y, 0.3, 2.2);
   const at = (V) => {
     let [low, high] = [0, 0.95];
     let kick = plan;
@@ -15839,7 +14238,6 @@ function liftOver(from, plan, wall, o) {
   return best;
 }
 
-/** 無回転の揺れ。左右へ振れる風として足す。無回転でなければ、もとの風をそのまま返す */
 function wobble(wind, plan, t, phase = 0) {
   if (!plan?.knuckle) return wind;
   const k = Math.min(1, t * 3) * 20;
@@ -15850,44 +14248,29 @@ Object.assign($out, { Kick, NO_FX });
 
 'js/match/foot.js': ($out) => {
 Object.assign($out, { chooseFoot, carrySide, useFoot });
-// どちらの足で触るか・蹴るか。AIの選手も自分の選手も、キックとトラップの前に必ずここへ聞く。
-//
-// 決め方：
-//   1. 体の向きに対してボールが左右どちらにあるか（ダイレクトなら、当たる瞬間の位置まで先読みする）
-//   2. どちらへ蹴り出すか（左へ振るなら右足、右へ振るなら左足のほうが、体をひねらずに済む）
-//   3. 利き足で蹴りたい気持ち（逆足頻度と逆足精度）。寄せられている・ダイレクト・走っているほど、持ちかえる時間がないので弱まる
-// 1と2の合計が「自然な足」。3を足しても自然な足が逆足なら、迷わず逆足で蹴る。
-// 自然でないほうの足を選んだときは、体勢が悪いぶん、ぶれと威力に響く。
 const { angDiff, clamp, hypot } = $use('js/core/util.js');
 const { weakSkill } = $use('js/data/feet.js');
 const { pressureOn } = $use('js/match/kick.js');
 
-const LOVE = Object.freeze([0, 1.25, 0.5, 0.28, 0.05]); // 逆足頻度1〜4ごとの、利き足へのこだわり
+const LOVE = Object.freeze([0, 1.25, 0.5, 0.28, 0.05]);
 
-const sideOf = (foot) => (foot === 'L' ? -1 : 1); // 右足が＋
+const sideOf = (foot) => (foot === 'L' ? -1 : 1);
 
-/** 体の正面から見た右への成分 */
 const toRight = (p, x, y) => x * Math.sin(p.face) - y * Math.cos(p.face);
 
-/**
- * 足を選び、その足で蹴ったときの差を返す。乱数は使わない。
- * @param ang 蹴り出す向き（rad）
- * @param o {first:来た球をそのままか, still:FK・PKなど止まった球か, fixed:もう決めてある足}
- * @returns {{foot:'R'|'L', weak:boolean, err:number, pow:number, curl:number, trap:number}}
- */
 function chooseFoot(e, p, ang, { first = false, still = false, fixed = null } = {}) {
   const home = sideOf(p.foot);
   const b = e.ball;
-  let foot = sideOf(p.only ?? p.foot); // only は、片方の足だけで蹴る練習（drill/pitch.js）のときだけ入っている
+  let foot = sideOf(p.only ?? p.foot);
   let awkward = 0;
   if (!still) {
     let lat;
     if (e.owner === p && !first) lat = p.side * 0.45;
     else lat = clamp(toRight(p, b.x - p.x, b.y - p.y) + toRight(p, b.vx - p.vx, b.vy - p.vy) * 0.05, -0.9, 0.9);
-    const turn = angDiff(ang, p.face); // 左へ振るほど＋
-    const tilt = lat * 1.5 + Math.sin(clamp(turn, -Math.PI / 2, Math.PI / 2)) * 0.45; // ＋なら右足が自然
+    const turn = angDiff(ang, p.face);
+    const tilt = lat * 1.5 + Math.sin(clamp(turn, -Math.PI / 2, Math.PI / 2)) * 0.45;
     const time = (first ? 0.45 : 1) * (1 - pressureOn(e, p) * 0.5) * (1.12 - clamp(hypot(p.vx, p.vy) / 8, 0, 1) * 0.3);
-    const love = LOVE[p.weak.freq] + weakSkill('keep', p.weak.acc); // 逆足がうまいほど、迷わずそのまま蹴る
+    const love = LOVE[p.weak.freq] + weakSkill('keep', p.weak.acc);
     if (fixed) foot = sideOf(fixed);
     else if (home * tilt + love * time < 0) foot = -home;
     if (p.only) foot = sideOf(p.only);
@@ -15902,10 +14285,6 @@ function chooseFoot(e, p, ang, { first = false, still = false, fixed = null } = 
   };
 }
 
-/**
- * ドリブル中に、ボールをどちらの足で持つか（p.side：−1＝左足、＋1＝右足）。
- * ふだんは利き足。相手が寄ってきたら、体を入れて遠いほうの足へ移す
- */
 function carrySide(e, p, dt) {
   const home = sideOf(p.foot);
   let want = home * clamp([0, 0.95, 0.7, 0.5, 0.25][p.weak.freq] + weakSkill('keep', p.weak.acc) * 0.5, 0.1, 1);
@@ -15914,7 +14293,6 @@ function carrySide(e, p, dt) {
   p.side += (clamp(want, -1, 1) - p.side) * Math.min(1, 5 * dt);
 }
 
-/** 蹴ったこと・触ったことを、3Dの動きのために残す。type: 'shot'|'curve'|'pass'|'lob'|'touch' */
 function useFoot(p, shoe, type, pow) {
   p.shoe = { foot: shoe.foot, weak: shoe.weak, type, pow: clamp(pow, 0, 1) };
   if (shoe.weak) p.stats.weak++;
@@ -15924,29 +14302,18 @@ Object.assign($out, { sideOf });
 
 'js/core/leap.js': ($out) => {
 Object.assign($out, { planLeap, leapPose, bodyGap, inDepth });
-// GKが跳んだときの体の線。3Dの姿勢（player/motion.js）と、止めたかどうかの判定（特訓の drill/rules.js、試合の match/kamiashi.js）が、同じこの式を使う。
-// 別々に持つと、絵の手が届いていない球まで止まって見える。姿勢を直すときは、ここを直す。直したら reach.test.mjs を通す。
-//
-//   横の位置は「体の原点から、跳ぶ側へ何m」、高さは芝からのm。身長178cmのときの寸法
 const { clamp, lerp, segDist } = $use('js/core/util.js');
 
 const ease = (t) => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); };
 
-/** 腰から、伸ばした両手の先まで（m） */
 const SPAN = 1.02;
-/** 飛びついて、体が伸びきったあと、横倒しになるまでの秒数 */
 const TOPPLE = 0.34;
-const FLAT = 1.46; // 横倒しの傾き（rad）
-/** 横へ大きく跳んだとき、手の先が体の原点からいちばん遠くへ届く距離（m） */
+const FLAT = 1.46;
 const LEAP_MAX = 1.1;
-const NEAR = 0.55; // これより近い球は、横へ跳ばず、立ったままその場で手を出す（m）
-const LEAP_MIN = 0.7; // 横へ跳ぶときの、いちばん短い手の伸ばし方（m）
-const LEAN = 0.22; // その場で手を出すとき、体を傾けて手が横へ寄る量（m）
+const NEAR = 0.55;
+const LEAP_MIN = 0.7;
+const LEAN = 0.22;
 
-/**
- * 跳び方を決める。@param off 止めたい所が、体の原点から横へ何m（右がプラス） @param z その高さ
- * @returns {{side, big, lean, reach, z}} big=横へ大きく跳ぶか lean=その場で手を出すときの傾き（0=まっすぐ立ったまま） reach=手が体の原点から横へ届く距離（体は、残りの距離を進めばよい）
- */
 function planLeap(off, z) {
   const far = Math.abs(off);
   const big = far > NEAR;
@@ -15954,16 +14321,10 @@ function planLeap(off, z) {
   return { side: Math.sign(off) || 1, big, lean, reach: big ? clamp(far, LEAP_MIN, LEAP_MAX) : LEAN * lean, z };
 }
 
-/**
- * 横へ大きく跳んだときの、腰の位置と体の傾き。
- * @param d {k: 伸びきるまで0〜1, z: 手を伸ばす高さ, reach: 体の原点から手の先までの横の距離}  @param air 伸びきってからの秒数
- * @returns {{e:number, fall:number, turn:number, x:number, y:number}} e=伸びの進み、fall=倒れこみの進み、turn=縦からの傾き（rad）、x・y=腰の位置
- */
 function leapPose({ k, z, reach }, air) {
   const e = ease(Math.min(1, k * 1.15));
   const tilt = lerp(FLAT, 0.82, clamp((z - 0.3) / 1.9, 0, 1) ** 1.3);
   const fall = clamp(air / TOPPLE, 0, 1);
-  // 腰の高さ：伸ばした手の先が、ボールの高さに来るように。そのあとは重力で落ちる
   const hip = Math.max(0, z - SPAN * Math.cos(tilt));
   return {
     e, fall, turn: lerp(0.2, lerp(tilt, FLAT, fall), e),
@@ -15972,44 +14333,33 @@ function leapPose({ k, z, reach }, air) {
   };
 }
 
-/** 立ったまま手を出すとき、手がどれだけ頭の上にあるか（0=胸の前、1=真上に伸ばした） */
 const overhead = (z) => clamp((clamp(z / 2.2, 0, 1) - 0.55) / 0.4, 0, 1);
 
-/** 高い球へ手を伸ばすとき、その場で跳び上がる高さ（m） */
 const jumpUp = (k, z) => overhead(z) * Math.sin(k * Math.PI) * 0.34;
 
-// 判定に使う、体の線の長さと太さ。絵の体を正面から見た影に、いちばんよく重なる値（重なり85%、はみ出しはふつう数cm）
-const ARM = Object.freeze({ long: 0.92, lift: 0.1 }); // 腰から手までの線。long=伸びきったとき、lift=両手のぶん上へずらす量
-const TRUNK = 0.53; // 腰から頭まで。腕が伸びる前は、ここまで
-const LEG = 0.87; // 足が芝に着いているときの、足もとから腰まで
-const SHIN = 0.78; // 腰から足の先まで
-const GROUND = 0.26; // 横倒しで芝に着いているときの、腰の高さ
-const LAG = 0.16; // 絵の体は、姿勢の指示へなめらかに追いつく。その遅れ（k で）
-const RAISE = 2; // 立ったまま手を上げきる速さ（k が 1/RAISE のとき、上がりきる）
-const LANDED = 0.25; // その場で跳び上がったあと、着地しきるまで（秒）
-// 太さは、ボールの半径（0.11m）を足した、ボールの中心までの距離（m）
+const ARM = Object.freeze({ long: 0.92, lift: 0.1 });
+const TRUNK = 0.53;
+const LEG = 0.87;
+const SHIN = 0.78;
+const GROUND = 0.26;
+const LAG = 0.16;
+const RAISE = 2;
+const LANDED = 0.25;
 const THICK = Object.freeze({ arms: 0.29, legs: 0.24, trunk: 0.295, shoulder: 0.115 });
-const SHOULDER = 0.215; // 立っているときの、肩幅の半分
-const FINGERS = 1.5; // 体の原点から横へこれだけ離れた球には、指先しか届かない（m）
-const DEPTH = 0.12; // 体の厚みの半分。ボールがここを過ぎたら、もう触れない
-const HEAD = 1.9; // 立っているとき、これより高いボールには手しか届かない（m）
-const HANDS = 0.1; // 頭の上へ伸ばした手が、体の置き場所からどれだけ前にあるか（m）
+const SHOULDER = 0.215;
+const FINGERS = 1.5;
+const DEPTH = 0.12;
+const HEAD = 1.9;
+const HANDS = 0.1;
 
-/**
- * ボールの中心が、GKの体にどれだけ近いか。0以下なら、手か体に触れている。
- * @param d planLeap の結果に、k（跳びはじめ0〜伸びきり1）を足したもの  @param air 伸びきってからの秒数
- * @param x 体の原点から、跳ぶ側へ何m  @param y ボールの中心の高さ
- * @returns {{gap:number, far:number}} gap=すき間（m）、far=体の正面（0）から指先（1）までの、どこで触れるか
- */
 function bodyGap(d, air, x, y) {
   const far = clamp(Math.abs(x) / FINGERS, 0, 1);
   if (!d.big) {
     const tip = d.k * d.lean;
-    // 手を出す高さで、しゃがむ・構える・上へ伸びるが変わる（motion.js の #dive と同じ境目）
     const high = overhead(d.z) * ease(d.k * RAISE);
     const low = d.z / 2.2 < 0.3;
-    y -= jumpUp(clamp(d.k - LAG + air / LANDED, 0, 1), d.z) * 0.85; // 絵の動きはなめらかにつながるので、いちばん高い所は少し低い
-    const lean = (low ? 0.19 : lerp(0.27, 0.36, high)) * tip; // 上体が、手を出す側へ寄る
+    y -= jumpUp(clamp(d.k - LAG + air / LANDED, 0, 1), d.z) * 0.85;
+    const lean = (low ? 0.19 : lerp(0.27, 0.36, high)) * tip;
     const chest = low ? 0.85 : lerp(1.32, 1.74, high);
     const body = segDist(x, y, 0.08 * tip, 0.2, lean, low ? 0.97 : lerp(1.44, 1.99, high ** 1.3));
     const arms = segDist(x, y, lean * 0.9 - SHOULDER, chest, lean * 0.9 + SHOULDER, chest - 0.11 * tip);
@@ -16019,25 +14369,19 @@ function bodyGap(d, air, x, y) {
   const p = leapPose({ ...d, k }, air);
   const s = Math.sin(p.turn);
   const c = Math.cos(p.turn);
-  // 跳びはじめは、足が芝に着いたまま、足もとを軸に倒れていく。足が離れると、腰が姿勢の式の位置へ移る
   const hipY = Math.max(GROUND, p.y, LEG * c);
   const hipX = p.x + s * LEG * (1 - ease(k * 1.4));
-  const out = clamp(d.k * 1.6, 0, 1); // 前に構えた腕が、頭の先へ伸びていく進み
+  const out = clamp(d.k * 1.6, 0, 1);
   const arm = Math.max(TRUNK, ARM.long * out);
   const upper = segDist(x, y, hipX, hipY, hipX + s * arm, hipY + c * arm + ARM.lift * out);
   const lower = segDist(x, y, hipX, hipY, hipX - s * SHIN, Math.max(0.12, hipY - c * SHIN));
   return { gap: Math.min(upper.d - THICK.arms, lower.d - THICK.legs), far };
 }
 
-/**
- * ボールが、体の前後のどこにあれば触れられるか。構えて出した手は体の前にあり、上や横へ伸ばすと体の真上・真横へ近づく。
- * @param front 体の置き場所から、前へ何m（後ろはマイナス）  @param y ボールの中心の高さ
- */
 function inDepth(d, front, y) {
-  // 横へ跳ぶとき：手は、前に構えた所から頭の先へ伸びていく。伸びきる前は、体の横を過ぎた球にはもう届かない
   if (d.big) return front >= lerp(0.15, -DEPTH, clamp(d.k * 2 - 1, 0, 1)) && front <= lerp(0.6, 0.3, d.k);
   const high = overhead(d.z) * ease(d.k * RAISE);
-  const back = y > HEAD ? HANDS : -DEPTH; // 頭の上を越えたら、もう手より後ろ。あとから手が上がっても触れない
+  const back = y > HEAD ? HANDS : -DEPTH;
   return front >= back && front <= lerp(0.6, 0.25, high);
 }
 Object.assign($out, { overhead, jumpUp });
@@ -16045,14 +14389,6 @@ Object.assign($out, { overhead, jumpUp });
 
 'js/match/kamiashi.js': ($out) => {
 Object.assign($out, { toKick, fromKick, canAim, kamiShot, stepFlight });
-// 神足キックと試合エンジンの橋渡し。
-// 物理・フリックの読み取り・狙いの計算は vendor/kamiashi/kamiashi-kick.js（原本のまま）、
-// スキルの補正は flick-kick.js（特訓と共通）に任せ、
-// ここでは (1) 座標の変換 (2) 飛行中のボールの更新 (3) カーブを読まないGK の3つだけを受け持つ。
-//
-//   神足 : x=右、y=上（地面のボールの中心が 0.11）、z=ゴールへ向かう向き（ゴールラインが 0、ボールは負）
-//   試合 : x=右、y=自分のチームが攻める向き、z=高さ（地面のボールが 0）
-//   dir  : 蹴る選手の攻める向き（+1 か −1）。−1 のときは左右も反転する
 const { clamp, hypot } = $use('js/core/util.js');
 const { bodyGap, inDepth, planLeap } = $use('js/core/leap.js');
 const { P, STEP, WALL } = $use('js/match/constants.js');
@@ -16064,7 +14400,6 @@ const { Kick, NO_FX, launchFlick, liftOver, planFlick, wobble } = $use('js/match
 
 const R = Kick.PHY.r;
 
-// ---- 座標の変換 ----------------------------------------------------------
 
 function toKick(b, dir) {
   return { x: b.x * dir, y: b.z + R, z: b.y * dir - P.HL, vx: (b.vx ?? 0) * dir, vy: b.vz ?? 0, vz: (b.vy ?? 0) * dir, spin: 0, top: 0, held: false };
@@ -16076,12 +14411,10 @@ function fromKick(k, dir, b) {
   return b;
 }
 
-// ---- 飛行 ----------------------------------------------------------------
 
-/** 神足の物理で飛んでいるボール。Ball.flight に入れておくと、1コマの更新と先読みを引き受ける */
 class Flight {
   constructor(k, dir, plan, phase) {
-    this.k = k; this.dir = dir; this.plan = plan; this.phase = phase; // plan=flick-kick.js の planFlick、phase=無回転の揺れ始め
+    this.k = k; this.dir = dir; this.plan = plan; this.phase = phase;
     this.t = 0; this.keeper = null; this.touched = false; this.event = null;
   }
 
@@ -16090,7 +14423,7 @@ class Flight {
   step(ball, dt, onStep = null) {
     this.t += dt;
     Kick.stepFrame(this.k, dt, this.touched ? null : wobble(null, this.plan, this.t, this.phase), onStep);
-    if (ball.flight === this) fromKick(this.k, this.dir, ball); // GKが止めた・はじいた後の速さを、飛んでいたときの速さで上書きしない
+    if (ball.flight === this) fromKick(this.k, this.dir, ball);
   }
 
   predict(ball, t) {
@@ -16101,27 +14434,21 @@ class Flight {
   }
 }
 
-/** フリックで打てる距離と向きか */
 function canAim(e, p) {
   const ahead = (e.goalY(p) - p.y) * p.dir;
   const d = e.goalDist(p);
   return ahead > 1.2 && d < 36 && Math.abs(p.x) / Math.max(1, ahead) < 3.2;
 }
 
-/**
- * 神足のシュート。
- * @param a {S:フリックの速さ, curl:-1〜1, aim:ゴールライン上の狙いx（神足の座標）, first:来た球をそのまま打つか, foot:構えのときに決めた足}
- */
 function kamiShot(e, p, a) {
   const b = e.ball;
   const from = toKick(b, p.dir);
   const d = hypot(from.x - a.aim, from.z);
   const fx = p.kick ?? NO_FX;
-  // 指の動きをそのまま弾道にする。選手の能力は、狙いのぶれと強さのわずかな差として表れる
   const skill = p.a.sho + (p.tr.shot ?? 0) * 55;
   const press = pressureOn(e, p);
   const set = e.restart?.type ?? null;
-  const help = set === 'fk' || set === 'pk' ? clamp(fx.aimHelp, 0, 1) : 0; // FKの名手：止まったボールだけに効く
+  const help = set === 'fk' || set === 'pk' ? clamp(fx.aimHelp, 0, 1) : 0;
   const shoe = chooseFoot(e, p, Math.atan2(e.goalY(p) - b.y, a.aim * p.dir - b.x), { first: a.first, still: Boolean(e.restart), fixed: a.foot ?? null });
   const wild = (1 + press * 0.55) * (a.first ? 1.35 * (1 - clamp(p.tr.first ?? 0, 0, 1) * 0.5) : 1) * (1 - help * 0.5) / (e.difficulty.assist * 0.5 + 0.5) * shoe.err;
   const sd = d * clamp(0.0045 + (100 - skill) * 0.00026, 0.004, 0.024) * wild;
@@ -16132,7 +14459,7 @@ function kamiShot(e, p, a) {
   const corner = help > 0 ? (Math.sign(aim) || 1) * 3.15 : null;
   const plan = e.restart?.plan ?? null;
   let shot = planFlick({ from: { x: from.x, z: Math.min(-0.8, from.z) }, S, curl: a.curl * shoe.curl, aimX: aim, fx, target: corner });
-  if (plan?.wall && !e.tech) shot = liftOver({ x: from.x, z: from.z }, shot, plan.wall.filter((q) => !q.off).map((q) => toKick(q, p.dir)), WALL); // 簡単操作は、壁の越し方をおまかせにする
+  if (plan?.wall && !e.tech) shot = liftOver({ x: from.x, z: from.z }, shot, plan.wall.filter((q) => !q.off).map((q) => toKick(q, p.dir)), WALL);
   launchFlick(k, shot);
   const offs = offsidePlayers(e, p);
   const v = fromKick(k, p.dir, {});
@@ -16151,7 +14478,6 @@ function kamiShot(e, p, a) {
   e.emit('shot', { by: p, d, power: clamp((shot.V - 20) / 13, 0, 1), kami: true, curl: shot.spin, knuckle: shot.knuckle, weak: shoe.weak, kmh: shot.V * 3.6, pk: set === 'pk', user: p === e.user });
 }
 
-/** 飛行を1コマ進める。返り値 'goal' なら得点 */
 function stepFlight(e, dt) {
   const b = e.ball;
   const f = b.flight;
@@ -16168,38 +14494,28 @@ function stepFlight(e, dt) {
     const c = Kick.crossGoalLine(prev, f.k);
     if (c?.goal) { goal = true; f.k.held = true; }
   });
-  if (f.k.held && !goal) return null; // GKが収めた（contact の中で処理済み）
+  if (f.k.held && !goal) return null;
   if (frame) {
     e.emit('post', { x: b.x, bar: frame === 'bar' });
     f.framed = true;
     e.markOn(s);
   }
   if (goal) return 'goal';
-  // 枠やGKに当たって跳ね返り、ゴールから離れ始めたら、ふつうのボールに戻す
   if ((f.framed || f.touched) && f.k.vz < 0.5) { e.markPkMiss(s); b.flight = null; b.curl = 0; e.shot = null; if (f.keeper) f.keeper.rest(); }
   return null;
 }
 
-// ---- GKの読み ------------------------------------------------------------
 
-// 下の数値は、試合中に出るシュートの決まりやすさが、当たり判定を絵の体に合わせる前（Ver 2.7.1）と同じになるように合わせてある。
-// ひとつ動かすと、近い所と遠い所で逆に効くことがある。直したら kamiashi.test.mjs の表と、control.mjs（tech）の得点数を、前と比べる
-const FLY = 0.25; // 跳んでから、体が伸びきるまで（秒）
-const DIVE_AT = FLY + 0.03; // 横へ跳ぶのは、球が来る何秒前か。伸びきってから、手が落ちはじめるまでの間に球が来る
-const RAISE_AT = 0.136; // その場で手を出すのは、球が来る何秒前か。手が上がりきる少し前に球が来るので、強い球には間に合わないことがある
-const STEP_V = 3.4; // 立ったまま横へ動く速さ（m/s）
-const HANDS_V = 3; // その場で、手を球の高さへ合わせる速さ（m/s）
-const DIVE_V = 3; // 跳びながら、手を球の高さへ合わせる速さ（m/s）
-const GUESS_V = 4; // …先に跳んだとき。高さは当てずっぽうなので、見えてから大きく直す
-// 簡単操作の直接フリーキック。壁はおまかせで越えるので、そのぶんGKも、置いた球が蹴られるのを構えて待つ。bend=曲がりを読む割合、raise=その場で手を出すのは球が来る何秒前か、step=先読みの刻み（秒）
-// 入る割合は、ざっくり蹴って15%前後、隅へうまく巻いて20〜25%（easy.test.mjs）
+const FLY = 0.25;
+const DIVE_AT = FLY + 0.03;
+const RAISE_AT = 0.136;
+const STEP_V = 3.4;
+const HANDS_V = 3;
+const DIVE_V = 3;
+const GUESS_V = 4;
 const READY = Object.freeze({ bend: 0.85, raise: 0.18, step: 1 / 120 });
-const STAND = Object.freeze({ k: 0, t: 0, side: 1, z: 1, big: false, lean: 0, reach: 0 }); // 跳ぶ前の、構えた体
+const STAND = Object.freeze({ k: 0, t: 0, side: 1, z: 1, big: false, lean: 0, reach: 0 });
 
-/**
- * 神足のGK。少し前（0.2〜0.48秒前）のボールの位置と速さから、曲がりを入れずに通過点を読んで跳ぶ。
- * だから曲げたシュートほど逆を突ける。止まるかどうかは、絵の体と同じ形（core/leap.js）の手や体が、ボールに届いたかで決まる。
- */
 class KeeperRead {
   constructor(e, f) {
     this.e = e;
@@ -16212,27 +14528,23 @@ class KeeperRead {
     this.x = gk.x * this.dir;
     this.z = Math.min(-0.3, gk.y * this.dir - P.HL);
     const s = gk.a.def;
-    const soft = (e.finish - 0.9) * 0.1 + (e.difficulty.assist - 1) * 0.12; // 試合の長さと難しさの分
-    this.delay = clamp(0.485 - s * 0.0023 + soft, 0.2, 0.48); // 何秒前のボールを見て読むか
-    this.push = clamp(0.975 + s * 0.045 - soft * 8, 2.4, 6); // 横へ跳ぶ速さ m/s
-    this.grip = 21 + clamp((s - 50) / 40, 0, 1) * 5; // これより速いとつかめない
-    const err = clamp(0.625 - s * 0.007 + soft * 2, 0.04, 0.5); // 読みのずれ（m）
+    const soft = (e.finish - 0.9) * 0.1 + (e.difficulty.assist - 1) * 0.12;
+    this.delay = clamp(0.485 - s * 0.0023 + soft, 0.2, 0.48);
+    this.push = clamp(0.975 + s * 0.045 - soft * 8, 2.4, 6);
+    this.grip = 21 + clamp((s - 50) / 40, 0, 1) * 5;
+    const err = clamp(0.625 - s * 0.007 + soft * 2, 0.04, 0.5);
     this.errX = e.rng.gauss(0, err);
     this.errY = e.rng.gauss(0, err * 0.8);
-    this.ready = e.shot.ready; // 構えて待てたか（READY）
+    this.ready = e.shot.ready;
     this.t = 0;
     this.log = [];
     this.dive = null;
     this.guess = null;
     if (e.shot.pk && !this.out) {
-      // PKは距離が近く、見てからでは間に合わない。多くは蹴る瞬間に山を張る。
-      // 2.7m先は、隅へ蹴った球の通り道（ゴールの隅は中央から3.66m、手の先は体から1.1m先まで届く）
       const r = e.rng.next();
       if (r < 0.62) this.guess = { x: this.x + (e.rng.chance(0.5) ? 2.7 : -2.7), at: e.rng.range(0.02, 0.1), y: e.rng.range(0.6, 1.35) };
     }
     else if (!this.out && e.shot.d < 14 && e.rng.chance(clamp(0.4 + (s - 50) * 0.008 - soft, 0.12, 0.72))) {
-      // 至近距離は見てからでは遅い。蹴る体の向きから、来る所をおおまかに読んで先に動く。
-      // 見えてから読むより、横は2倍、高さは6倍ずれる。一度に動けるのは1.7mまで
       const p = Kick.predictCrossNoCurl(f.k, this.z);
       if (p) this.guess = { x: this.x + clamp(p.x + this.errX * 2 - this.x, -1.7, 1.7), at: 0.08, y: p.y + this.errY * 6 };
     }
@@ -16246,29 +14558,27 @@ class KeeperRead {
     this.log.push({ ...f.k });
     const i = Math.floor((this.t - this.delay) / STEP);
     const p = this.log[i] ? this.#foresee(this.log[i]) : null;
-    const left = p ? Math.max(0, p.t - (this.log.length - 1 - i) * STEP) : 9; // 球が来るまでの秒数
+    const left = p ? Math.max(0, p.t - (this.log.length - 1 - i) * STEP) : 9;
     const d = this.dive;
-    const blur = clamp(left / 0.35, 0.5, 1); // 読みのずれは、球が近づくほど小さくなる
+    const blur = clamp(left / 0.35, 0.5, 1);
     const tx = p ? clamp(p.x + this.errX * blur, -3.75, 3.75) : 0;
     const ty = p ? clamp(p.y + this.errY * blur, 0.15, 2.4) : 0;
     if (!d) {
       if (this.guess && this.t > this.guess.at) this.#jump(this.guess.x, this.guess.y, 0.34, 1.26);
-      else if (p && Math.abs(p.x) > Kick.PHY.goalHW + 0.7) this.x += clamp(Math.sign(p.x) * 2 - this.x, -1.4 * dt, 1.4 * dt); // 枠の外と読んだら跳ばない。曲がって戻ってくる球に遅れる
+      else if (p && Math.abs(p.x) > Kick.PHY.goalHW + 0.7) this.x += clamp(Math.sign(p.x) * 2 - this.x, -1.4 * dt, 1.4 * dt);
       else if (p) {
         const plan = planLeap(tx - this.x, ty);
-        // 遠い球へは足で寄り、球が来るときにちょうど伸びきるように跳ぶ（早いと、球が来る前に落ちてしまう）。その場で手を出すなら、さらに引きつけてから
         const lead = plan.big ? DIVE_AT : this.ready ? READY.raise : RAISE_AT;
-        // 決めた時刻を過ぎた分（1コマ未満）は、もう動いたことにする。しないと、コマの切れ目しだいで止まる・止まらないが変わる
         if (left <= lead) this.#jump(tx, ty, left, 1, Math.min(lead - left, STEP));
         else this.x += clamp(tx - this.x, -STEP_V * dt, STEP_V * dt);
       }
     } else {
       d.t += dt;
       d.k = Math.min(1, d.t / FLY);
-      if (p && !d.big) { // その場で出した手は、最後まで球に合わせられる
+      if (p && !d.big) {
         d.z += clamp(ty - d.z, -HANDS_V * dt, HANDS_V * dt);
         this.x += clamp(tx - d.side * d.reach - this.x, -STEP_V * dt, STEP_V * dt);
-      } else if (p) { // 跳んだあとは、わずかしか直せない。伸びきって宙にいる間は、手を下げられても、上へは伸びられない
+      } else if (p) {
         const rate = (this.guess ? GUESS_V : DIVE_V) * dt;
         if (!this.guess) d.v += clamp((tx - this.x) * d.side - d.reach - d.v * left, -1, 1) * dt;
         d.z += clamp(ty - d.z, -rate, d.k < 1 ? rate : 0);
@@ -16277,11 +14587,9 @@ class KeeperRead {
     }
     gk.x = this.x * this.dir;
     gk.vx = 0; gk.vy = 0;
-    // lean・reach・face は絵のため。手の伸ばし方と体の傾きを判定と同じにし、跳んでいる間は体を正面（ゴールラインと平行に跳ぶ向き）へ保つ
     gk.dive = this.dive ? { kami: true, k: this.dive.k, t: this.dive.t, react: 0, time: FLY, side: this.dive.side * this.dir, z: this.dive.z, big: this.dive.big, lean: this.dive.lean, reach: this.dive.reach, face: Math.atan2(-this.dir, 0), x: gk.x } : { kami: true, k: 0, t: 0, react: 1, time: 1, side: 1, z: 1, big: false, x: gk.x };
   }
 
-  /** ボールがどこを通るか。曲がりは入れずに読む。構えて待てたときだけは、曲がりも大方読む */
   #foresee(k) {
     const p = Kick.predictCrossNoCurl(k, this.z);
     if (!p || !this.ready || !k.spin) return p;
@@ -16290,13 +14598,11 @@ class KeeperRead {
     return { ...p, x: p.x + (b.x - p.x) * READY.bend };
   }
 
-  /** 跳ぶ。読んだ所が近ければその場で手を出し、遠ければ手の先がそこへ行くように横へ跳ぶ */
   #jump(tx, ty, left, boost = 1, t = 0) {
     const d = planLeap(tx - this.x, clamp(ty, 0.15, 2.4));
     this.dive = { ...d, t, k: t / FLY, v: clamp((Math.abs(tx - this.x) - d.reach) / Math.max(0.1, left), 0, this.push * boost) };
   }
 
-  /** 物理の1刻みごとに、体と手がボールに届いたかを見る */
   contact() {
     if (this.out || this.f.k.vz <= 0) return;
     const k = this.f.k;
@@ -16314,9 +14620,8 @@ class KeeperRead {
     const on = Math.abs(k.x) < Kick.PHY.goalHW + 0.25 && k.y < Kick.PHY.goalH + 0.2;
     f.touched = true;
     if (stretch > 0.76 && v > 23 && e.rng.chance(0.4)) {
-      // 指先をはじいて、そのままゴールへ
       k.vx *= 0.9; k.vz *= 0.86; k.vy += e.rng.range(-0.4, 0.8); k.spin *= 0.4;
-      e.last = gk; // 枠を外れたら、コーナーキックになる
+      e.last = gk;
       e.emit('tip', { by: gk, from: s.by });
       return;
     }
@@ -16335,12 +14640,11 @@ class KeeperRead {
     let vx;
     let vz;
     if (stretch > 0.5 || Math.abs(k.x) > 2.2) {
-      // 外へかき出す：ポストの外側へ
       const out = (Math.sign(k.x) || side) * e.rng.range(4.6, 7.2);
       const gap = Math.max(0.05, -k.z);
       vz = e.rng.range(4, 8);
       vx = clamp((out - k.x) / Math.max(0.1, gap / vz + 0.05), -17, 17);
-      vz = Math.min(vz, gap * Math.abs(vx / (out - k.x)) * 0.92); // ポストの外へ出る前にラインを越えない速さにする。越えると、止めたのに失点になる
+      vz = Math.min(vz, gap * Math.abs(vx / (out - k.x)) * 0.92);
     } else { vx = side * e.rng.range(2.5, 7.5); vz = -e.rng.range(3.5, 8); }
     b.vx = vx * f.dir; b.vy = vz * f.dir; b.vz = e.rng.range(1.2, 3.6);
     b.z = Math.max(b.z, 0.05);
@@ -16350,7 +14654,6 @@ class KeeperRead {
     this.rest();
   }
 
-  /** 跳んだあとの起き上がり */
   rest() {
     if (this.out) return;
     const { gk } = this;
@@ -16363,19 +14666,8 @@ Object.assign($out, { Kick });
 
 'js/core/strike.js': ($out) => {
 Object.assign($out, { markOf, bodyAt, beatAt, contactFoot, feetAt, hipsAt });
-// 蹴る動きの形：助走、踏み込み、ボールに当たる瞬間、振り抜き、着地。
-// 体の通り道と、両足が芝に着く場所を先に決めておき、関節の角度はあとから合わせる（player/motion.js）。
-// だから、芝に着いている足はすべらず、t=0 で必ず足がボールに当たる。
-//
-// 座標は「蹴る人から見た形」で持つ。原点はボール、f=蹴る向き、l=軸足の側（右足で蹴るなら左）。単位は m と秒。
-// t は、ボールに当たる瞬間を 0 とした時刻。助走は負の時刻で進む。
 const { clamp, hypot, lerp } = $use('js/core/util.js');
 
-/**
- * 助走の型。steps=歩数（最後の1歩が、ボールの横への踏み込み） dur=踏み出してから当たるまで（秒） far=進む距離（m） turn=蹴る向きに対して、軸足の側から斜めに入る角度（rad）
- * bow=弧のふくらみ（rad。はじめは turn より浅く、終わりはそのぶん深く入る） v=当たる瞬間の体の速さ（m/s）
- *   step=キックオフの1歩　run=自陣のフリーキックなど、すぐにつなぐ2歩　free=直接ねらうフリーキック　wide=コーナーと、上げるフリーキック　spot=PK　long=ゴールキック
- */
 const RUNUPS = Object.freeze({
   step: Object.freeze({ steps: 1, dur: 0.28, far: 0.62, turn: 0.5, bow: 0, v: 1.8 }),
   run: Object.freeze({ steps: 2, dur: 0.4, far: 1.2, turn: 0.55, bow: 0, v: 1.9 }),
@@ -16384,56 +14676,42 @@ const RUNUPS = Object.freeze({
   spot: Object.freeze({ steps: 5, dur: 1.15, far: 2.9, turn: 0.34, bow: 0.14, v: 2.3 }),
   long: Object.freeze({ steps: 5, dur: 1.1, far: 3.3, turn: 0.42, bow: 0.12, v: 2.6 }),
 });
-/** 走りながら蹴るとき、走る形から蹴る形へ移りはじめる時刻（秒） */
 const GATHER = -0.2;
-/** 当たってから、ふつうの立ち姿へ戻りきるまでの秒数 */
 const SETTLED = 0.68;
 
-/** 当たる瞬間の体の中心（腰の真下の、芝の上） */
 const CONTACT = Object.freeze([-0.45, 0.12]);
-/** 軸足の足首の真下。ボールの横へ踏み込む */
 const PLANT = Object.freeze([-0.18, 0.27]);
-const GLIDE = Object.freeze({ f: 0.56, l: -0.14, time: 0.55 }); // 当たったあと、体が前へ流れて止まるまでの動きと時間
-const ANKLE = 0.08; // 足首の高さ（rig-3d.js の RIG.ankle と同じ）
-const READY = Object.freeze({ plant: Object.freeze([0.14, 0.07]), kick: Object.freeze([-0.2, -0.13]) }); // 踏み出す前に立っている足の場所（体から見て [前, 軸足の側]）。息を整えている姿（motion.js の poise）と同じ
-const BALL_OF_FOOT = 0.12; // 足首から母趾球まで
+const GLIDE = Object.freeze({ f: 0.56, l: -0.14, time: 0.55 });
+const ANKLE = 0.08;
+const READY = Object.freeze({ plant: Object.freeze([0.14, 0.07]), kick: Object.freeze([-0.2, -0.13]) });
+const BALL_OF_FOOT = 0.12;
 const HEEL = -0.066;
 
 const ease = (x) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
 const span = (a, b, x) => ease((x - a) / (b - a));
 
-/** 足の内側で当てる度合い（1=インサイド、0=甲） */
 const insideOf = (type) => ({ pass: 1, touch: 0.7, curve: 0.55 }[type] ?? 0);
-/** 振りの大きさ */
 const sizeOf = (type, pow) => (type === 'touch' ? 0.3 : type === 'pass' ? lerp(0.45, 0.68, pow) : type === 'lob' ? 0.86 : lerp(0.82, 1.06, pow));
 
-/** 浮いた球は、足を高く上げて届くぶん、体を後ろに残す（m） */
 const standOff = (k) => 0.4 * (k.lift ?? 0);
 
-/** 助走を始める場所 [f, l]。turn を変えると、同じ距離のまま入る角度だけが変わる */
 function markOf(way, turn = RUNUPS[way].turn) {
   const { far } = RUNUPS[way];
   return [CONTACT[0] - far * Math.cos(turn), CONTACT[1] + far * Math.sin(turn)];
 }
 
-/**
- * 体の通り道。
- * @param k {way:'step'|'run'|null（null=流れの中で、助走なしに蹴った）, from:[f,l] 助走を始める場所, v:流れの中で蹴ったときの体の速さ, lift:ボールの高さ（浮いた球を蹴るとき）}
- * @returns {{f:number, l:number, yaw:number, v:number}} yaw は蹴る向きから l の側へ回した角度、v は助走の速さ（m/s。当たったあとは 0）
- */
 function bodyAt(t, k) {
   const run = RUNUPS[k.way];
   if (!run) return { f: CONTACT[0] - standOff(k) + (k.v ?? 0) * t, l: CONTACT[1], yaw: 0, v: k.v ?? 0 };
   const [df, dl] = [CONTACT[0] - k.from[0], CONTACT[1] - k.from[1]];
   const far = hypot(df, dl) || 1e-6;
-  // 始まりと終わりを結ぶ線から、外へふくらむ弧（2次のベジェ曲線）。短い距離しか走らないときは、ふくらみも小さい
   const off = Math.tan(run.bow) * 0.5 * Math.min(1, far / run.far);
   const [cf, cl] = [k.from[0] + df / 2 - dl * off, k.from[1] + dl / 2 + df * off];
-  const grow = Math.hypot(1, off * 2); // 弧の端での、線に対する速さの倍率
+  const grow = Math.hypot(1, off * 2);
   const x = clamp(t / run.dur + 1, 0, 1);
   const end = (run.v * run.dur) / far / grow;
-  const u = x * x * (3 - 2 * x) + end * x * x * (x - 1); // 止まった姿から踏み出し、当たる瞬間に v の速さになる
-  const [hf, hl] = [2 * ((1 - u) * (cf - k.from[0]) + u * (CONTACT[0] - cf)), 2 * ((1 - u) * (cl - k.from[1]) + u * (CONTACT[1] - cl))]; // 進む向き
+  const u = x * x * (3 - 2 * x) + end * x * x * (x - 1);
+  const [hf, hl] = [2 * ((1 - u) * (cf - k.from[0]) + u * (CONTACT[0] - cf)), 2 * ((1 - u) * (cl - k.from[1]) + u * (CONTACT[1] - cl))];
   const yaw = Math.atan2(hl, hf) * 0.85 * (1 - span(-0.16, 0.02, t));
   if (t < 0) {
     const w = 1 - u;
@@ -16445,30 +14723,22 @@ function bodyAt(t, k) {
   return { f: CONTACT[0] + GLIDE.f * s + hf * on, l: CONTACT[1] + GLIDE.l * s + hl * on, yaw, v: 0 };
 }
 
-/** 芝に着けた足。pitch が＋なら、かかとを上げて母趾球で立つ。−なら、かかとで着く */
 function planted(f, l, pitch, yaw) {
   const at = pitch > 0 ? BALL_OF_FOOT : HEEL;
   const back = at - at * Math.cos(pitch) + ANKLE * Math.sin(pitch);
   return { f: f + back * Math.cos(yaw), l: l + back * Math.sin(yaw), h: at * Math.sin(pitch) + ANKLE * Math.cos(pitch), pitch, down: true };
 }
-/** 体から見た場所（前へ fwd、軸足の側へ side）を、ボールから見た場所へ直す */
 const fromBody = (b, fwd, side) => [b.f + fwd * Math.cos(b.yaw) - side * Math.sin(b.yaw), b.l + fwd * Math.sin(b.yaw) + side * Math.cos(b.yaw)];
 
-/** 芝から芝への1歩。lift=足の上がり curl=運ぶ途中で、つま先を下げる角度（走るほど、かかとをはね上げる） */
 function stride(a, b, x, lift, curl = 0.35) {
   const k = ease(x);
   const up = Math.sin(clamp(x, 0, 1) ** (curl > 0.5 ? 0.72 : 1) * Math.PI);
   return { f: lerp(a.f, b.f, k), l: lerp(a.l, b.l, k), h: lerp(a.h, b.h, k) + lift * up, pitch: lerp(a.pitch, b.pitch, k) + curl * up, down: false };
 }
 
-/** i歩め（1から）が着く時刻。最後が軸足の踏み込み、その前が蹴り足の最後の1歩で、残りは等しい間で刻む */
 const landAt = (run, i) => (i >= run.steps ? P_LAND : -run.dur + ((K_LAND + run.dur) * i) / (run.steps - 1));
-/** 足が着く時刻の並び（足音と芝片に使う） */
 const landings = (way) => Array.from({ length: RUNUPS[way].steps }, (_, i) => landAt(RUNUPS[way], i + 1));
 
-/**
- * 助走の途中の歩み。軸足が着く時を 0、蹴り足が着く時を 0.5 とした、1周の中の時。上体と腕の振りを、足に合わせるのに使う
- */
 function beatAt(t, way) {
   const run = RUNUPS[way];
   let i = 1;
@@ -16477,14 +14747,10 @@ function beatAt(t, way) {
   return (i - 1 + clamp((t - a) / (b - a), 0, 1) - run.steps) / 2;
 }
 
-/**
- * 助走の1歩ずつ。蹴り足が最後に芝を離れたあとと、軸足が踏み込んだあとは、feetAt が受け持つ
- * @param side 1=軸足 -1=蹴り足  @param last その足の、最後に着く所
- */
 function stepping(t, k, run, side, last) {
   const start = bodyAt(-run.dur, k);
-  const first = (run.steps % 2 === 1) === (side > 0) ? 1 : 2; // この足が、はじめに着くのは何歩めか
-  const spot = (i) => { // i歩めに着く所。体がその上を通りすぎる少し前に、足を置く
+  const first = (run.steps % 2 === 1) === (side > 0) ? 1 : 2;
+  const spot = (i) => {
     if (i >= run.steps - 1) return last;
     const b = bodyAt(landAt(run, i) + 0.075, k);
     return planted(...fromBody(b, 0.03, side * 0.085), -0.12, b.yaw);
@@ -16503,7 +14769,6 @@ function stepping(t, k, run, side, last) {
   }
 }
 
-/** 点の並び [時刻, f, l, h, pitch] を、なめらかにつなぐ（Catmull-Rom） */
 function spline(keys, t) {
   let i = 0;
   while (i < keys.length - 2 && keys[i + 1][0] <= t) i++;
@@ -16519,43 +14784,35 @@ function spline(keys, t) {
   return { f: at(1), l: at(2), h: at(3), pitch: at(4), down: false };
 }
 
-const FLOW = 0.5; // 全力で走りながら蹴るときに、振り上げを小さくする割合
-const P_LAND = -0.075; // 軸足が着く時刻
-const P_OFF = -0.25; // 走りながら蹴るときに、軸足が前の1歩から離れる時刻
-const K_LAND = -0.235; // 蹴り足の、最後の1歩が着く時刻
-const K_OFF = -0.125; // 蹴り足が芝を離れる時刻
-const EARLY = 0.035; // 次の足が着くより、どれだけ早く後ろの足が離れるか（秒）
-const LANDED = 0.38; // 振り抜いた足が着く時刻
+const FLOW = 0.5;
+const P_LAND = -0.075;
+const P_OFF = -0.25;
+const K_LAND = -0.235;
+const K_OFF = -0.125;
+const EARLY = 0.035;
+const LANDED = 0.38;
 
-/** 当たる瞬間の、蹴り足の足首。甲で当てるときはつま先を下げ、内側で当てるときは足を横へ向けてボールに寄せる。lift=ボールの高さ */
 function contactFoot(type, lift = 0) {
   const inside = insideOf(type);
   return { f: lerp(-0.235, -0.165, inside), l: 0.02 * inside, h: lerp(0.14, 0.115, inside) + lift, pitch: lerp(0.5, 0.1, inside) };
 }
 
-/**
- * 両足の足首の場所。
- * @param k bodyAt と同じものに加えて {type, pow}（motion.js の kick と同じ）
- * @returns {{plant, kick}} それぞれ {f, l, h:高さ, pitch:つま先の下がり, down:芝に着いているか}
- */
 function feetAt(t, k) {
   const big = sizeOf(k.type, k.pow ?? 0.8);
   const beside = PLANT[0] - standOff(k);
   const run = RUNUPS[k.way];
   const start = run ? bodyAt(-run.dur, k) : null;
   const rest = (b, fwd, side) => planted(...fromBody(b, fwd, side), 0, b.yaw);
-  // 軸足：最後の1歩でボールの横へ。当たったあとは、体が前へ抜けるにつれてかかとが上がる
   let plant;
   if (t >= P_LAND) plant = planted(beside, PLANT[1], t < 0 ? -0.2 * (1 - span(P_LAND, P_LAND + 0.04, t)) : 0.75 * span(0.06, 0.3, t) * (1 - span(0.36, 0.5, t)), 0);
   else if (!run) plant = stride(planted(...fromBody(bodyAt(P_OFF, k), -0.3, 0.1), 0.5, 0), planted(beside, PLANT[1], -0.2, 0), (t - P_OFF) / (P_LAND - P_OFF), 0.16);
   else plant = stepping(t, k, run, 1, planted(beside, PLANT[1], -0.2, 0));
 
-  // 蹴り足：最後の1歩が着いたら、かかとを後ろへはね上げてから、ボールへ振りおろす
   let kick;
-  const land = bodyAt(run ? GLIDE.time : LANDED, k); // 振り抜いた足は、体が止まる所の下へ降ろす
+  const land = bodyAt(run ? GLIDE.time : LANDED, k);
   const away = (at, fwd, side) => fromBody(bodyAt(at, k), fwd, side);
   const mid = run ? bodyAt(run.steps > 1 ? -0.18 : -run.dur, k) : null;
-  const last = (pitch) => planted(...fromBody(mid, ...(run.steps > 1 ? [0.02, -0.07] : [-0.1, -0.1])), pitch, mid.yaw); // 蹴り足が、最後に芝を踏む所
+  const last = (pitch) => planted(...fromBody(mid, ...(run.steps > 1 ? [0.02, -0.07] : [-0.1, -0.1])), pitch, mid.yaw);
   if (t < K_OFF && run) {
     if (run.steps === 1) kick = last(0.7 * span(-run.dur + 0.04, K_OFF, t));
     else if (t < K_LAND) kick = stepping(t, k, run, -1, last(-0.1));
@@ -16571,7 +14828,7 @@ function feetAt(t, k) {
     keys.push([-0.062, ...away(-0.062, -lerp(0.26, 0.4, big), -0.1), lerp(0.2, 0.42, big), lerp(0.7, 1.3, big)]);
     keys.push([0, c.f, c.l, c.h, c.pitch]);
     keys.push([0.05, ...away(0.05, lerp(0.4, 0.52, big), -0.03), (k.lift ?? 0) * 0.8 + lerp(0.13, 0.27, big), lerp(0, 0.2, big)]);
-    const high = big * (1 - FLOW * clamp((k.v ?? 0) / 4, 0, 1)); // 走りながら蹴るときは、高く振り上げずに、次の1歩へ流す
+    const high = big * (1 - FLOW * clamp((k.v ?? 0) / 4, 0, 1));
     keys.push([0.13, ...away(0.13, lerp(0.42, 0.72, high), 0.05), (k.lift ?? 0) * 0.5 + lerp(0.14, 0.6, high), lerp(-0.1, -0.4, high)]);
     keys.push([0.24, ...away(0.24, lerp(0.3, 0.5, high), -0.02), lerp(0.13, 0.34, high), -0.15]);
     keys.push([LANDED, ...fromBody(land, -0.04, -0.13), ANKLE, 0]);
@@ -16580,14 +14837,13 @@ function feetAt(t, k) {
   return { plant, kick };
 }
 
-/** 腰の関節の高さ。走る間は1歩ごとに上下し、踏み込みで沈み、振り抜きで伸び上がる */
 function hipsAt(t, way) {
   if (t >= P_LAND) return lerp(lerp(0.805, 0.875, span(0, 0.14, t)), 0.9, span(0.3, 0.6, t));
   const run = RUNUPS[way];
   if (!run) return lerp(0.86, 0.805, span(-0.2, P_LAND, t));
   if (run.steps < 3) return lerp(0.9, 0.805, span(-run.dur, P_LAND, t));
   const on = span(-run.dur, -run.dur + 0.2, t);
-  const bob = Math.cos(beatAt(t, way) * 4 * Math.PI - 1.1) * 0.016; // 足が着いて少しあとに、いちばん低くなる
+  const bob = Math.cos(beatAt(t, way) * 4 * Math.PI - 1.1) * 0.016;
   return lerp(lerp(0.9, 0.862 - bob, on), 0.805, span(-0.3, P_LAND, t));
 }
 Object.assign($out, { RUNUPS, GATHER, SETTLED, CONTACT, insideOf, sizeOf, landings });
@@ -16595,12 +14851,6 @@ Object.assign($out, { RUNUPS, GATHER, SETTLED, CONTACT, insideOf, sizeOf, landin
 
 'js/match/assist.js': ($out) => {
 Object.assign($out, { sceneOf, swipeOf, swipeView, lifting, intoFrame, canShoot, askState, refreshPlan, doKick });
-// 簡単操作のおまかせ。ボタンを押すと何が起きるかを先に決めて（e.plan）、画面に見せ、押したらそのとおりに蹴る。
-//
-//   e.input.hold : 押しているボタンの役目 'shot'|'pass'|'ask'|'take'、押していなければ null
-//   e.input.aim  : ボタンから指を引いている向き {x, y}（ピッチの向き）、引いていなければ null
-//
-// 相手や隅を選ぶだけでは、試合の乱数を進めない（見ているだけで結果が変わらないように）。
 const { angDiff, clamp, dist, hypot } = $use('js/core/util.js');
 const { P } = $use('js/match/constants.js');
 const { laneSafety, openness, raceMargin } = $use('js/match/ai.js');
@@ -16608,22 +14858,15 @@ const { canAim } = $use('js/match/kamiashi.js');
 const { kickPass, kickShot, leadPoint, offsidePlayers, shotQuality } = $use('js/match/kick.js');
 const { follow, runUp, striding } = $use('js/match/runup.js');
 
-/** シュートのボタンを出す所。近くて角度があれば出し、いったん出したら少し悪くなるまで残す（ちらつき防止） */
 const SHOOT = Object.freeze({ far: 27, enter: 0.085, leave: 0.05 });
-/** フリーキックの分け方。直接ねらう所：ゴールまでの距離（m）と、正面からの開き（横のずれ÷ゴールラインまでの距離）の上限。box=味方がゴール前へ並ぶ所（setpiece.js と同じ y） */
 const FREE = Object.freeze({ far: 32, open: 1, box: 22 });
-const CORNER = 2.7; // 狙う隅（ゴールの中心からの距離 m）
-const KEEP = 0.14; // いまの相手より、これだけ良くなったら光る相手を替える
-const PICK = 0.12; // 相手を選び直す間隔（試合の秒）
-const REACH = 46; // 味方が自分へ出せる距離（ai.js の bestPass と同じ）
+const CORNER = 2.7;
+const KEEP = 0.14;
+const PICK = 0.12;
+const REACH = 46;
 const DEAD_SPACE = Object.freeze({ throw: true, corner: true, goalkick: true, kickoff: true });
 
-// ---- いまの場面 ----------------------------------------------------------------
 
-/**
- * ボタンの役目を決める場面。
- * ball=持っている、set=自分の再開、coming=自分へ来るボール、mate=味方のボール、foe=相手のボール、off=押すことがない
- */
 function sceneOf(e, u) {
   if (!u || u.off || (e.phase !== 'play' && e.phase !== 'dead')) return 'off';
   if (e.phase === 'dead') return e.dead && e.dead.plan?.taker !== u && answers(e, u, e.dead) ? 'mate' : 'off';
@@ -16637,18 +14880,12 @@ function sceneOf(e, u) {
   if (hypot(u.x - e.ball.x, u.y - e.ball.y) < 9) return 'coming';
   return e.last?.team === u.team ? 'mate' : 'foe';
 }
-/** 味方の再開で、呼べば出してもらえるか。ゴール前のフリーキックとコーナーは、決まった形で蹴るので呼べない */
 function answers(e, u, set) {
   if (set.team !== u.team) return false;
   if (set.type === 'throw' || set.type === 'goalkick') return true;
   return set.type === 'fk' && !(set.y * u.dir > 18 && hypot(set.x, u.dir * P.HL - set.y) < 42) && !(hypot(set.x, u.dir * P.HL - set.y) < 29);
 }
 
-/**
- * 自分が蹴る再開で、画面をはじいて蹴る場面か。
- * shot=直接ねらう（ボールの後ろから、神足のはじきで蹴る）、cross=ゴール前の味方へ上げる、pass=味方へつなぐ。スローインとキックオフはボタンのままなので null
- * @param set 再開の中身。並び直している間に先に知りたいときは e.dead を渡す
- */
 function swipeOf(e, p, set = e.owner === p ? e.restart : null) {
   if (set?.type === 'pk') return 'shot';
   if (set?.type === 'corner') return 'cross';
@@ -16658,13 +14895,8 @@ function swipeOf(e, p, set = e.owner === p ? e.restart : null) {
   return set.y * p.dir > FREE.box ? 'cross' : 'pass';
 }
 
-/** 簡単操作の画面の並べ方：はじいて蹴る場面なら、その種類（swipeOf）。蹴ると決めてから足が当たるまでは、操作は受け付けないが、並びは変えない */
 function swipeView(e) { return striding(e) ? swipeOf(e, e.user) : e.plan?.swipe ?? null; }
 
-/**
- * 自分が、ゴール前の味方へはじいて上げる場面か（コーナーと、横からのフリーキック）。蹴る人の後ろから見渡し、足もとのボールの前を空ける。
- * テクニカル操作のフリーキックは、直接ねらえる所なら自動で構えるので、入れない（読み分けは js/input/technical.js の scene）
- */
 function lifting(e) {
   const u = e.user;
   if (!u || e.owner !== u) return false;
@@ -16672,21 +14904,17 @@ function lifting(e) {
   return !e.auto && e.phase === 'play' && swipeOf(e, u) === 'cross' && (e.restart.type === 'corner' || !canAim(e, u));
 }
 
-/** はじいた先が枠の外なら、近いほうのポストの内側へ寄せる。大きく外したときは、そのぶん外れたままにする */
 function intoFrame(x) {
   const over = clamp(Math.abs(x) - P.GOAL_HW, 0, 30);
   return over > 0 ? Math.sign(x) * (P.GOAL_HW - 0.35 + over * 0.1) : x;
 }
 
-/** シュートのボタンを出すか。before=いま出ているか。止まった球は、はじいて蹴るので出さない */
 function canShoot(e, p, before = false) {
   if (e.restart && e.owner === p) return false;
   return e.goalDist(p) < SHOOT.far && p.y * p.dir < P.HL - 0.4 && shotQuality(e, p) > (before ? SHOOT.leave : SHOOT.enter);
 }
 
-// ---- パスの相手 ----------------------------------------------------------------
 
-/** 味方1人へのパスの中身。走っている味方には、その前のスペースへ出す */
 function passTo(e, p, q) {
   const kind = e.restart && e.owner === p ? e.restart.type : null;
   const d = dist(p, q);
@@ -16707,7 +14935,6 @@ function passTo(e, p, q) {
   return { type: 'pass', q, d, x: feet.x, y: feet.y, lane, loft, kind: cross ? 'cross' : 'pass', safe: loft ? 0.12 + open * 0.75 : lane * 0.75 + open * 0.35 };
 }
 
-/** おすすめ度。まず通ること、次に前へ進むこと、そして画面に見えている近い味方であること */
 function worth(e, p, plan) {
   const { q, d, x, y } = plan;
   const prog = clamp((y - p.y) * p.dir, -14, 18);
@@ -16715,13 +14942,12 @@ function worth(e, p, plan) {
   return plan.safe * 1.25 + prog * 0.013 + box - Math.max(0, d - 14) * 0.012 - (d < 5 ? 0.15 : 0) - (q.pos === 'GK' ? 0.5 : 0);
 }
 
-/** 光らせる相手を1人選ぶ。いまの相手より、はっきり良いときだけ替える */
 function pickMate(e, p) {
   const free = Boolean(e.restart && DEAD_SPACE[e.restart.type]) && e.owner === p;
   const offs = free ? new Set() : offsidePlayers(e, p);
   let best = null;
   const box = swipeOf(e, p) === 'cross' ? e.mates(p).filter((q) => e.inFoeBox(q)) : [];
-  for (const q of box.length ? box : e.mates(p)) { // コーナーなどでは、ゴール前の味方から選ぶ
+  for (const q of box.length ? box : e.mates(p)) {
     const d = dist(p, q);
     if (offs.has(q) || q.down > 0 || d < 3 || d > (e.restart?.type === 'throw' ? 24 : 42)) continue;
     const plan = passTo(e, p, q);
@@ -16731,10 +14957,8 @@ function pickMate(e, p) {
   return best?.plan ?? null;
 }
 
-/** 味方が1人も選べないときの、前のスペースへの1本 */
 const intoSpace = (p, ux, uy, far) => ({ type: 'space', x: clamp(p.x + ux * far, -P.HW + 1, P.HW - 1), y: clamp(p.y + uy * far, -P.HL + 1, P.HL - 1) });
 
-/** いま光らせているパス。少しのあいだ同じ相手を保ち、押している間は替えない */
 function autoPass(e, p) {
   const k = e.pick;
   const same = k && k.from === p && k.kickId === e.kickId && !k.q.off && k.q.down <= 0;
@@ -16746,9 +14970,7 @@ function autoPass(e, p) {
   return plan;
 }
 
-// ---- シュートの隅 --------------------------------------------------------------
 
-/** GKから遠い隅。真ん中にいるときは、蹴るたびに左右を替える。押している間は替えない */
 function autoShot(e, p) {
   const k = e.corner;
   if (k && k.kickId === e.kickId && k.from === p && (e.input.hold === 'shot' || (e.time >= k.at && e.time - k.at < PICK))) return shotAt(e, p, k.side * CORNER);
@@ -16759,19 +14981,15 @@ function autoShot(e, p) {
   e.corner = { side, from: p, kickId: e.kickId, at: e.time };
   return shotAt(e, p, side * CORNER);
 }
-/** 強さは距離で決める。遠いほど強く、近くではていねいに */
 const shotAt = (e, p, x) => ({ type: 'shot', x, power: clamp(0.5 + e.goalDist(p) / 45, 0.55, 0.88) });
 
-// ---- 指を引いて選んだとき --------------------------------------------------------
 
-/** 引いた向きから決める。長さと速さは見ない */
 function aimed(e, p, a, want) {
   const b = e.ball;
   const l = hypot(a.x, a.y) || 1;
   const ux = a.x / l;
   const uy = a.y / l;
   if (want === 'shot') {
-    // 向きの延長がゴールラインと交わる所。ゴールの外へ引いたら、近いほうのポストの内側へ。後ろへ引いたら、やめる
     if (uy * p.dir <= 0.05) return { type: 'none' };
     const x = b.x + (ux / uy) * (e.goalY(p) - b.y);
     return shotAt(e, p, clamp(x, -P.GOAL_HW + 0.4, P.GOAL_HW - 0.4));
@@ -16792,9 +15010,7 @@ function aimed(e, p, a, want) {
   return passTo(e, p, best.q);
 }
 
-// ---- 画面に見せる予定 ------------------------------------------------------------
 
-/** いま味方のボールを持っている人（再開なら蹴る人）と、自分へ出せるか。出せないときは、そのわけ */
 function askState(e, u) {
   const from = e.owner && e.owner.team === u.team ? e.owner : e.phase === 'dead' && e.dead?.team === u.team ? e.dead.plan?.taker ?? null : null;
   if (!from || from === u) return { from: null, ok: false, why: null };
@@ -16808,18 +15024,17 @@ function askState(e, u) {
   return { from, ok: true, why: null };
 }
 
-/** 毎コマ呼び、押すと何が起きるかを決め直す。{scene, main, sub, shot, pass, ask, swipe:はじいて蹴る場面なら、その種類, aimed:もう構えているか} */
 function refreshPlan(e, u) {
   const scene = striding(e) ? 'off' : sceneOf(e, u);
   const { hold, aim } = e.input;
   const kicks = scene === 'ball' || scene === 'set' || scene === 'coming';
   const plan = { scene, main: null, sub: null, shot: null, pass: null, ask: null, swipe: scene === 'set' ? swipeOf(e, u) : null, aimed: Boolean(e.aim), kickId: e.kickId };
-  if (plan.swipe) { // 蹴るのは指のはじき。小さなボタンは、相手をまかせたいときのパス
+  if (plan.swipe) {
     const pass = e.restart.type === 'pk' ? null : hold === 'pass' && aim ? aimed(e, u, aim, 'pass') : autoPass(e, u);
-    if (pass && (pass.type === 'pass' || hold === 'pass')) { plan.sub = 'pass'; plan.pass = pass; } // 渡せる味方がいなければ、ボタンも出さない
+    if (pass && (pass.type === 'pass' || hold === 'pass')) { plan.sub = 'pass'; plan.pass = pass; }
   } else if (kicks) {
     const kept = Boolean(e.plan?.shot);
-    const shoot = hold === 'shot' || hold === 'pass' ? hold === 'shot' || kept : canShoot(e, u, kept); // 押している間は、ボタンの並びを変えない
+    const shoot = hold === 'shot' || hold === 'pass' ? hold === 'shot' || kept : canShoot(e, u, kept);
     if (shoot) plan.shot = hold === 'shot' && aim ? aimed(e, u, aim, 'shot') : autoShot(e, u);
     plan.pass = hold === 'pass' && aim ? aimed(e, u, aim, 'pass') : autoPass(e, u);
     plan.main = shoot ? 'shot' : 'pass';
@@ -16829,9 +15044,7 @@ function refreshPlan(e, u) {
   return plan;
 }
 
-// ---- 実行 ----------------------------------------------------------------------
 
-/** 蹴る（止まった球なら、助走を始める）。a = {want:'shot'|'pass', x?, y?}。画面に見せていた予定があれば、そのとおりに。シュートをやめたときと、ボタンでは蹴れないとき（止まった球のシュートと、PK）は、蹴らずに false */
 function doKick(e, p, a, first = false) {
   const { want } = a;
   if (e.restart && (want === 'shot' || e.restart.type === 'pk')) return false;
@@ -16848,11 +15061,11 @@ function doKick(e, p, a, first = false) {
     runUp(e, p, { x: plan.x, y: plan.y, style: set === 'corner' ? 'lob' : 'pass' }, () => kickPass(e, p, { x: plan.x, y: plan.y, loft: set === 'throw' || set === 'corner', kind: 'space', first, assist }));
     return true;
   }
-  const k = set === 'throw' ? Math.min(1, 20 / plan.d) : 1; // 投げて届く距離まで
+  const k = set === 'throw' ? Math.min(1, 20 / plan.d) : 1;
   const at = follow(plan.q, { x: p.x + (plan.x - p.x) * k, y: p.y + (plan.y - p.y) * k });
   runUp(e, p, { x: plan.x, y: plan.y, style: plan.loft ? 'lob' : 'pass' }, () => {
     kickPass(e, p, { to: plan.q, ...at(), loft: plan.loft, kind: plan.kind, driven: clamp(0.25 + plan.d / 60, 0.3, 0.6), first, assist, lift: true });
-    if (a.x == null && e.pass) e.pass.wall = true; // 相手をまかせたパスはワンツー：受けた味方は、こちらを優先して探す
+    if (a.x == null && e.pass) e.pass.wall = true;
   });
   return true;
 }
@@ -16860,24 +15073,14 @@ function doKick(e, p, a, first = false) {
 
 'js/match/runup.js': ($out) => {
 Object.assign($out, { wayOf, footOf, striding, runUp, follow, stepRunUp, paceRunUp });
-// 止まった球を蹴るときの、助走から足が当たるまで。
-// 蹴ると決めた時（指を離した時）には向きと相手だけを決めておき、足がボールに当たった時に蹴る。
-//   e.restart.swing = {t: 踏み出してからの秒数, way: 助走の型（core/strike.js の RUNUPS）, foot, style: 蹴り方 'shot'|'lob'|'pass', dir: 蹴る向き(rad), fire: 当たった時にすること}
-// 味方と相手の助走は、決まっている蹴る時刻（ai.js の restartKick）に合わせて見せるだけなので、fire を持たない。試合の計算も乱数も変わらない。
-// 走りだすのが、並び直している間（e.dead）になることもある。そのときの swing は、再開（e.restart）へそのまま引き継ぐ。
 const { clamp } = $use('js/core/util.js');
 const { RUNUPS } = $use('js/core/strike.js');
 const { swipeOf } = $use('js/match/assist.js');
 const { P } = $use('js/match/constants.js');
 const { canAim } = $use('js/match/kamiashi.js');
 
-/** 手で投げるスローインのほかは、助走してから蹴る */
 const runs = (set) => Boolean(set) && set.type !== 'throw';
 
-/**
- * 助走の型（core/strike.js の RUNUPS）。ゴールを直接ねらうキックと、ゴール前へ上げるキックは、歩数をかけて走りこむ。自陣のフリーキックのように、すぐにつなぐキックは2歩
- * @param set 再開の中身（e.restart か、並び直している間の e.dead）
- */
 function wayOf(e, p, set) {
   const way = { kickoff: 'step', pk: 'spot', corner: 'wide', goalkick: 'long' }[set.type];
   if (way) return way;
@@ -16886,54 +15089,42 @@ function wayOf(e, p, set) {
   return goal < 29 && Math.abs(p.x) < 15 ? 'free' : goal < 42 && p.y * p.dir > 18 ? 'wide' : 'run';
 }
 
-/** 止まった球を蹴る足。狙いを構えたときに決めた足があれば、それで蹴る */
 function footOf(e, p) { return (p === e.user ? e.aim?.foot : null) ?? p.only ?? p.foot; }
 
-/** 自分が蹴ると決めて、もう踏み出しているか。このあいだの操作は受け付けない */
 function striding(e) { return Boolean(e.restart?.swing?.fire); }
 
 function stepOff(e, p, set, to, fire, late) {
   set.swing = { t: late, way: wayOf(e, p, set), foot: footOf(e, p), style: to.style ?? 'lob', dir: Math.atan2(to.y - set.y, to.x - set.x), fire };
 }
 
-/**
- * 蹴る。止まった球なら助走してから、流れの中とスローインならその場で fire を呼ぶ
- * @param to {x, y, style?} 蹴る先と蹴り方（絵の形だけに使う）  @param fire 足がボールに当たった時にすること
- */
 function runUp(e, p, to, fire) {
   const set = e.owner === p ? e.restart : null;
   if (!runs(set)) { fire(); return; }
-  if (set.swing?.fire) return; // もう踏み出している
-  if (set.swing) set.swing.fire = fire; // 時間切れで踏み出したところへ、間に合った
+  if (set.swing?.fire) return;
+  if (set.swing) set.swing.fire = fire;
   else stepOff(e, p, set, to, fire, 0);
 }
 
-/** 決めた相手 q へ蹴る先 at を、助走のあいだに相手が動いたぶんだけずらして返す関数 */
 function follow(q, at) {
   const [dx, dy] = [at.x - q.x, at.y - q.y];
   const [x0, y0] = [q.x, q.y];
   return () => (q.x === x0 && q.y === y0 ? { x: at.x, y: at.y } : { x: clamp(q.x + dx, -P.HW + 1, P.HW - 1), y: clamp(q.y + dy, -P.HL + 1, P.HL - 1) });
 }
 
-/** 助走を1コマ進める。自分のキックは、足が当たったら蹴る */
 function stepRunUp(e, dt) {
   const set = e.restart;
   const s = set.swing;
   s.t += dt;
   if (!s.fire || s.t < RUNUPS[s.way].dur) return;
   s.fire();
-  if (e.restart === set) set.swing = null; // 蹴らずに終わったら、もう一度選べる
+  if (e.restart === set) set.swing = null;
 }
 
-/**
- * 味方と相手の助走。足が当たる時が、ちょうど蹴る時刻（left 秒後）になるように踏み出す。歩数のある助走は、並び直している間（e.dead）の終わりから走りだす
- * @param set e.restart か e.dead  @param hint 蹴る先の見込みを返す関数
- */
 function paceRunUp(e, p, set, left, hint) {
   if (!runs(set)) return;
   const { swing } = set;
   if (swing) {
-    if (!swing.fire && left > RUNUPS[swing.way].dur + 0.1) set.swing = null; // 走りだしてから、蹴るのが自分に戻った（「おまかせ」をやめた）
+    if (!swing.fire && left > RUNUPS[swing.way].dur + 0.1) set.swing = null;
     return;
   }
   const { dur } = RUNUPS[wayOf(e, p, set)];
@@ -16943,13 +15134,6 @@ function paceRunUp(e, p, set, left, hint) {
 
 'js/match/technical.js': ($out) => {
 Object.assign($out, { techAct, startAim, techFirst, passTarget, feintKind, canFeint, upgradeFeint });
-// テクニカル操作の行動。スティックの移動は user.js と共通で、ここは次の入力を受け持つ。
-//   {type:'pass',    x, y, hold, lob}  足元へのパス（x,y=向き。省略すると体の向き、hold=長押しの強さ0〜1）
-//   {type:'through', x, y, hold, lob}  裏へのスルーパス
-//   {type:'feint',   kind, x, y}       フェイント（x,y=はじいた向き）
-//   {type:'aim'} / {type:'unaim'}      シュートの構えに入る／やめる
-//   {type:'kick',    S, curl, aim}     神足のフリックシュート
-//   {type:'press'} / {type:'slide', x, y} / {type:'call', through, x, y}  ボールを持っていないとき
 const { angDiff, clamp, dist, hypot } = $use('js/core/util.js');
 const { P } = $use('js/match/constants.js');
 const { kickPass, kickShot, leadPoint, offsidePlayers, openCorner, strike } = $use('js/match/kick.js');
@@ -16959,11 +15143,6 @@ const { canAim, kamiShot } = $use('js/match/kamiashi.js');
 const { chooseFoot, useFoot } = $use('js/match/foot.js');
 const { follow, runUp } = $use('js/match/runup.js');
 
-/**
- * フェイントの性質。base=決まりやすさ、range=効く距離、cd=次に出せるまで、dur=動きの長さ（秒）。
- * base は「能力が同じ相手に、ふつうの間合いで初めて見せたとき」の確率。相手が踏み込んできた瞬間に出すと上がり、
- * 立ち止まって出す・遠くから出す・同じ相手に続けて見せると下がる（beatChance）
- */
 const FEINTS = Object.freeze({
   scissors: Object.freeze({ id: 'scissors', name: 'シザース', dur: 0.4, cd: 0.7, range: 3.4, base: 0.38, stun: 0.55, burst: 0.75 }),
   doubletouch: Object.freeze({ id: 'doubletouch', name: 'ダブルタッチ', dur: 0.3, cd: 0.85, range: 2.7, base: 0.41, stun: 0.5, burst: 0.6 }),
@@ -16995,7 +15174,6 @@ function techAct(e, p, a) {
     }
     return;
   }
-  // 自分に向かっているボール：先に入れておくと、触れた瞬間に出る
   const coming = !e.owner && (e.pass?.to === p || dist(p, e.ball) < 9);
   if (coming && ['pass', 'through', 'aim', 'kick'].includes(a.type)) {
     e.buffer = { ...a, t: BUFFER };
@@ -17028,11 +15206,9 @@ function withBall(e, p, a) {
   }
 }
 
-/** ゴールの目の前で、もう角度をつけて狙えない所か。ここでは、構えるより先に足もとから押しこむ */
 const pokesIn = (e, p) => !e.restart && !canAim(e, p) && e.goalDist(p) < 7;
 const pokeIn = (e, p, first) => kickShot(e, p, { x: openCorner(e, p), z: 0.4, power: 0.45, first, header: e.ball.z > 1.15, assist: e.difficulty.assist });
 
-/** シュートの構えに入る。遠すぎるときは大きく蹴り、近すぎて構えられないときは、そのまま打つ */
 function startAim(e, p) {
   if (e.aim) return;
   const kind = e.restart?.type;
@@ -17042,14 +15218,12 @@ function startAim(e, p) {
     if (!kind) kickPass(e, p, { x: clamp(p.x + Math.cos(p.face) * 34, -P.HW + 2, P.HW - 2), y: clamp(p.y + Math.sin(p.face) * 34, -P.HL + 2, P.HL - 2), loft: true, kind: 'clear' });
     return;
   }
-  // 構えに入る瞬間の、ボールの位置・ゴールの角度・寄せから、振る足を決める。構えているあいだは変えない
   const shoe = chooseFoot(e, p, Math.atan2(e.goalY(p) - e.ball.y, -e.ball.x), { still: Boolean(kind) });
   e.aim = { t: 0, foot: shoe.foot, weak: shoe.weak };
   p.feint = null;
   e.emit('aim', { by: p });
 }
 
-/** 先に入力していた行動を、ボールに触れた瞬間に出す。出したら true */
 function techFirst(e, p, a) {
   if (a.type === 'aim') { gain(e, p); startAim(e, p); return true; }
   if (a.type === 'kick') { techKick(e, p, a, true); return true; }
@@ -17067,7 +15241,6 @@ function techKick(e, p, a, first) {
 
 function shoot(e, p, a, first, foot) {
   if (e.ball.z > 1.15) {
-    // 頭の高さの球はヘディング。狙った隅へたたく
     const x = clamp(a.aim * p.dir, -P.GOAL_HW + 0.3, P.GOAL_HW - 0.3);
     kickShot(e, p, { x: Number.isFinite(x) ? x : openCorner(e, p), z: a.S > 3 ? 1.7 : 0.5, power: clamp(a.S / 5, 0.4, 0.95), first, header: true, assist: e.difficulty.assist });
     return;
@@ -17075,7 +15248,6 @@ function shoot(e, p, a, first, foot) {
   kamiShot(e, p, { S: a.S, curl: a.curl, aim: a.aim, first, foot });
 }
 
-/** はじいた向きと長押しの強さから、受け手を1人決める */
 function passTarget(e, p, a, through) {
   const d = dirOf(p, a);
   const ang = Math.atan2(d.y, d.x);
@@ -17123,13 +15295,11 @@ function techPass(e, p, a, first) {
   const at = follow(t.q, { x, y });
   runUp(e, p, { x, y, style: lob ? 'lob' : 'pass' }, () => {
     kickPass(e, p, { to: t.q, ...at(), loft: lob, kind, driven: 0.3 + hold * 0.6, first, assist });
-    if (!through && e.pass && t.r < 16) e.pass.wall = true; // ワンツー
+    if (!through && e.pass && t.r < 16) e.pass.wall = true;
   });
 }
 
-// ---- フェイント ------------------------------------------------------------
 
-/** はじいた向きと体の向きの関係から、技を選ぶ */
 function feintKind(p, a) {
   if (a.kind && a.kind !== 'auto') return a.kind;
   const l = hypot(a.x ?? 0, a.y ?? 0);
@@ -17140,7 +15310,6 @@ function feintKind(p, a) {
 
 function canFeint(p, kind) { return !p.feints || p.feints.includes(kind) || kind === 'cut' || kind === 'knock'; }
 
-/** 覚えた上位の技。同じ操作のまま、相手が近いときだけ自然に入れ替わる（within=相手までの距離） */
 const UPGRADES = Object.freeze({ scissors: Object.freeze({ to: 'roulette', within: 2.1 }), doubletouch: Object.freeze({ to: 'elastico', within: 3.2 }) });
 
 function upgradeFeint(e, p, kind) {
@@ -17150,19 +15319,17 @@ function upgradeFeint(e, p, kind) {
   return close ? up.to : kind;
 }
 
-const WARY = 7; // 一度見せられた相手の警戒が、1段ほどけるまでの秒数
+const WARY = 7;
 
-/** q が p のフェイントにかかる確率 */
 function beatChance(e, p, q, f, { again, won }) {
   const d = dist(p, q);
-  const closing = ((p.x - q.x) * (q.vx - p.vx) + (p.y - q.y) * (q.vy - p.vy)) / (d || 1); // 間合いが詰まる速さ
-  const timing = d > f.range * 0.8 ? -0.1 : closing > 2.6 ? 0.13 : 0; // 踏み込んできた瞬間は、逆を取りやすい
-  const slow = hypot(p.vx, p.vy) < 1.5 ? 0.13 : 0; // 止まったまま出しても、体が動かない
+  const closing = ((p.x - q.x) * (q.vx - p.vx) + (p.y - q.y) * (q.vy - p.vy)) / (d || 1);
+  const timing = d > f.range * 0.8 ? -0.1 : closing > 2.6 ? 0.13 : 0;
+  const slow = hypot(p.vx, p.vy) < 1.5 ? 0.13 : 0;
   const seen = q.wary ? Math.max(0, q.wary.n - (e.time - q.wary.at) / WARY) : 0;
   return clamp(f.base + (p.a.dri - q.a.def) * 0.0085 + (p.tr.keep ?? 0) * 0.8 + (p.tr.feint ?? 0) * 0.35 + timing - slow - Math.min(3, seen) * 0.11 - again - (won ? 0.2 : 0), 0.06, 0.8);
 }
 
-/** 目の前の相手に読まれた：勢いが止まり、相手は同じ側へついてきて、足を出しやすくなる */
 function readBy(e, p, q) {
   p.turn = 0;
   p.burst = 0;
@@ -17180,7 +15347,6 @@ function feint(e, p, a) {
   if (!f || p.feintCd > 0 || p.stun > 0 || !canFeint(p, kind)) return;
   const d = dirOf(p, a);
   const turn = angDiff(Math.atan2(d.y, d.x), p.face);
-  // 3D空間の選手から見て左が＋。試合の座標では反時計回りが左
   const side = kind === 'scissors' || kind === 'roulette' ? (e.rng.chance(0.5) ? 1 : -1) : Math.sign(turn) || 1;
   p.feintCd = f.cd + f.dur;
   p.stam = Math.max(3, p.stam - 1.1);
@@ -17201,14 +15367,14 @@ function feint(e, p, a) {
   }
   if (kind === 'doubletouch') p.dash = { x: d.x * 6.2 + Math.cos(face) * 3.4, y: d.y * 6.2 + Math.sin(face) * 3.4, t: 0.2 };
   if (kind === 'elastico') p.dash = { x: d.x * 7 + Math.cos(face) * 3.8, y: d.y * 7 + Math.sin(face) * 3.8, t: 0.22 };
-  if (kind === 'roulette') p.dash = { x: Math.cos(face) * 4.6 - Math.sin(face) * side * 3.2, y: Math.sin(face) * 4.6 + Math.cos(face) * side * 3.2, t: 0.32 }; // 体を回しながら、相手の横へ抜ける
+  if (kind === 'roulette') p.dash = { x: Math.cos(face) * 4.6 - Math.sin(face) * side * 3.2, y: Math.sin(face) * 4.6 + Math.cos(face) * side * 3.2, t: 0.32 };
   if (kind === 'cut') {
     p.vx = d.x * 3.8; p.vy = d.y * 3.8;
     p.face = Math.atan2(d.y, d.x);
     p.dash = { x: d.x * 5.2, y: d.y * 5.2, t: 0.12 };
   }
   p.turn = Math.max(p.turn, f.dur + 0.06);
-  const again = p.lastFeint?.kind === kind && e.time - p.lastFeint.at < 4 ? 0.12 : 0; // 同じ技の連発は読まれる
+  const again = p.lastFeint?.kind === kind && e.time - p.lastFeint.at < 4 ? 0.12 : 0;
   p.lastFeint = { kind, at: e.time };
   let won = 0;
   const near = e.foes(p).filter((q) => q.pos !== 'GK' && q.down <= 0 && dist(p, q) < f.range).sort((x, y) => dist(p, x) - dist(p, y)).slice(0, 2);
@@ -17226,7 +15392,6 @@ function feint(e, p, a) {
     won++;
     q.stun = f.stun;
     q.tackleCd = Math.max(q.tackleCd, f.stun + 0.25);
-    // 釣られた側へ体が流れる
     const lat = Math.sign(angDiff(q.face, to + Math.PI)) || side;
     q.fooled = { t: 0, dur: f.stun, side: lat };
     const k = kind === 'scissors' ? side : -side;
@@ -17239,15 +15404,6 @@ Object.assign($out, { FEINTS, isTech });
 
 'js/match/user.js': ($out) => {
 Object.assign($out, { userStep, restartKickBy, userKick, readFlick });
-// 自分の選手への入力を、試合の中の行動に変える。
-//
-// e.input.move    : {x, y} 長さ0〜1のスティック（画面の向き=ピッチの向き）。触れていなければ null
-// e.input.actions : 次の行動を順に積む
-//   簡単操作のボタン  : {type:'do', want:'shot'|'pass', x?, y?}  蹴る（x,y=指を引いた向き。なければ、光っている相手や隅へ）
-//                       {type:'ask', x?, y?}  パスを呼ぶ（向きがあれば、そこへ走って受ける）
-//                       {type:'take', x?, y?} 奪いに行く（向きがあれば、そこへ滑りこむ）
-//   再開のキック      : {type:'flick', x, y, power, curl, S?} | {type:'tap'}（S=神足のはじく速さ。簡単操作のコーナーと、味方へのフリーキックに付く。直接ねらうキックは technical.js の 'kick'。'tap' は、テクニカル操作とGKだけ）
-//   テクニカル操作    : technical.js
 const { clamp, hypot, dist, angDiff } = $use('js/core/util.js');
 const { P } = $use('js/match/constants.js');
 const { kickPass, kickShot, leadPoint, offsidePlayers } = $use('js/match/kick.js');
@@ -17259,15 +15415,12 @@ const { doKick, intoFrame, sceneOf } = $use('js/match/assist.js');
 const { canAim, kamiShot } = $use('js/match/kamiashi.js');
 const { follow, runUp, striding } = $use('js/match/runup.js');
 
-// アシストが「ポジショニング補助」のとき、指を離してから動きだすまでの秒数
 const SEMI = Object.freeze({ meet: 0.35, shape: 1.3, far: 8, near: 3, pace: 0.45 });
 
-// 簡単操作の「呼ぶ」が続く秒数。time=足もとへ、run=走りながら、keep=押し続けている間に保つ残り
 const ASK = Object.freeze({ time: 3, run: 2.6, keep: 0.5 });
-const DIRECT = 1.6; // ボールが来る前に押した「ダイレクト」を、覚えておく秒数
-const AWAY = 2.5; // 自分へのパスを拾える場所から、これより離れてなお遠ざかる向きへ走れば、受ける気がないとみなす（m）
+const DIRECT = 1.6;
+const AWAY = 2.5;
 
-/** 自分へ来るパスから、走り去っているか */
 function leaves(p, m) {
   if (!p.meet) return false;
   const [dx, dy] = [p.meet.x - p.x, p.meet.y - p.y];
@@ -17280,7 +15433,7 @@ function userStep(e, p, dt) {
   if (e.buffer && (e.buffer.t -= dt) <= 0) e.buffer = null;
   const acts = e.input.actions;
   while (acts.length) { const a = acts.shift(); if (striding(e)) continue; if (isTech(a)) techAct(e, p, a); else if (PRESS[a.type]) PRESS[a.type](e, p, a); else act(e, p, a); }
-  if (e.buffer?.type === 'do' && e.owner && e.owner !== p) e.buffer = null; // 先に入れたダイレクトは、ほかの選手が収めたら取り消す
+  if (e.buffer?.type === 'do' && e.owner && e.owner !== p) e.buffer = null;
   const { hold } = e.input;
   if (hold === 'ask' && e.wants?.ask) e.wants.t = Math.max(e.wants.t, ASK.keep);
   if (hold === 'take' && e.owner && e.owner.team !== p.team) e.press = Math.max(e.press, 0.1);
@@ -17288,7 +15441,6 @@ function userStep(e, p, dt) {
   if (e.auto || e.phase !== 'play' || e.restart || p.down > 0 || p.slide > 0 || p !== e.user) return;
 
   if (e.aim && e.owner === p) {
-    // 構えている間：ゴールへ体を向け、ゆっくり助走する
     p.tx = p.x - p.x * 0.05; p.ty = p.y + p.dir * 3; p.pace = 0.26;
     e.idle = 0;
     return;
@@ -17306,7 +15458,6 @@ function userStep(e, p, dt) {
       p.pace = l > 0.86 ? 1 : 0.35 + l * 0.6;
     } else { p.tx = p.x; p.ty = p.y; p.pace = 0; }
     if (e.pass?.to === p) e.pass.left = l > 0.12 && leaves(p, m) ? (e.pass.left ?? 0) + dt : 0;
-    // ピッチの外へは運び出さない。相手のゴールの口だけは、ラインを越えて運びこめる
     if (e.owner === p) {
       e.close = e.tech && l > 0.12 && l < 0.62;
       const mouth = Math.abs(p.x) < P.GOAL_HW && p.y * p.dir > 0;
@@ -17314,49 +15465,44 @@ function userStep(e, p, dt) {
       if (Math.abs(p.y) > P.HL - 1.1 && !mouth) p.ty = Math.sign(p.y) * Math.min(Math.abs(p.ty), P.HL - 1);
     }
   } else if (e.owner === p && e.idleMove !== 'auto') {
-    // 自分だけで動かす設定：指を離したら止まり、ボールを足もとに収めて次の指示を待つ
     e.idle = (e.idle ?? 0) + dt;
     e.rest = 0;
     p.tx = p.x; p.ty = p.y; p.pace = 0;
   } else if (e.owner === p) {
-    // 指を離している間：流れで少し運びながら、次の指示を待つ
     e.idle = hold ? 0 : (e.idle ?? 0) + dt;
     p.tx = p.x + Math.cos(p.face) * 3;
     p.ty = p.y + Math.sin(p.face) * 3;
     if (Math.abs(p.tx) > P.HW - 1.5) p.tx = Math.sign(p.x) * (P.HW - 1.5);
     if (Math.abs(p.ty) > P.HL - 1.5) p.ty = Math.sign(p.y) * (P.HL - 1.5);
     p.pace = e.tech ? 0.2 : 0.42;
-    if (e.idle > (e.tech ? 3.2 : 1.6) && (e.autoT = (e.autoT ?? 0) - dt) <= 0) { e.autoT = 0.12; carry(e, p); } // 放置されたらAIが無難に続ける
+    if (e.idle > (e.tech ? 3.2 : 1.6) && (e.autoT = (e.autoT ?? 0) - dt) <= 0) { e.autoT = 0.12; carry(e, p); }
   } else if (e.press > 0) {
     const o = e.owner;
     if (o && o.team !== p.team) { p.tx = o.x + o.vx * 0.25; p.ty = o.y + o.vy * 0.25; p.pace = 1; }
   } else if (e.idleMove !== 'auto') rest(e, p, dt);
   if (e.press > 0) e.press -= dt;
 
-  // 近距離で並走しているだけでも、足は出す（連打を強いないための弱い自動奪取）
   const o = e.owner;
   if (o && o.team !== p.team && p.tackleCd <= 0 && p.stun <= 0 && dist(p, o) < 1.25 && e.rng.chance(1.1 * dt)) tackle(e, p, o, 'stand');
 }
 
-/** ボールを持っていないときに、指を触れていない間の動き（アシストが「オート追従」のときは、AIが動かすので使わない） */
 function rest(e, p, dt) {
   e.rest = (e.rest ?? 0) + dt;
   e.idle = 0;
-  if (p.run) { chaseRun(e, p); return; } // 自分で頼んだ走りは、最後まで走る
-  p.tx = p.x; p.ty = p.y; p.pace = 0; // その場で、ボールへ体を向けて構える
+  if (p.run) { chaseRun(e, p); return; }
+  p.tx = p.x; p.ty = p.y; p.pace = 0;
   if (e.idleMove !== 'semi') return;
-  if (!e.owner && e.pass?.to === p && !e.pass.done && p.meet) { // 自分へのパスには、寄って受ける
+  if (!e.owner && e.pass?.to === p && !e.pass.done && p.meet) {
     if (e.rest > SEMI.meet || e.pass.asked) { p.tx = p.meet.x; p.ty = p.meet.y; p.pace = 1; }
     return;
   }
   if (e.rest < SEMI.shape) return;
   const home = homeSpot(e, p);
   const d = dist(p, home);
-  if (d > SEMI.far) e.tidy = true; else if (d < SEMI.near) e.tidy = false; // 小さなずれでは動かない
+  if (d > SEMI.far) e.tidy = true; else if (d < SEMI.near) e.tidy = false;
   if (e.tidy) { p.tx = home.x; p.ty = home.y; p.pace = SEMI.pace; }
 }
 
-/** 走りながら受ける：その向きの前のスペースへ。裏へは、オフサイドの線の少し先まで */
 function runInto(e, p, a) {
   const l = hypot(a.x, a.y) || 1;
   const lim = e.teams[p.team].offside + 13;
@@ -17374,7 +15520,6 @@ function pressOn(e, p) {
   else { e.press = 1.1; e.emit('press', {}); }
 }
 
-/** 簡単操作のボタンの働き。押したときと場面が変わっていたら、何もしない（場面の読み分けは assist.js の sceneOf） */
 const PRESS = Object.freeze({
   do(e, p, a) {
     if (e.phase !== 'play' || p.down > 0 || p.stun > 0) return;
@@ -17397,17 +15542,14 @@ const PRESS = Object.freeze({
   },
 });
 
-/** 再開のキック（はじく・タップ） */
 function act(e, p, a) {
   if (e.phase !== 'play' || e.owner !== p || !e.restart || e.restart.t < 0.15) return;
   if (a.type === 'flick') doFlick(e, p, a);
   else doTap(e, p);
 }
 
-/** GKが止まった球を蹴る（ゴールキックとフリーキック） */
 function restartKickBy(e, p, a) { if (a.type === 'flick') doFlick(e, p, { curl: 0, ...a }); else doTap(e, p); }
 
-/** ボールに触れた瞬間、先に入力されていたキックを出す。出したら true */
 function userKick(e, p, first) {
   const a = e.buffer;
   if (!a) return false;
@@ -17415,18 +15557,16 @@ function userKick(e, p, first) {
   return isTech(a) ? techFirst(e, p, a) : doKick(e, p, a, first);
 }
 
-/** 向きを決めずに蹴る：いちばん通りやすい味方へ */
 function doTap(e, p) {
   const c = bestPass(e, p, { safe: true });
   if (!c) { const to = { x: p.x, y: p.y + p.dir * 12 }; runUp(e, p, { ...to, style: 'pass' }, () => kickPass(e, p, { ...to, kind: 'space' })); return; }
   const at = follow(c.q, c);
   runUp(e, p, { x: c.x, y: c.y, style: c.loft ? 'lob' : 'pass' }, () => {
     kickPass(e, p, { to: c.q, ...at(), loft: e.restart?.type === 'throw' || c.loft, kind: 'pass', driven: 0.45, assist: e.difficulty.assist });
-    if (e.pass) e.pass.wall = true; // ワンツー：受けた味方はこちらを優先して探す
+    if (e.pass) e.pass.wall = true;
   });
 }
 
-/** はじいた方向から、シュートかパスかを読み取る。PKは必ずシュートで、後ろへはじいたときだけ何もしない（none） */
 function readFlick(e, p, a) {
   const b = e.ball;
   const l = hypot(a.x, a.y) || 1;
@@ -17452,7 +15592,6 @@ function readFlick(e, p, a) {
       }
     }
   }
-  // パス：方向と距離感がいちばん合う味方
   let best = null;
   const want = 6 + power * 30;
   const offs = offsidePlayers(e, p);
@@ -17471,7 +15610,6 @@ function readFlick(e, p, a) {
   return { type: 'pass', to: best.q, d: best.d, lp: best.lp, power, through, cross: box, ux, uy };
 }
 
-/** はじいて蹴る。向きと相手は指を離した時に決め、足が当たった時に蹴る */
 function doFlick(e, p, a) {
   const assist = e.difficulty.assist;
   const r = readFlick(e, p, a);
@@ -17480,7 +15618,7 @@ function doFlick(e, p, a) {
   const air = e.ball.z > 1.25;
   if (r.type === 'shot') {
     runUp(e, p, { x: r.x, y: e.goalY(p), style: 'shot' }, () => {
-      if (a.S && canAim(e, p)) kamiShot(e, p, { S: a.S, curl: -curl, aim: r.x * p.dir }); // 速さと弧を、神足のシュートと同じに効かせる（曲がりの＋は逆）
+      if (a.S && canAim(e, p)) kamiShot(e, p, { S: a.S, curl: -curl, aim: r.x * p.dir });
       else kickShot(e, p, { x: r.x, power: Math.max(0.25, r.power), curl, header: air, assist: 1 + (assist - 1) * 0.6 });
     });
     return;
@@ -17511,7 +15649,6 @@ function doFlick(e, p, a) {
 
 'js/match/contact.js': ($out) => {
 Object.assign($out, { resolveBall, gain, tackle });
-// 接触の処理。ボールを収める・奪う・競り合う・止める、と反則の判定
 const { clamp, hypot, dist, angDiff } = $use('js/core/util.js');
 const { BLOCK_H, HEAD, P } = $use('js/match/constants.js');
 const { jumpHeight, kickPass, kickShot, openCorner, pressureOn } = $use('js/match/kick.js');
@@ -17525,7 +15662,7 @@ function resolveBall(e, dt) {
   const b = e.ball;
   if (e.shot) {
     if (shotContact(e)) { if (!e.shot) b.flight = null; return; }
-    if (e.shot && b.speed > 7) return; // 飛んでいるシュートは、ブロックとセーブ以外では触れない
+    if (e.shot && b.speed > 7) return;
     e.shot = null;
     b.flight = null;
   }
@@ -17534,17 +15671,16 @@ function resolveBall(e, dt) {
 
   let best = null;
   let bd = 9;
-  const way = b.speed > 5 && passForUser(e) && (e.user.x - b.x) * b.vx + (e.user.y - b.y) * b.vy > 0; // まだ自分へ向かって転がっている間
+  const way = b.speed > 5 && passForUser(e) && (e.user.x - b.x) * b.vx + (e.user.y - b.y) * b.vy > 0;
   for (const p of e.players) {
     if (p.off || p.down > 0 || p.kickCd > 0 || p.stun > 0 || p.dive || barred(e, p)) continue;
-    if (way && p.team === e.user.team && p !== e.user && p.pos !== 'GK') continue; // 味方は、自分へのパスをまたいで通す
+    if (way && p.team === e.user.team && p !== e.user && p.pos !== 'GK') continue;
     const hands = p.pos === 'GK' && e.inOwnBox(p);
     const target = e.pass?.to === p;
     const reach = (hands ? 1.7 : target ? 1.25 : 1.0) + (p.slide > 0 ? 0.6 : 0) + (p.tr.cut ?? 0) * (e.pass && e.pass.from.team !== p.team ? 1.6 : 0);
     const d = hypot(p.x - b.x, p.y - b.y);
     if (d > reach || d >= bd) continue;
     if (e.pass && e.pass.from.team !== p.team && !hands && b.speed > 8) {
-      // パスカット：1本のパスにつき1回だけ判定
       if (p.checked === e.kickId) continue;
       p.checked = e.kickId;
       const chance = clamp(0.3 + (p.a.def - 55) * 0.009 + (p.tr.cut ?? 0) - (b.speed - 13) * 0.022 - (d - 0.4) * 0.3, 0.08, 0.92);
@@ -17555,19 +15691,16 @@ function resolveBall(e, dt) {
   if (best) control(e, best);
 }
 
-/** ボールを収める */
 function control(e, p) {
   const b = e.ball;
   const sp = b.speed;
   const hands = p.pos === 'GK' && e.inOwnBox(p);
   if (settlePass(e, p)) return;
   if (p === e.user && userKick(e, p, true)) return;
-  // ボールの来た側の足で止める。逆足や、体から遠い足で止めるほど、わずかに大きくなりやすい
   const shoe = hands ? null : chooseFoot(e, p, p.face, { first: true });
   const easy = p === e.user ? 0.07 * e.difficulty.assist : 0;
   const ok = hands ? 0.985 : clamp(1.077 - sp * 0.0125 + (p.a.dri - 62) * 0.0045 - pressureOn(e, p) * 0.06 - shoe.trap + easy, 0.6, 0.995);
   if (!e.rng.chance(ok)) {
-    // トラップが大きくなる
     const a = Math.atan2(b.vy, b.vx) + e.rng.range(-0.8, 0.8);
     const v = e.rng.range(3.5, 6);
     b.vx = Math.cos(a) * v; b.vy = Math.sin(a) * v; b.vz = 0; b.z = 0; b.curl = 0;
@@ -17588,14 +15721,12 @@ function callOffside(e, p) {
   return true;
 }
 
-/** 再開で蹴った本人が、ほかの誰も触っていないボールに触ろうとしているか */
 const barred = (e, p) => e.bar === p && e.last === p;
 
-/** パスの成否・オフサイドを確定する。反則で止まったら true */
 function settlePass(e, p) {
   const rb = e.rebound;
   e.rebound = null;
-  if (rb && p.team === rb.team && rb.offs.has(p)) return callOffside(e, p); // パスもシュートのこぼれ球も、位置は蹴った瞬間で見る
+  if (rb && p.team === rb.team && rb.offs.has(p)) return callOffside(e, p);
   const ps = e.pass;
   if (!ps || ps.done) return false;
   ps.done = true;
@@ -17615,7 +15746,7 @@ function gain(e, p) {
   if (p.pos !== 'GK') {
     const { foot } = chooseFoot(e, p, p.face, { first: true });
     p.trap = { t: 0, dur: 0.26, foot };
-    p.side = sideOf(foot) * 0.8; // 止めた足の側から持ち始める
+    p.side = sideOf(foot) * 0.8;
   }
   e.owner = p;
   e.last = p;
@@ -17624,19 +15755,18 @@ function gain(e, p) {
   e.rebound = null;
   e.deflect = null;
   p.hold = 0;
-  if (p.pos === 'GK') p.grip = e.inOwnBox(p) && !(p.recv && p.recv.t > 4.5); // エリアの中なら手で持つ。味方のパスを受けたときは、手を使えない
+  if (p.pos === 'GK') p.grip = e.inOwnBox(p) && !(p.recv && p.recv.t > 4.5);
   p.run = null;
   p.beaten.clear();
   e.aim = null;
   e.knock = null;
   e.ball.flight = null;
-  for (const q of e.players) { q.front = false; q.dive = null; if (q.team !== p.team) q.recv = null; } // 相手に渡ったら、その前のパスはもうアシストにならない
+  for (const q of e.players) { q.front = false; q.dive = null; if (q.team !== p.team) q.recv = null; }
   if (e.pass?.done) e.pass = null;
   if (p === e.user) e.emit('userBall', { from: p.recv?.from ?? null });
   else if (p.pos === 'GK') e.emit('gkBall', { by: p });
 }
 
-// ---- 空中戦 ------------------------------------------------------------
 
 function aerial(e) {
   const b = e.ball;
@@ -17681,9 +15811,7 @@ function aerial(e) {
   return true;
 }
 
-// ---- シュートへの対応 --------------------------------------------------
 
-/** いまの軌道のまま飛べば、ゴールの枠に入るか */
 function onFrame(b) {
   let p = { x: b.x, y: b.y, z: b.z };
   for (let t = 0.05; t < 2.5; t += 0.05) {
@@ -17700,7 +15828,6 @@ function onFrame(b) {
 function shotContact(e) {
   const b = e.ball;
   const s = e.shot;
-  // 守備側のブロック
   if (b.z < 2.2 && s.t > 0.03 && !s.pk) {
     for (const p of e.foes(s.by)) {
       if (p.pos === 'GK' || p.down > 0 || p.checked === s.id) continue;
@@ -17738,7 +15865,6 @@ function shotContact(e) {
     if (hold) { gk.x = b.x; gain(e, gk); gk.dive = null; return true; }
     const side = Math.sign(b.x) || (e.rng.chance(0.5) ? 1 : -1);
     if (e.rng.chance(0.66)) {
-      // 枠の外へかき出す：ポストの外側を通ってコーナーキックになる
       const vy = e.rng.range(6, 10);
       const time = Math.max(0.08, (P.HL - Math.abs(b.y)) / vy);
       b.vx = clamp((side * e.rng.range(4.4, 7.5) - b.x) / time, -24, 24);
@@ -17755,9 +15881,7 @@ function shotContact(e) {
   return false;
 }
 
-// ---- 1対1 --------------------------------------------------------------
 
-/** 保持者のまわりで、抜いた・抜かれたを見る */
 function duel(e) {
   const o = e.owner;
   const fx = Math.cos(o.face);
@@ -17769,7 +15893,7 @@ function duel(e) {
     const r = hypot(dx, dy);
     if (r > 3.4) { d.front = false; continue; }
     const ahead = dx * fx + dy * fy;
-    if (hasRead(e, d, o)) d.front = false; // 読んでついてきている相手は、体の向きが変わっただけでは抜いたことにならない
+    if (hasRead(e, d, o)) d.front = false;
     else if (ahead > 0.8 && r < 2.6) d.front = true;
     else if (d.front && ahead < -0.5 && hypot(o.vx, o.vy) > 3.5 && !o.beaten.has(d)) {
       d.front = false;
@@ -17777,7 +15901,6 @@ function duel(e) {
     }
     if (d.slide > 0 && r < 1.45) { d.slide = 0; d.down = 0.5; tackle(e, d, o, 'slide'); return; }
   }
-  // GKの飛び出し
   const gk = e.keeper(1 - o.team);
   const mine = gk === goalieOf(e);
   if (!gk.off && gk.tackleCd <= 0 && gk.down <= 0 && e.inOwnBox(gk) && dist(gk, o) < (mine ? (e.rush ? 1.9 : 1.2) : 1.7)) {
@@ -17788,7 +15911,6 @@ function duel(e) {
   }
 }
 
-/** d が、いまの o のフェイントを読んでいるか（technical.js の readBy） */
 const hasRead = (e, d, o) => d.read?.on === o && d.read.until > e.time;
 
 function beat(e, o, d) {
@@ -17797,19 +15919,18 @@ function beat(e, o, d) {
   e.emit('beat', { by: o, on: d });
 }
 
-/** タックル。kind: 'stand' | 'slide' */
 function tackle(e, d, o, kind) {
-  if (e.owner !== o || e.restart || o.grip) return false; // GKが手で持っている球は奪えない
+  if (e.owner !== o || e.restart || o.grip) return false;
   d.tackleCd = kind === 'slide' ? 1.2 : 0.75;
   const user = o === e.user;
   const toO = Math.atan2(o.y - d.y, o.x - d.x);
-  const behind = Math.abs(angDiff(toO, o.face)) < 1.0; // 進行方向と同じ向きから来た＝背後
+  const behind = Math.abs(angDiff(toO, o.face)) < 1.0;
   let p = 0.5 + (d.a.def - o.a.dri) * 0.0085 + (d.a.phy - o.a.phy) * 0.003 + (d.tr.tackle ?? 0) - (o.tr.keep ?? 0);
-  if (o.turn > 0) p -= 0.26; // 切り返しの瞬間は奪われにくい
+  if (o.turn > 0) p -= 0.26;
   if (behind) p -= 0.14;
-  if (user && e.close) p -= 0.07; // 細かいタッチで運んでいる間は奪われにくい
+  if (user && e.close) p -= 0.07;
   if (kind === 'slide') p += 0.1;
-  if (hasRead(e, d, o)) p += 0.14; // フェイントを読んだ直後は奪いやすい
+  if (hasRead(e, d, o)) p += 0.14;
   if (d === e.user) p += 0.16 * e.difficulty.assist;
   if (user) p *= e.difficulty.oppTackle;
   const won = e.rng.chance(clamp(p, 0.06, 0.88));
@@ -17863,62 +15984,43 @@ function foul(e, d, o, kind, behind) {
 
 'js/match/saving.js': ($out) => {
 Object.assign($out, { keeperSpec, reachAt, timeFor, handAt, judge, holdChance, hardness, aimError, planDive, leapAt });
-// セーブの計算。どこへ、いつ跳んだかと、GKの能力だけで、手がボールに届いたかを決める。
-// 試合（goalie.js）と特訓（drill/rules.js）が同じ計算を使うので、練習で覚えた間合いがそのまま試合で通じる。画面にもエンジンにも触れない。
-//
-//   横の位置は「GKの体の中心から何m右か」、高さは芝からのm、時間は秒。
 const { clamp, hypot, lerp, segDist } = $use('js/core/util.js');
 
-/** 試合用の守備力しか分からないGK（AIや古いデータ）を、GKの6能力（1〜99。sav=セービング ref=反応速度 cat=キャッチング air=ハイボール one=1対1 kic=キック）に読みかえる */
 const plainKeeper = (def) => Object.freeze({ sav: def, ref: def, cat: def, air: def, one: def, kic: def - 6 });
 
-/** 立ったまま手が届く横の幅、体の中心の高さ、いちばん高く届く所 */
 const BODY = Object.freeze({ arm: 0.5, mid: 1.05, top: 2.62 });
 
-/**
- * 能力から決まる、そのGKの跳び方。
- * @param g {sav, ref, cat, air, one, kic}  @param tr 特長（quick=動きだしの速さ grip=つかめる速さ m/s）  @param help 操作の助け（1＝ふつう。大きいほど届きやすい）
- */
 function keeperSpec(g, help = 1, tr = {}) {
   return {
-    lag: clamp(0.125 - g.ref * 0.0009, 0.035, 0.09) / Math.sqrt(help) * (1 - (tr.quick ?? 0)), // 体が動きだすまで
-    push: (4.05 + g.sav * 0.02) * (0.76 + 0.24 * help), // 横へ跳ぶ速さ m/s
-    far: 2.42 + g.sav * 0.0085, // 手の先が届く限界
-    hand: (0.27 + g.sav * 0.0008 + g.cat * 0.0006) * (0.6 + 0.4 * help), // 手の広さ（この半径に入れば触れる）
-    grip: 17.5 + g.cat * 0.105 + (tr.grip ?? 0), // これより速い球はつかみきれない m/s
+    lag: clamp(0.125 - g.ref * 0.0009, 0.035, 0.09) / Math.sqrt(help) * (1 - (tr.quick ?? 0)),
+    push: (4.05 + g.sav * 0.02) * (0.76 + 0.24 * help),
+    far: 2.42 + g.sav * 0.0085,
+    hand: (0.27 + g.sav * 0.0008 + g.cat * 0.0006) * (0.6 + 0.4 * help),
+    grip: 17.5 + g.cat * 0.105 + (tr.grip ?? 0),
     cat: g.cat, one: g.one,
-    float: 0.5, // 手がいちばん伸びたまま、宙にいられる時間
+    float: 0.5,
   };
 }
 
-/** 跳んでから t 秒後に、手の先が体の中心から何m先にあるか */
 function reachAt(spec, t) {
   const m = Math.max(0, t - spec.lag);
   return Math.min(spec.far, BODY.arm + 0.5 * clamp(m / 0.22, 0, 1) + spec.push * m);
 }
 
-/** 横に d m 離れた球へ、手が届くまでにかかる時間 */
 function timeFor(spec, d) {
   const need = Math.min(Math.abs(d), spec.far);
   for (let t = 0; t < 1.2; t += 0.01) if (reachAt(spec, t) >= need) return t;
   return 1.2;
 }
 
-/** 跳びはじめて t 秒後の、手の先の位置（to=ねらった場所 {x, z}） */
 function handAt(spec, to, t) {
   const side = Math.sign(to.x) || 1;
   const x = side * Math.min(Math.abs(to.x), reachAt(spec, t));
   const k = clamp((t - spec.lag) / 0.24, 0, 1);
-  const late = t - spec.lag - 0.24 - spec.float; // 早く跳びすぎると、手が落ちてくる
+  const late = t - spec.lag - 0.24 - spec.float;
   return { x, z: Math.max(0.18, lerp(BODY.mid, clamp(to.z, 0.15, 2.5), k) - Math.max(0, late) * 3.4) };
 }
 
-/**
- * ボールがGKの横を通る瞬間に、手や体が触れたか。
- * @param ball {x, z, v} 体の中心からの横の位置、高さ、速さ
- * @param move null=何もしていない / {kind:'stand'} 正面で構える / {kind:'block', t} 面を広げて詰める / {kind:'dive', x, z, t} 跳んだ（t=跳んでからの秒数）
- * @returns {{touch:boolean, tip:boolean, clean:number, stretch:number, gap:number, hand:{x, z}}}
- */
 function judge(spec, ball, move) {
   const { x, z } = ball;
   if (move?.kind !== 'dive') {
@@ -17927,29 +16029,24 @@ function judge(spec, ball, move) {
     const gap = Math.max(0, Math.abs(x) - wide) + Math.max(0, z - tall);
     return { touch: gap <= 0, tip: gap > 0 && gap < 0.1, clean: clamp(1.1 - Math.abs(x) / wide, 0.1, 1), stretch: clamp(Math.abs(x) / wide, 0, 1) * 0.5, gap, hand: { x: clamp(x, -wide, wide), z: Math.min(z, tall) } };
   }
-  // 跳びはじめは、まだ体が正面に残っている
   if (move.t < spec.lag + 0.2 && Math.abs(x) < 0.36 && z < 1.95) return { touch: true, tip: false, clean: 0.45, stretch: 0.1, gap: 0, hand: { x, z } };
   const hand = handAt(spec, move, move.t);
   const side = Math.sign(move.x) || 1;
-  // 手の先から肩までの線。この線に近い所を通れば、腕か体に当たる
   const root = { x: hand.x - side * Math.min(1.05, Math.abs(hand.x) + 0.15), z: lerp(hand.z, 0.85, 0.4) };
   const { d } = segDist(x, z, root.x, root.z, hand.x, hand.z);
   const gap = d - spec.hand;
   return { touch: gap <= 0, tip: gap > 0 && gap < 0.13, clean: clamp(1 - d / spec.hand, 0, 1), stretch: clamp((Math.abs(hand.x) - 0.6) / (spec.far - 0.6), 0, 1), gap, hand };
 }
 
-/** 触れた球をつかめる見こみ 0〜1 */
 function holdChance(spec, hit, v) {
   return clamp(0.42 + hit.clean * 0.62 - Math.max(0, v - spec.grip + 4) * 0.055 - hit.stretch * 0.26, 0.03, 0.97);
 }
 
-/** その球の止めにくさ 0〜1。d=体の中心からの距離、t=打たれてから届くまでの秒数 */
 function hardness(d, z, v, t) {
   const far = clamp((d - 0.4) / 2.5, 0, 1);
   return clamp(far * 0.62 + clamp((v - 17) / 13, 0, 1) * 0.2 + clamp((0.62 - t) / 0.42, 0, 1) * 0.3 + (z > 1.75 || z < 0.3 ? 0.1 : 0), 0, 1);
 }
 
-/** フリックの向きと、ボールが通る場所の向きのずれ（rad）。体の中心より上が＋ */
 function aimError(cmd, x, z) {
   const l = hypot(cmd.x, cmd.z);
   const m = hypot(x, z - BODY.mid);
@@ -17957,21 +16054,14 @@ function aimError(cmd, x, z) {
   return Math.acos(clamp((cmd.x * x + cmd.z * (z - BODY.mid)) / (l * m), -1, 1));
 }
 
-/** テクニカル操作で、指した場所のずれを「惜しい」とみなす距離（m） */
 const NEAR = 1.3;
 
-/**
- * 跳ぶ指示を、体の動きに直す。
- * 簡単操作は、向きさえ合っていれば手はボールへ伸びる（遅れると届かない）。テクニカル操作は、指した場所へそのまま手を伸ばす。
- * @param a {x, z} 体の中心から見た向き（m）  @param ball {x, z} ボールが通る場所  @param o {tech, assist: 難しさごとの助け, keen: 簡単操作で、向きのずれをどこまで大目に見るか（rad）}
- * @returns {{kind:'stand'|'dive', x:number, z:number}}
- */
 function planDive(a, ball, { tech = false, assist = 1, keen = 1 } = {}) {
   let x; let z;
   if (tech) {
     x = clamp(a.x, -3.2, 3.2); z = clamp(BODY.mid + a.z, 0.15, 2.5);
     const off = hypot(x - ball.x, z - ball.z);
-    if (off < NEAR) { const k = Math.min(0.75, 0.5 * assist * (1 - (off / NEAR) * 0.45)); x += (ball.x - x) * k; z += (ball.z - z) * k; } // 惜しいずれは、手が球を追って直す
+    if (off < NEAR) { const k = Math.min(0.75, 0.5 * assist * (1 - (off / NEAR) * 0.45)); x += (ball.x - x) * k; z += (ball.z - z) * k; }
   } else {
     const push = hypot(a.x, a.z);
     const err = aimError(a, ball.x, ball.z);
@@ -17982,10 +16072,6 @@ function planDive(a, ball, { tech = false, assist = 1, keen = 1 } = {}) {
   return { kind: Math.abs(x) < 0.34 && z < 2.1 && z > 0.35 ? 'stand' : 'dive', x, z };
 }
 
-/**
- * 跳びはじめて t 秒後の、体の位置と姿勢。
- * @param c planDive の返り値  @returns {{k:number, side:number, big:boolean, shift:number}} k=伸びきるまで0〜1、shift=体が横へ動いた距離（m）
- */
 function leapAt(spec, c, t) {
   const side = Math.sign(c.x) || 1;
   const k = clamp((t - spec.lag) / 0.27, 0, 1);
@@ -17994,21 +16080,12 @@ function leapAt(spec, c, t) {
   return { k, side, big, shift: side * Math.max(0, hand - (big ? 1.0 : 0.62) * k - (1 - k) * BODY.arm) };
 }
 
-/** いま跳べばちょうど届くか 0〜1。left=届くまでの残り秒数、d=体の中心からの横の距離 */
 const ripeAt = (spec, left, d) => clamp(1 - Math.abs(left - timeFor(spec, d)) / 0.25, 0, 1);
 Object.assign($out, { plainKeeper, BODY, ripeAt });
 },
 
 'js/match/goalie.js': ($out) => {
 Object.assign($out, { goalieOf, goalieStep, smotherChance, claimOf, claimBall, outlet, feedPlan, startCounter, penaltyAim, isSolo, dangerOf });
-// GKを操作するときの試合。立ち位置、飛び出し、セーブ、配球と、いまがピンチかどうかの見きわめ。
-// 自分がGKのときだけ使われるので、フィールドの選手で遊ぶ試合の計算と乱数の順番には影響しない。
-//
-// e.input.actions に積まれる指示：
-//   {type:'save', x, z, tap}  打たれた球へ跳ぶ（x=右へ何m、z=体の中心より何m上。tap=タップだけ）
-//   {type:'rush'}             前へ出る・もう一度で戻る（こぼれ球、1対1、クロスで、行き先は自動で決まる）
-//   {type:'throw'|'punt', x, y, hold}  手で投げる・パントで大きく蹴る（x,y=向き）
-//   {type:'flick', x, y, power} / {type:'tap'}  簡単操作のはじく・タップ（場面で働きが変わる）
 const { angDiff, clamp, dist, hypot, lerp } = $use('js/core/util.js');
 const { P, PHY } = $use('js/match/constants.js');
 const { advance } = $use('js/match/ball.js');
@@ -18019,28 +16096,23 @@ const { striding } = $use('js/match/runup.js');
 const { restartKickBy } = $use('js/match/user.js');
 const { hardness, holdChance, judge, keeperSpec, leapAt, plainKeeper, planDive, ripeAt } = $use('js/match/saving.js');
 
-const RUSH_FROM = 38; // ボールがゴールラインからこの距離（m）より近いときだけ、飛び出せる
-const HOLD_MAX = 6; // 手で持っていられる時間（競技規則は8秒）。過ぎたら味方へ配る
-const TOSS = Object.freeze({ throw: 0.3, punt: 0.36, roll: 0.22 }); // 振りかぶってから手を離れるまで
-const LEAVE = Object.freeze({ throw: 1.9, punt: 0.45, roll: 0.15 }); // 離れるときのボールの高さ
+const RUSH_FROM = 38;
+const HOLD_MAX = 6;
+const TOSS = Object.freeze({ throw: 0.3, punt: 0.36, roll: 0.22 });
+const LEAVE = Object.freeze({ throw: 1.9, punt: 0.45, roll: 0.15 });
 
-/** 操作しているGK（いなければ null） */
 function goalieOf(e) { return e.user?.pos === 'GK' && !e.auto ? e.user : null; }
 
-/** そのGKの、自分のゴールラインの y */
 const lineOf = (p) => -p.dir * P.HL;
 
 const skills = (p) => p.gk ?? plainKeeper(p.a.def);
 
-/** 試合の長さと難しさに応じた助け（1がふつう） */
 const helpOf = (e) => clamp(1 + (e.difficulty.assist - 1) * 0.5 + (e.tech ? 0.17 : 0.22) + (0.9 - e.finish) * 0.35, 0.7, 1.5);
 
-// ---- 毎ステップ ------------------------------------------------------------
 
 function goalieStep(e, p, dt) {
   const acts = e.input.actions;
-  // クロスの処理と、手を離れたあとの振り切り（見た目のための時間）
-  if (p.dive?.kami && !e.shot?.save?.read) { if (p.dive.big) p.down = 0.5; p.dive = null; } // 枠に当たるなどして、そのシュートが終わった。跳んだ姿勢のまま固まらない
+  if (p.dive?.kami && !e.shot?.save?.read) { if (p.dive.big) p.down = 0.5; p.dive = null; }
   if (p.claim && (p.claim.t += dt) >= p.claim.dur) p.claim = null;
   if (p.sent && (p.sent.t += dt) >= p.sent.dur) p.sent = null;
   if (e.auto) { acts.length = 0; p.toss = null; e.rush = null; return; }
@@ -18052,7 +16124,7 @@ function goalieStep(e, p, dt) {
   if (p.toss) { release(e, p, dt); return; }
   watchFeed(e, p);
   if (e.owner === p) {
-    if (e.rush) { // 飛び出して、相手より先に触った
+    if (e.rush) {
       e.rush = null;
       if (p.hold < 0.1 && e.active(1 - p.team).some((q) => dist(q, p) < 13)) { e.mark(p, 'rush'); e.emit('sweep', { by: p }); }
     }
@@ -18066,22 +16138,11 @@ function goalieStep(e, p, dt) {
   stand(e, p, dt);
 }
 
-/** 簡単操作で、なぞって基本の立ち位置からずらせる幅（m）。横は、逆側を打たれても手が届く範囲まで */
 const LEAN = Object.freeze({ side: 1.2, out: 4.5, back: 1.8 });
-/** テクニカル操作で歩ける範囲（m）。side=ゴールの近くでの横、out=前 */
 const ROAM = Object.freeze({ side: 3.3, out: 15 });
-/** テクニカル操作で指を離してから、自動で立ち位置へ戻り始めるまで（秒） */
 const BACK = 0.28;
-/**
- * テクニカル操作の足さばき。step=横へ細かく動く速さの上限（m/s）、sharp=踏み出しと急ブレーキの鋭さ（ふつうの走りの何倍か）、
- * free=よい立ち位置からここまでは自由に動ける横のずれ（m）、heavy=そこからさらに離れるほど足が重くなる幅（m）、out=前へ出たときの同じ境目（m）
- */
 const FEET = Object.freeze({ step: 4.6, sharp: 2.3, free: 0.9, heavy: 1.2, out: 3 });
 
-/**
- * 立ち位置。指を触れていなければ、ボールとゴールを結ぶ線の上へ自動で寄る（「完全マニュアル」のときは、敵陣にボールがある間だけ）。
- * 簡単操作でなぞると、その場所から少しだけずらす。テクニカル操作は自分で動かす（よい立ち位置へ向かう足は速く、離れていく足は重い）。
- */
 function stand(e, p, dt) {
   const m = e.input.move;
   const l = m ? hypot(m.x, m.y) : 0;
@@ -18098,7 +16159,6 @@ function stand(e, p, dt) {
   if (m) {
     e.rest = 0;
     if (l > 0.12) {
-      // 向かう先は自由。ただし、ゴールの近くではポストの外へ、ふだんはエリアの外へは行きすぎない（そこへ出るのは「飛び出す」）
       const out = clamp((p.y + (m.y / l) * 4 - lineOf(p)) * p.dir, 0.3, Math.max(ROAM.out, (p.y - lineOf(p)) * p.dir));
       const side = ROAM.side + Math.max(0, out - 5.5) * 1.5;
       p.tx = clamp(p.x + (m.x / l) * 4, -side, side); p.ty = lineOf(p) + out * p.dir;
@@ -18112,25 +16172,23 @@ function stand(e, p, dt) {
   if (far || e.rest > wait) { keeperShape(e, p, e.teams[p.team], { sweep: !e.tech && !e.pass?.loft }); } else { p.tx = p.x; p.ty = p.y; p.pace = 0; }
 }
 
-/** テクニカル操作の歩く速さ（全力を1とした割合）。倒しかげんがそのまま歩幅になり、よい立ち位置へ戻る向きには全力で走れる */
 function footwork(e, p, m, l) {
   const top = e.topSpeed(p);
   const s = keeperSpot(e, p);
   const [ux, uy] = [m.x / l, m.y / l];
   const [dx, dy] = [s.x - p.x, s.y - p.y];
   const d = hypot(dx, dy);
-  const home = d > 0.6 ? (ux * dx + uy * dy) / d : 0; // 1＝よい立ち位置へまっすぐ戻る
-  const across = Math.min(1, FEET.step / top); // 横へは、すぐ止まれるステップで動く
+  const home = d > 0.6 ? (ux * dx + uy * dy) / d : 0;
+  const across = Math.min(1, FEET.step / top);
   const full = Math.abs(ux) > 0.75 ? lerp(across, 1, clamp(home * 1.4, 0, 1)) : 1;
   let v = full * (l > 0.86 ? 1 : 0.16 + 0.74 * l * l + 0.1 * l);
-  const wide = (p.x - s.x) * Math.sign(ux) - FEET.free; // 横へ離れすぎ
-  const fore = (p.y - s.y) * p.dir - FEET.out; // 前へ出すぎ
+  const wide = (p.x - s.x) * Math.sign(ux) - FEET.free;
+  const fore = (p.y - s.y) * p.dir - FEET.out;
   if (wide > 0) v *= lerp(1, clamp(1 - wide / FEET.heavy, 0.12, 1), Math.abs(ux));
   if (fore > 0 && uy * p.dir > 0) v *= lerp(1, clamp(1 - fore / 5, 0.25, 1), Math.abs(uy));
   return v;
 }
 
-// ---- 前へ出る --------------------------------------------------------------
 
 function rush(e, p, dt) {
   const r = e.rush;
@@ -18139,26 +16197,23 @@ function rush(e, p, dt) {
   const out = (p.y - lineOf(p)) * p.dir;
   if ((o && o.team === p.team) || r.t > 4 || out > 30 || (e.ball.y - lineOf(p)) * p.dir > 40) { e.rush = null; return; }
   const m = e.input.move;
-  if (m && hypot(m.x, m.y) > 0.5 && r.t > 0.25) { e.rush = null; return; } // スティックを倒したら、自分で動かす
+  if (m && hypot(m.x, m.y) > 0.5 && r.t > 0.25) { e.rush = null; return; }
   const to = o ? { x: o.x + o.vx * 0.16, y: o.y + o.vy * 0.16 } : p.meet ?? e.ball;
   p.tx = to.x; p.ty = to.y; p.pace = 1;
-  p.burst = Math.max(p.burst, 0.05); // 思い切って出るぶん、ふだんより速い
+  p.burst = Math.max(p.burst, 0.05);
   p.pace = 1 + (p.tr.sweep ?? 0);
 }
 
-/** 1対1で足もとへ飛びこんで奪える見こみ */
 function smotherChance(e, gk, o) {
   const g = skills(gk);
   return clamp(0.52 + (g.one - o.a.dri) * 0.0085 - (o.turn > 0 ? 0.16 : 0) - (o.tr.keep ?? 0) + (e.rush ? 0.08 : -0.1) + (gk.tr.solo ?? 0) + (e.difficulty.assist - 1) * 0.3, 0.12, 0.9);
 }
 
-/** クロスや浮き球に、手が届く距離と、競り合いの強さの上乗せ */
 function claimOf(e, gk) {
   const g = skills(gk);
   return e.rush ? { reach: 1.75 + g.air * 0.006 + (gk.tr.claim ?? 0), edge: 20 + g.air * 0.3 } : { reach: 1.05, edge: 14 + g.air * 0.12 };
 }
 
-/** 競り勝った高い球を、つかむか、はじき返すか。つかんだら true */
 function claimBall(e, gk) {
   const g = skills(gk);
   const b = e.ball;
@@ -18182,7 +16237,6 @@ function claimBall(e, gk) {
   return true;
 }
 
-// ---- 指示 ------------------------------------------------------------------
 
 function command(e, p, a) {
   if (a.type === 'save') {
@@ -18202,16 +16256,13 @@ function command(e, p, a) {
   }
 }
 
-/** PKで、蹴られる前に山を張る。早く決めすぎると、キッカーに見られて逆へ蹴られる */
 function guess(e, a) {
   if (e.guess) return;
   e.guess = { x: a.x, z: a.z, tap: a.tap, at: e.restart.t };
   e.emit('guess', {});
 }
 
-// ---- 配球 ------------------------------------------------------------------
 
-/** ボールを持っている間。手で持っているか、足もとか（味方のパスを受けたときは、手を使えない） */
 function hands(e, p, dt) {
   const m = e.input.move;
   const l = m ? hypot(m.x, m.y) : 0;
@@ -18225,7 +16276,7 @@ function hands(e, p, dt) {
 
 function deliver(e, p, a) {
   if (p.toss) return;
-  if (e.restart) { // ゴールキックとフリーキック
+  if (e.restart) {
     if (e.restart.t < 0.15) return;
     const kick = a.type === 'throw' ? { type: 'flick', x: a.x, y: a.y, power: 0.25 } : a.type === 'punt' ? { type: 'flick', x: a.x, y: a.y, power: 0.72 + 0.28 * (a.hold ?? 0) } : a;
     if (kick.type === 'flick' && !kick.x && !kick.y) kick.y = p.dir;
@@ -18246,7 +16297,6 @@ function deliver(e, p, a) {
   if (a.type === 'flick') punt(e, p, d, clamp((a.power - 0.5) * 2, 0, 1));
 }
 
-/** その向きにいる、いちばん渡しやすい味方。前を向いて走っている選手を優先する */
 function outlet(e, p, d) {
   const ang = Math.atan2(d.y, d.x);
   const offs = offsidePlayers(e, p);
@@ -18280,7 +16330,6 @@ function throwTo(e, p, to) {
   p.face = Math.atan2(y - p.y, x - p.x);
 }
 
-/** パントの落ちる所と、そこへ走る味方 */
 function puntTo(e, p, d, power) {
   const g = skills(p);
   const r = 32 + power * (12 + g.kic * 0.09) + (p.tr.feed ?? 0) * 6;
@@ -18290,10 +16339,6 @@ function puntTo(e, p, d, power) {
   return { spot, q };
 }
 
-/**
- * いま指を離したら、だれのところへ飛ぶか（案内用）。試合の状態は変えない
- * @param f {kind:'throw'|'punt', x, y, hold}  @returns {x, y, q} 落ちる所と、受け手（いなければ null）
- */
 function feedPlan(e, p, f) {
   const l = hypot(f.x, f.y);
   const d = l > 0.05 ? { x: f.x / l, y: f.y / l } : null;
@@ -18314,7 +16359,6 @@ function punt(e, p, d, power) {
   if (p.grip) toss(p, 'punt', go); else go();
 }
 
-/** 振りかぶっている間。終わったら手を離れる */
 function release(e, p, dt) {
   p.tx = p.x; p.ty = p.y; p.pace = 0;
   if (e.owner !== p) { p.toss = null; return; }
@@ -18324,7 +16368,6 @@ function release(e, p, dt) {
   p.toss = null;
   const face = p.face;
   go();
-  // 手（パントは足の甲）の高さから飛びだす。落ちる場所は変えない
   const b = e.ball;
   b.z = LEAVE[kind];
   if (b.vz > 1) b.vz -= (b.z * PHY.G) / (2 * b.vz);
@@ -18333,45 +16376,40 @@ function release(e, p, dt) {
   e.feed = { t: e.time, x: p.x, y: p.y };
 }
 
-/** 自分の配球から、14秒以内に味方がシュートまで持ちこんだら、カウンターの起点になったと数える */
 function watchFeed(e, p) {
   if (!e.feed) return;
   const lost = (e.owner && e.owner.team !== p.team) || e.time - e.feed.t > 14;
   if (e.shot && e.shot.by.team === p.team) { e.mark(p, 'launch'); e.emit('launch', { by: p, to: e.shot.by }); e.feed = null; } else if (lost) e.feed = null;
 }
 
-/** ボールを手に収めた瞬間。足の速い味方が前へ走りだすので、すぐ配れば速攻になる */
 function startCounter(e, p) {
   const t = e.teams[p.team];
   const list = e.mates(p).filter((q) => q.line === 'FW' || q.pos === 'OMF').sort((a, b) => b.a.spd - a.a.spd).slice(0, 2);
   for (const q of list) if (!q.run) q.run = { x: clamp(q.base.x * 0.9, -26, 26), y: Math.min(30, Math.max(q.y * t.dir + 16, t.offside + 6)), t: 2.6 + (p.tr.swift ?? 0) * 2 };
 }
 
-// ---- 再開を待つ間 ------------------------------------------------------------
 
 function waitKick(e, p, dt) {
   const r = e.restart;
   e.rush = null;
-  if (r.taker === p) return; // 自分が蹴るのを待っている。時間切れは ai.js の restartKick が見る
-  if (r.type !== 'pk' || r.team === p.team) { // コーナーキックやフリーキック。決まった場所に立ち、スティックで自分の立ち位置へ動ける
+  if (r.taker === p) return;
+  if (r.type !== 'pk' || r.team === p.team) {
     const m = e.input.move;
     if (m && hypot(m.x, m.y) > 0.12) { r.stood = true; p.tx = clamp(p.x + m.x * 3, -6, 6); p.ty = lineOf(p) + clamp((p.y + m.y * 3 - lineOf(p)) * p.dir, 0.4, 9) * p.dir; p.pace = 0.7; return; }
     const s = r.stood ? null : r.plan.spots.find((k) => k[0] === p);
     if (s) { p.tx = s[1][0]; p.ty = s[1][1]; p.pace = 0.7; } else { p.tx = p.x; p.ty = p.y; p.pace = 0; }
     return;
   }
-  // PK：ラインの上を左右に動いて、キッカーを迷わせられる
   const m = e.input.move;
   p.tx = clamp(p.x + (m ? m.x * 2 : -p.x * 0.3), -1.5, 1.5); p.ty = lineOf(p) + 0.2 * p.dir; p.pace = 0.3;
   if (!r.tell) {
     const side = e.rng.chance(0.5) ? 1 : -1;
     const spot = e.rng.chance(0.14) ? 0 : side;
-    r.tell = { side: spot, look: e.rng.chance(0.68 + (p.tr.spot ?? 0)) ? spot : -spot }; // 助走の体の向きは、たいてい蹴る側を指す
+    r.tell = { side: spot, look: e.rng.chance(0.68 + (p.tr.spot ?? 0)) ? spot : -spot };
   }
   void dt;
 }
 
-/** PKの蹴る場所。山を張られたのが早ければ、逆へ変えることがある */
 function penaltyAim(e) {
   const { tell } = e.restart;
   let { side } = tell ?? { side: e.rng.chance(0.5) ? 1 : -1 };
@@ -18383,12 +16421,9 @@ function penaltyAim(e) {
   return { x: side === 0 ? e.rng.range(-0.5, 0.5) : side * e.rng.range(1.7, 3.05), z: e.rng.range(0.2, 1.75), power: e.rng.range(0.55, 0.78) };
 }
 
-// ---- セーブ ----------------------------------------------------------------
 
-/** テクニカル操作で、指を離すのがわずかに遅れても取り戻せる時間（秒）。狙って引くぶん、簡単操作より指を離すのが遅くなるため */
 const GRACE = 0.05;
 
-/** 1本のシュートへの対応。打たれた瞬間に作られ、GKの前を通りすぎるまで続く */
 class SaveRead {
   constructor(e, shot, gk) {
     this.e = e;
@@ -18408,11 +16443,10 @@ class SaveRead {
     const g = e.guess;
     e.guess = null;
     if (g) this.order(g, true);
-    else if (e.rush && this.solo) { this.cmd = { kind: 'block', at: 0 }; this.charged = true; } // 詰めている最中に打たれたら、そのまま面を広げる
+    else if (e.rush && this.solo) { this.cmd = { kind: 'block', at: 0 }; this.charged = true; }
     e.rush = null;
   }
 
-  /** いまの軌道のまま飛んで、GKの横（と、ゴールライン）を通る場所と時間 */
   #look() {
     const { e, gk } = this;
     const b = e.ball;
@@ -18435,20 +16469,14 @@ class SaveRead {
     return clamp(hardness(Math.abs(c.x - this.x0), c.z, c.v, c.t) + (this.pk ? 0.3 : 0) + (this.solo ? 0.12 : 0), 0, 1);
   }
 
-  /** ボールが届くまでの残り（秒） */
   get left() { return Math.max(0, this.cross.t - this.shot.t); }
 
-  /** 0＝打たれた瞬間、1＝届く瞬間 */
   get k() { return clamp(this.shot.t / this.total, 0, 1); }
 
-  /**
-   * 跳ぶ指示。
-   * 簡単操作は、向きさえ合っていれば手はボールへ伸びる（遅れると届かない）。テクニカル操作は、指した場所へそのまま手を伸ばす。
-   */
   order(a, early = false) {
     if (this.cmd || this.done) return;
     const { e, gk, cross } = this;
-    const at = early ? -0.08 : Math.max(0, this.shot.t - (e.tech ? GRACE : 0)); // 山を張っていたら、蹴られる直前に跳んでいる
+    const at = early ? -0.08 : Math.max(0, this.shot.t - (e.tech ? GRACE : 0));
     const dx = cross.x - gk.x;
     const push = hypot(a.x, a.z);
     if (push < 0.25) { this.cmd = this.solo ? { kind: 'block', at } : { kind: 'stand', at }; e.emit('dive', { by: gk, kind: this.cmd.kind }); return; }
@@ -18463,7 +16491,7 @@ class SaveRead {
     if (this.done) return;
     const { t } = this.shot;
     const c = this.cmd;
-    if (!c) { // 打たれてから跳ぶまで。スティックで少しだけ寄せられる。触れていなければ、球の来る側へ自分で半歩寄る
+    if (!c) {
       const m = e.input.move;
       const most = e.tech ? 0.8 : 1.1;
       const want = m ? m.x * 2.4 : clamp((this.cross.x - gk.x) * 3, -most, most);
@@ -18476,10 +16504,9 @@ class SaveRead {
     if (c.kind !== 'dive') { gk.dive = { kami: true, k: Math.min(1, since / 0.18), t: since, react: 0, time: 0.2, side: Math.sign(this.cross.x - gk.x) || 1, z: this.cross.z, big: false, x: gk.x, form: c.kind }; return; }
     const { k, side, big, shift } = leapAt(spec, c, since);
     gk.x = this.x0 + shift;
-    gk.dive = { kami: true, k, t: since, react: spec.lag, time: 0.27, side, z: c.z, big, x: gk.x, form: this.solo && !big && c.z < 1.3 ? 'block' : 'dive' }; // 1対1で体の近くを抜かれそうなときは、横に跳ばずに面を広げる
+    gk.dive = { kami: true, k, t: since, react: spec.lag, time: 0.27, side, z: c.z, big, x: gk.x, form: this.solo && !big && c.z < 1.3 ? 'block' : 'dive' };
   }
 
-  /** ボールがGKの横に来たか。触れたら true（ボールの行方はここで決める） */
   contact() {
     const { e, gk, shot, spec } = this;
     const b = e.ball;
@@ -18492,7 +16519,7 @@ class SaveRead {
     const hit = judge(spec, { x: b.x - this.x0, z: b.z, v }, move);
     this.hit = hit;
     if (hit.touch && this.charged) e.mark(gk, 'rush');
-    if (hit.tip && !hit.touch && e.rng.chance(0.55)) return this.#deflect(v, 0.25, true); // 指先でかろうじて触った
+    if (hit.tip && !hit.touch && e.rng.chance(0.55)) return this.#deflect(v, 0.25, true);
     if (!hit.touch) { e.emit('beaten', { by: gk, gap: hit.gap, late: Boolean(move) && move.kind === 'dive' && Math.abs(hit.hand.x) < Math.abs(move.x) - 0.1, none: !move, on: this.on }); return false; }
     if (e.rng.chance(holdChance(spec, hit, v))) return this.#catch(v);
     return this.#deflect(v, hit.clean, false);
@@ -18522,14 +16549,13 @@ class SaveRead {
     return true;
   }
 
-  /** はじいた球の行方。きれいに当てるほど、ゴールから遠い安全な所へ飛ぶ */
   #deflect(v, clean, tip) {
     const { e, gk, shot } = this;
     const b = e.ball;
     const dir = -gk.dir;
-    if (tip && this.on && e.rng.chance(0.4)) { // 触ったが、勢いに負けてそのまま入る
+    if (tip && this.on && e.rng.chance(0.4)) {
       b.vx *= 0.94; b.vy *= 0.88; b.vz += e.rng.range(-0.3, 0.6);
-      e.last = gk; // 枠を外れたら、コーナーキックになる
+      e.last = gk;
       e.emit('tip', { by: gk, from: shot.by });
       return false;
     }
@@ -18539,7 +16565,6 @@ class SaveRead {
     const side = Math.sign(b.x - this.x0) || Math.sign(b.x) || 1;
     const gap = Math.max(0.1, P.HL - Math.abs(b.y));
     if (Math.abs(b.x) > 1.9 || tip || (this.cmd?.kind === 'dive' && clean > 0.35 && e.rng.chance(0.7))) {
-      // 枠の外へかき出す
       const out = side * e.rng.range(4.5, 7.2);
       const time = clamp(Math.abs(out - b.x) / e.rng.range(11, 17), 0.12, 0.6);
       b.vx = (out - b.x) / time; b.vy = (dir * gap * 0.94) / time; b.vz = e.rng.range(1.5, 3.6);
@@ -18561,16 +16586,13 @@ class SaveRead {
   get big() { return this.hard > 0.6 || this.pk || this.solo; }
 }
 
-// ---- いま、GKの出番か ---------------------------------------------------------
 
-/** 相手がゴールまで、GKのほかに誰にもじゃまされずに進めるか */
 function isSolo(e, u, o) {
   const gy = lineOf(u);
   if (hypot(o.x, o.y - gy) > 40 || Math.abs(o.x) > 24) return false;
   return !e.active(u.team).some((q) => q !== u && (q.y - gy) * u.dir < (o.y - gy) * u.dir + 0.6 && Math.abs(q.x - o.x * 0.7) < 9);
 }
 
-/** GKの出番の種類。なければ null（自動で早送りしてよい） */
 function dangerOf(e, u) {
   const gy = lineOf(u);
   const set = e.restart ?? (e.phase === 'dead' ? e.dead : null);
@@ -18597,14 +16619,12 @@ function dangerOf(e, u) {
   return null;
 }
 
-/** 飛んでくる球へ、いま跳べばちょうど届くか（案内用）。0〜1 */
 const ripeness = (read) => ripeAt(read.spec, read.left, read.cross.x - read.gk.x);
 Object.assign($out, { RUSH_FROM, SaveRead, ripeness });
 },
 
 'js/match/kick.js': ($out) => {
 Object.assign($out, { pressureOn, strike, offsidePlayers, leadPoint, kickPass, kickShot, wallJump, jumpHeight, aimKeeper, openCorner, shotQuality });
-// キックの実行。AIも自分の操作も、最後は必ずここを通る。
 const { clamp, hypot, sigmoid } = $use('js/core/util.js');
 const { P, PHY, WALL } = $use('js/match/constants.js');
 const { advance, bendTo, clearsWall, groundPass, loft } = $use('js/match/ball.js');
@@ -18612,13 +16632,11 @@ const { NO_FX } = $use('js/match/flick-kick.js');
 const { chooseFoot, useFoot } = $use('js/match/foot.js');
 const { SaveRead, goalieOf } = $use('js/match/goalie.js');
 
-/** 寄せられている度合い 0〜1 */
 function pressureOn(e, p) {
   const { d } = e.nearestFoe(p, 5);
   return clamp((4.2 - d) / 3.4, 0, 1);
 }
 
-/** 蹴った瞬間の共通処理。再開のキックだったときは、その種類を返す */
 function strike(e, p, vx, vy, vz, curl = 0) {
   const b = e.ball;
   b.flight = null;
@@ -18626,7 +16644,7 @@ function strike(e, p, vx, vy, vz, curl = 0) {
   e.last = p;
   e.poss = p.team;
   e.kickId++;
-  e.bar = e.restart ? p : null; // 再開で蹴った本人は、誰かが触るまで続けて触れない（2度触りの防止）
+  e.bar = e.restart ? p : null;
   e.rebound = null;
   e.deflect = null;
   p.kickCd = 0.42;
@@ -18643,7 +16661,6 @@ function strike(e, p, vx, vy, vz, curl = 0) {
   return null;
 }
 
-/** いま蹴られたら、オフサイドの位置にいる味方 */
 function offsidePlayers(e, p) {
   const list = new Set();
   const foe = e.active(1 - p.team).map((q) => q.y * p.dir).sort((a, b) => b - a);
@@ -18653,7 +16670,6 @@ function offsidePlayers(e, p) {
   return list;
 }
 
-/** 受け手が走り込む分を見越した到達点 */
 function leadPoint(p, q, speed, ahead = 0) {
   let t = 0.5;
   let x = q.x;
@@ -18666,9 +16682,6 @@ function leadPoint(p, q, speed, ahead = 0) {
   return { x: clamp(x, -P.HW + 1, P.HW - 1), y: clamp(y, -P.HL + 1, P.HL - 1), t };
 }
 
-/**
- * パス。opts: {to, x, y, loft:boolean, driven:0〜1, kind:'pass'|'through'|'cross'|'space'|'clear', first:ダイレクトか, curl:曲がり, lift:フリーキックの浮き球で、壁を自動で越えるか}。蹴る足は状況から決まる
- */
 function kickPass(e, p, opts) {
   const b = e.ball;
   const press = pressureOn(e, p);
@@ -18679,7 +16692,6 @@ function kickPass(e, p, opts) {
   const ang = Math.atan2(opts.y - b.y, opts.x - b.x) + e.rng.gauss(0, sd);
   const d = Math.max(3, d0 * (1 + e.rng.gauss(0, sd * 1.1)));
   const offs = e.restart && ['throw', 'goalkick', 'corner'].includes(e.restart.type) ? new Set() : offsidePlayers(e, p);
-  /** 着くまでの時間 t で飛ぶ浮き球。曲げるときは、まっすぐ蹴ったのと同じ所へ着くように向きをずらす */
   const bend = (v, vz, t) => (opts.curl ? bendTo(b, ang, v, vz, opts.curl * shoe.curl, t) : { ang, curl: 0 });
   const lob = (t) => { const l = loft(d, t); const v = Math.min(l.v, 32); return { v, vz: l.vz, ...bend(v, l.vz, t) }; };
   let ball;
@@ -18687,10 +16699,10 @@ function kickPass(e, p, opts) {
     let t = clamp(0.62 + d / 36, 0.7, 1.75) * (opts.kind === 'cross' ? 0.86 : 1);
     ball = lob(t);
     const wall = opts.lift ? (e.restart?.plan?.wall ?? []).filter((q) => !q.off) : [];
-    for (let i = 0; i < 12 && !clearsWall(b, ball, wall); i++) ball = lob(t *= 1.07); // 壁がふさいでいたら、頭を越すまで山なりにする
+    for (let i = 0; i < 12 && !clearsWall(b, ball, wall); i++) ball = lob(t *= 1.07);
   } else {
     const g = groundPass(d, 6.2 + (opts.driven ?? 0.3) * 5);
-    const v = g.v * (1 - (1 - shoe.pow) * 0.45); // 逆足のパスは、少し球足が遅い
+    const v = g.v * (1 - (1 - shoe.pow) * 0.45);
     ball = { v, vz: 0, ...bend(v, 0, g.t) };
   }
   useFoot(p, shoe, opts.loft ? 'lob' : 'pass', ball.v / 26);
@@ -18698,22 +16710,19 @@ function kickPass(e, p, opts) {
   if (kind === 'throw') b.z = 1.8;
   e.shot = null;
   e.pass = { from: p, to: opts.to ?? null, x: opts.x, y: opts.y, kind: opts.kind ?? 'pass', t: 0, id: e.kickId, y0: b.y * p.dir, done: false, loft: Boolean(opts.loft), set: kind };
-  e.rebound = { team: p.team, offs }; // 相手宛てのないボールも含め、最初に触った味方の位置を見る
+  e.rebound = { team: p.team, offs };
   if (opts.kind !== 'space' && opts.kind !== 'clear') e.mark(p, 'passTry');
   else e.pass.done = true;
   e.emit('kick', { by: p, kind: opts.kind ?? 'pass', power: ball.v / 30, to: opts.to ?? null, loft: Boolean(opts.loft) });
 }
 
-/**
- * シュート。x: ゴールライン上の狙い, z: 高さ, power 0〜1。逆足なら、精度に応じてぶれが増え、威力と曲がりが落ちる
- */
 function kickShot(e, p, opts) {
   const b = e.ball;
   const gy = e.goalY(p);
   const d = hypot(opts.x - b.x, gy - b.y);
   const press = pressureOn(e, p);
   const header = Boolean(opts.header);
-  const fx = header ? NO_FX : p.kick ?? NO_FX; // キックのスキル。フリックを使わない操作でも、同じ持ち味が出るようにする
+  const fx = header ? NO_FX : p.kick ?? NO_FX;
   const still = ['fk', 'pk'].includes(e.restart?.type) ? clamp(fx.aimHelp, 0, 1) : 0;
   const skill = p.a.sho + (p.tr.shot ?? 0) * 55 + (header ? (p.a.phy - p.a.sho) * 0.5 + (p.tr.head ?? 0) * 40 : 0);
   const power = clamp(opts.power ?? 0.7, 0.15, 1);
@@ -18729,44 +16738,39 @@ function kickShot(e, p, opts) {
   const z0 = b.z;
   const vz = (tz - z0) / t + (PHY.G * t) / 2;
   const goalie = goalieOf(e);
-  const bend = goalie && goalie.team !== p.team && !header && opts.curl === undefined && d > 13 ? e.rng.range(-0.75, 0.75) : 0; // 自分がGKのときは、曲がるシュートも飛んでくる
+  const bend = goalie && goalie.team !== p.team && !header && opts.curl === undefined && d > 13 ? e.rng.range(-0.75, 0.75) : 0;
   const curl = clamp(opts.curl ?? bend, -1, 1) * (1 + fx.curlGain) * 0.5 * shoe.curl;
   const offs = offsidePlayers(e, p);
   const wall = e.restart?.plan?.wall ?? null;
   useFoot(p, shoe, Math.abs(curl) > 0.2 ? 'curve' : 'shot', power);
-  // 曲げる分だけ、逆側へ打ち出す
   const set = strike(e, p, Math.cos(ang - curl * t * 0.5) * v, Math.sin(ang - curl * t * 0.5) * v, vz, curl);
   if (e.pass && !e.pass.done) e.pass.done = true;
   e.pass = null;
   e.mark(p, 'shot');
   if (p.recv && p.recv.from !== p) e.mark(p.recv.from, 'keyPass');
   e.shot = { by: p, t: 0, id: e.kickId, pk: set === 'pk', d, wall, sway: fx.knuckle > 0 && power >= 0.7 && Math.abs(curl) < 0.1, weak: shoe.weak && !header };
-  if (set !== 'corner') e.rebound = { team: p.team, offs }; // こぼれ球を拾ったとき用
+  if (set !== 'corner') e.rebound = { team: p.team, offs };
   if (wall) wallJump(e, wall);
   aimKeeper(e, set === 'pk', tx);
   e.emit('shot', { by: p, d, power, header, kmh: header ? null : v * 3.6, weak: shoe.weak && !header, pk: set === 'pk', user: p === e.user });
 }
 
-/** 直接フリーキックで、壁がそろって跳ぶ */
 function wallJump(e, wall) {
   for (const q of wall) if (!q.off && q.down <= 0) q.jump = e.rng.range(0.5, 0.58);
 }
 
-/** 跳んでいる選手の足の高さ（m） */
 function jumpHeight(p) { return p.jump > 0 ? Math.sin(clamp(1 - p.jump / 0.55, 0, 1) * Math.PI) * WALL.jump : 0; }
 
-/** シュートの軌道から、GKがどこへどれだけ跳ぶか、止められるかを決める */
 function aimKeeper(e, pk = false, aimX = 0) {
   const shot = e.shot;
   const gk = e.keeper(1 - shot.by.team);
   if (gk.off) return;
-  if (gk === goalieOf(e)) { shot.save = { gk, read: new SaveRead(e, shot, gk) }; return; } // 自分がGKなら、止めるのは自分
+  if (gk === goalieOf(e)) { shot.save = { gk, read: new SaveRead(e, shot, gk) }; return; }
   const s = { x: e.ball.x, y: e.ball.y, z: e.ball.z, vx: e.ball.vx, vy: e.ball.vy, vz: e.ball.vz, curl: e.ball.curl };
   const dir = shot.by.dir;
   let t = 0;
   while (t < 2.5 && s.y * dir < gk.y * dir) { advance(s, 0.02); t += 0.02; }
   if (t >= 2.5) return;
-  // ゴールラインでの位置（枠内かどうか）
   const g = { ...s };
   let tg = t;
   while (tg < 3 && g.y * dir < P.HL) { advance(g, 0.02); tg += 0.02; }
@@ -18786,7 +16790,7 @@ function aimKeeper(e, pk = false, aimX = 0) {
     const reach = Math.min(3.15, 0.62 + Math.max(0, t - react) * speed);
     const margin = reach - Math.abs(dx);
     let p = sigmoid((margin + 0.3) / 0.36) * clamp(0.96 - (v - 21) * 0.011 - (s.z > 1.85 ? 0.14 : 0) + (skill - 70) * 0.003, 0.45, 0.97);
-    if (shot.sway) p *= 0.86; // 無回転は、GKの手元で揺れる
+    if (shot.sway) p *= 0.86;
     p = 1 - (1 - p) * e.finish;
     saved = e.rng.chance(clamp(p, 0.01, 0.985));
   }
@@ -18795,7 +16799,6 @@ function aimKeeper(e, pk = false, aimX = 0) {
   shot.save = { gk, saved: saved && s.z < 2.75, t, on };
 }
 
-/** もっとも空いているゴールの隅 */
 function openCorner(e, p, rng = e.rng) {
   const gk = e.keeper(1 - p.team);
   const far = gk.off ? 0 : gk.x;
@@ -18805,7 +16808,6 @@ function openCorner(e, p, rng = e.rng) {
   return side * rng.range(2.35, 3.25);
 }
 
-/** その場からのシュートの入りやすさの目安 0〜1（AIの判断と画面の補助表示に使う） */
 function shotQuality(e, p, x = p.x, y = p.y) {
   const gy = e.goalY(p);
   const d = hypot(x, gy - y);
@@ -18824,7 +16826,6 @@ function shotQuality(e, p, x = p.x, y = p.y) {
 
 'js/match/ai.js': ($out) => {
 Object.assign($out, { passForUser, teamTick, homeSpot, chaseRun, think, keeperShape, keeperSpot, openness, laneSafety, bestPass, raceMargin, carry, longBall, warmUp, restartKick });
-// AI選手の判断。チーム全体の陣形 → 各選手の動き → ボール保持者の選択、の3段階。
 const { clamp, hypot, dist, segDist } = $use('js/core/util.js');
 const { P } = $use('js/match/constants.js');
 const { kickPass, kickShot, leadPoint, offsidePlayers, openCorner, pressureOn, shotQuality } = $use('js/match/kick.js');
@@ -18834,35 +16835,28 @@ const { RUNUPS } = $use('js/core/strike.js');
 const { paceRunUp } = $use('js/match/runup.js');
 const { goalieOf, penaltyAim } = $use('js/match/goalie.js');
 
-// 簡単操作で「呼ぶ」を押されたときの、味方の応じ方。
-// urge=通るコースがあるときの出しやすさの上乗せ、quick=持ってすぐでも出すまでの秒数、patience=ほかの選択より先に出す度合い
 const ASKED = Object.freeze({ urge: 0.5, quick: 0.12, patience: 0.2, throwIn: 0.7 });
-const GIVE_WAY = 0.9; // 自分へのパスを、味方が代わりに拾いに行くまでの余裕（秒）
-const GIVE_UP = 0.3; // 自分がパスから走り去るとき、味方が代わりに拾いに行くまでの秒数
+const GIVE_WAY = 0.9;
+const GIVE_UP = 0.3;
 
-/** いま、簡単操作の「呼ぶ」に応える所か */
 const asked = (e, p) => Boolean(e.wants?.ask) && e.wants.t > 0 && Boolean(e.user) && !e.auto && p !== e.user && p.team === e.user.team;
 
-/** 簡単操作で、自分へのパスから走り去ったところか */
 const gaveUp = (e) => !e.tech && Boolean(e.user) && e.pass?.to === e.user && e.pass.left > GIVE_UP;
 
-/** 簡単操作で、自分へ出されたパスが転がっている間か。味方は取りに行かず、道をあける。自分が走り去ったら、ふだんどおり取りに行く */
 function passForUser(e) {
   const { pass, user } = e;
   return Boolean(pass) && !pass.done && !gaveUp(e) && Boolean(user) && pass.to === user && user.pos !== 'GK' && !user.off && user.down <= 0 && !e.tech && !e.auto && !(e.idleMove === 'manual' && handsOff(e));
 }
 
-/** 呼ばれて出したパスに印を付ける。呼びかけは、応えた時点で終わる */
 function answer(e, q) { if (q === e.user && e.wants?.ask && e.pass) { e.pass.asked = true; e.wants = null; } }
 
-// ---- チーム単位（0.1秒ごと） -------------------------------------------
 
 function teamTick(e, t) {
   const b = e.ball;
   const by = b.y * t.dir;
   const have = e.poss === t.i;
   const goalie = goalieOf(e);
-  const stand = !goalie && (handsOff(e) || gaveUp(e)) ? e.user : null; // 立ち止まっている操作選手と、パスから走り去った操作選手には、追う役を割り当てない（味方が代わりに行く）
+  const stand = !goalie && (handsOff(e) || gaveUp(e)) ? e.user : null;
   const want = have ? clamp(by - 23, -34, 6) : clamp(by - 19, -42.5, -3);
   t.line += (want - t.line) * 0.22;
 
@@ -18871,7 +16865,6 @@ function teamTick(e, t) {
   t.late = t.players.reduce((n, p) => n + (p.run?.late && p.pos !== 'OMF' && !p.off ? 1 : 0), 0);
   t.runs = t.players.reduce((n, p) => n + (p.run && !p.off ? 1 : 0), 0);
 
-  // こぼれ球を追う選手：もっとも早く触れる選手
   t.chaser = null;
   if (!e.owner && e.phase === 'play' && !e.restart) {
     let best = 99;
@@ -18883,13 +16876,12 @@ function teamTick(e, t) {
       if (p === stand && !way) { p.meet = interceptOf(e, p, path); continue; }
       const r = interceptOf(e, p, path);
       p.meet = r;
-      if (p === goalie && !e.rush && (e.tech || e.pass?.loft || !e.inOwnBox(p, r.x, r.y))) continue; // 操作しているGKは、前へ出る指示があるまでゴールを空けない（簡単操作だけは、エリアの中の転がる球を自分で拾う）
+      if (p === goalie && !e.rush && (e.tech || e.pass?.loft || !e.inOwnBox(p, r.x, r.y))) continue;
       const bias = (p.pos === 'GK' ? (e.inOwnBox(p, r.x, r.y) ? 0 : 5) : 0) + (way && p !== e.user ? GIVE_WAY : 0);
       if (r.t + bias < best) { best = r.t + bias; t.chaser = p; }
     }
   }
 
-  // 守備：ボール保持者へ寄せる1人目と、背後を埋める2人目
   t.presser = null;
   t.cover = null;
   const o = e.owner;
@@ -18897,7 +16889,7 @@ function teamTick(e, t) {
     const goal = { x: 0, y: -t.dir * P.HL };
     const list = t.players.filter((p) => !p.off && p.pos !== 'GK' && p.down <= 0 && p !== stand)
       .map((p) => {
-        const behind = (p.y - o.y) * t.dir > 1.2 ? 4 : 0; // 抜かれた後の選手は優先度を下げる
+        const behind = (p.y - o.y) * t.dir > 1.2 ? 4 : 0;
         return { p, s: dist(p, o) + behind - (t.lastPress === p ? 1.4 : 0) };
       })
       .sort((x, y) => x.s - y.s);
@@ -18919,10 +16911,8 @@ function interceptOf(e, p, path) {
   return { x: clamp(end.x, -P.HW, P.HW), y: clamp(end.y, -P.HL, P.HL), t: 2.6 + hypot(end.x - p.x, end.y - p.y) / v };
 }
 
-/** 操作選手が、指を触れられずに立っているか（アシストが「オート追従」なら、AIが動かすので当てはまらない） */
 const handsOff = (e) => Boolean(e.user) && !e.auto && e.idleMove !== 'auto' && !e.input.move && !(e.press > 0);
 
-/** 自分の持ち場の目安。攻めているときは前へ、守っているときは自陣へ寄る */
 function homeSpot(e, p) {
   const t = e.teams[p.team];
   const have = e.poss === p.team;
@@ -18933,24 +16923,22 @@ function homeSpot(e, p) {
   };
 }
 
-/** 裏への走り：蹴られる前はラインを越えないように待つ */
 function chaseRun(e, p) {
   const t = e.teams[p.team];
   const limit = t.offside - 0.7;
   const waiting = e.owner && p.y * t.dir > limit - 0.2 && !e.pass;
-  const to = p.run.late ? Math.min(p.run.y, e.ball.y * t.dir + 17) : p.run.y; // 遅れて入る選手は、ボールの進み具合に合わせて上がる
+  const to = p.run.late ? Math.min(p.run.y, e.ball.y * t.dir + 17) : p.run.y;
   p.tx = p.run.x * t.dir; p.ty = (waiting ? limit : to) * t.dir; p.pace = 1;
 }
 
-// ---- 個人（0.12〜0.24秒ごと） -------------------------------------------
 
 function think(e, p) {
   if (e.phase === 'goal') { celebrate(e, p); return; }
   if (e.phase !== 'play') return;
-  if (p === e.user && !e.auto && (e.input.move || e.aim || e.idleMove !== 'auto')) return; // 操作中と、アシストを「オート追従」以外にしたときは、自分の意思だけで動く（user.js）
+  if (p === e.user && !e.auto && (e.input.move || e.aim || e.idleMove !== 'auto')) return;
   if (e.restart) { waitRestart(e, p); return; }
   if (e.owner === p) { if (p !== e.user || e.auto) carry(e, p); return; }
-  if (p === goalieOf(e)) return; // 操作しているGKの動きは goalie.js が毎ステップ決める
+  if (p === goalieOf(e)) return;
   const t = e.teams[p.team];
   if (p.pos === 'GK') { keeperShape(e, p, t); return; }
 
@@ -18974,15 +16962,12 @@ function celebrate(e, p) {
   } else { p.tx = p.x; p.ty = p.y; p.pace = 0.2; }
 }
 
-/** 再開を待つ間：決められた位置にとどまる */
 function waitRestart(e, p) {
   const s = e.restart.plan.spots.find((k) => k[0] === p);
   if (s && p !== e.restart.taker) { p.tx = s[1][0]; p.ty = s[1][1]; p.pace = 0.7; }
 }
 
-// ---- GK ----------------------------------------------------------------
 
-/** GKの立ち位置。sweep=こぼれ球を自分で拾いに出るか */
 function keeperShape(e, p, t, { sweep = true } = {}) {
   if (p.dive) return;
   const b = e.ball;
@@ -18991,7 +16976,6 @@ function keeperShape(e, p, t, { sweep = true } = {}) {
   if (sweep && !e.owner && t.chaser === p && !e.shot) { p.tx = p.meet.x; p.ty = p.meet.y; p.pace = 1; return; }
   const o = e.owner;
   if (o && o.team !== p.team && d < 17) {
-    // 1対1：間合いを詰めてコースを消す
     const alone = e.active(p.team).every((q) => q === p || segDist(q.x, q.y, o.x, o.y, 0, gy).d > 2.4);
     if (alone) { const k = clamp(d * 0.42, 1.5, 6.5); p.tx = (b.x / d) * k; p.ty = gy + ((b.y - gy) / d) * k; p.pace = 1; return; }
   }
@@ -19000,7 +16984,6 @@ function keeperShape(e, p, t, { sweep = true } = {}) {
   p.pace = d < 30 ? 0.85 : 0.55;
 }
 
-/** GKの基本の立ち位置。ボールとゴールの真ん中を結ぶ線の上で、ボールが近いほどゴールへ下がる */
 function keeperSpot(e, p) {
   const b = e.ball;
   const gy = -p.dir * P.HL;
@@ -19009,9 +16992,7 @@ function keeperSpot(e, p) {
   return { x: clamp((b.x / (d || 1)) * out * 1.25, -3.1, 3.1), y: gy + ((b.y - gy) / (d || 1)) * out };
 }
 
-// ---- 攻撃時の動き ------------------------------------------------------
 
-/** 裏へ走り出す割合。CFだけに集めると得点もCFに偏るので、外から中へ入るウイングを多めにする（自分の選手には使わない） */
 const RUN_CHANCE = Object.freeze({ CF: 0.13, LWG: 0.26, RWG: 0.26, OMF: 0.1 });
 
 function attack(e, p, t) {
@@ -19029,35 +17010,28 @@ function attack(e, p, t) {
   let pace = 0.72;
 
   if (by > 24 && Math.abs(bx) > 11 && p !== o) {
-    // サイドを崩したときのペナルティエリア侵入
     const s = Math.sign(bx);
-    const spot = { CF: [s * 2.5, 44], OMF: [-s * 2, 38], LWG: [-7.5, 43], RWG: [7.5, 43], CMF: [-s * 5, 33], DMF: [s * 4, 31] }[p.pos]; // ボランチはエリアの手前で、こぼれ球と戻しのパスを待つ
+    const spot = { CF: [s * 2.5, 44], OMF: [-s * 2, 38], LWG: [-7.5, 43], RWG: [7.5, 43], CMF: [-s * 5, 33], DMF: [s * 4, 31] }[p.pos];
     if (spot && !(Math.sign(spot[0]) === s && (p.pos === 'LWG' || p.pos === 'RWG'))) { [nx, ny] = spot; pace = 0.95; }
   } else if (by > 12 && p !== o) {
-    // 中央から崩すとき：ウイングは内側のシュート位置へ絞り、中盤はエリア手前へ押し上げる
     const s = Math.sign(p.base.x) || 1;
     const spot = { LWG: [-9.5, Math.max(ny, 38)], RWG: [9.5, Math.max(ny, 38)], OMF: [-Math.sign(bx || 1) * 5, Math.min(by + 7, 38)], CMF: [s * 6, Math.min(by - 4, 31)], DMF: [-Math.sign(bx || 1) * 4, Math.min(by - 8, 27)] }[p.pos];
     if (spot) { [nx, ny] = spot; pace = 0.9; }
   }
-  // 攻めが前へ進んでいるとき、中盤は歩かずに追いかけ、ボールより前まで出ていく。遅れると、着いたころには攻めが終わっている
   const chase = (p.pos === 'CMF' || p.pos === 'OMF') && by > -10 && py < by - 1;
   if (chase) { ny = Math.max(ny, by + 3); pace = 1; }
-  // ボランチは一歩遅れて、ボールの後ろ8mまで押し上げる
   const trail = p.pos === 'DMF' && by > -4 && py < by - 9;
   if (trail) { ny = Math.max(ny, Math.min(by - 8, 31)); pace = 1; }
   if ((p.pos === 'LSB' || p.pos === 'RSB') && p !== o) {
     const own = Math.sign(p.base.x);
     if (p.base.y > -20) {
-      // 3バックのウイングバックは、後ろに3人いるので早めに出る。サイドで幅を取り、ゴールが近づいたら中へ詰める
       if (by > -14) { ny = Math.max(ny, Math.min(by + 6, 42)); nx = own * (by > 16 && (Math.sign(bx) !== own || Math.abs(bx) < 11) ? 10.5 : 23); pace = 1; }
     } else if (by > -4 && Math.sign(bx) !== own && Math.abs(bx) > 3) {
-      // 反対サイドで攻めているとき、逆のサイドバックは内へ絞りながら上がり、クロスのこぼれと折り返しを待つ
       ny = Math.max(ny, Math.min(by + 1, 37)); nx = own * (by > 18 ? 11 : 17); pace = 1;
     }
   }
   if (o && o !== p) {
     const d = dist(o, p);
-    // 近い味方は受けられる角度を作る
     if (d < 17 && p.line !== 'DF' && !chase && !trail) {
       let best = -9;
       for (const [ox, oy] of [[0, 0], [5, 2], [-5, 2], [4, -4], [-4, -4], [0, 5]]) {
@@ -19069,12 +17043,10 @@ function attack(e, p, t) {
       nx = p.sx; ny = p.sy;
       pace = 0.8;
     }
-    // サイドバックの追い越し
     if ((p.pos === 'LSB' || p.pos === 'RSB') && by > -8 && Math.sign(bx) === Math.sign(p.base.x) && Math.abs(bx) > 8 && t.runs < 2 && e.rng.chance(0.05 + p.a.sta * 0.0005)) {
       p.run = { x: Math.sign(p.base.x) * 28, y: Math.min(46, by + 16), t: 2.4 };
     }
     if (!p.run) p.run = lateRun(e, p, t, bx, by);
-    // 裏抜け
     const free = pressureOn(e, o) < 0.55;
     const front = p.pos === 'CF' || p.pos === 'LWG' || p.pos === 'RWG' || p.pos === 'OMF';
     if (!p.run && front && free && t.runs < 2 && by > -22 && py > by - 2 && py > limit - 9 && py < limit + 0.3 && e.rng.chance(p === e.user ? 0.2 : RUN_CHANCE[p.pos])) {
@@ -19088,10 +17060,6 @@ function attack(e, p, t) {
   p.pace = chase ? 1 : far > 12 ? 0.95 : far > 5 ? pace : 0.5;
 }
 
-/**
- * 中盤とサイドバックの飛び出し。ボールが相手ゴールへ近づいたとき、守備の意識の外から遅れてゴール前へ入る。
- * 守りが空かないよう、チームで同時に2人まで
- */
 function lateRun(e, p, t, bx, by) {
   if (by < -12 || t.late >= 2) return null;
   const wide = Math.abs(bx) > 11;
@@ -19101,23 +17069,21 @@ function lateRun(e, p, t, bx, by) {
   switch (p.pos) {
     case 'OMF': return go(0.16, -side * e.rng.range(0, 6), wide ? 42.5 : 44, 2.4);
     case 'CMF': return go(0.14, (wide ? -side : own) * e.rng.range(1, 7), wide ? 40.5 : 42, 2.8);
-    case 'DMF': return by > 4 ? go(0.13, (wide ? -side : own) * e.rng.range(1, 8), wide ? 39 : 37.5, 3) : null; // ゴール前の人だかりの手前で待ち、こぼれ球と折り返しをねらう
+    case 'DMF': return by > 4 ? go(0.13, (wide ? -side : own) * e.rng.range(1, 8), wide ? 39 : 37.5, 3) : null;
     case 'LSB': case 'RSB':
-      if (own !== side && by > 14 && wide) return go(0.12, own * e.rng.range(6, 10), 43, 3.2); // 逆サイドから、ファーポストへ詰める
-      if (own === side && Math.abs(bx) > 14 && by > 0) return go(0.1, own * e.rng.range(9, 13), 43, 2.6); // 外の味方の内側を追い越す
+      if (own !== side && by > 14 && wide) return go(0.12, own * e.rng.range(6, 10), 43, 3.2);
+      if (own === side && Math.abs(bx) > 14 && by > 0) return go(0.1, own * e.rng.range(9, 13), 43, 2.6);
       return null;
     default: return null;
   }
 }
 
-/** その地点の空き具合 0〜1 */
 function openness(e, p, x, y) {
   let m = 9;
   for (const q of e.foes(p)) m = Math.min(m, hypot(q.x - x, q.y - y));
   return m / 9;
 }
 
-/** oから(x,y)へのパスコースの安全度 0〜1 */
 function laneSafety(e, o, x, y) {
   let safe = 1;
   const len = hypot(x - o.x, y - o.y);
@@ -19125,13 +17091,12 @@ function laneSafety(e, o, x, y) {
     if (q.down > 0) continue;
     const { d, t } = segDist(q.x, q.y, o.x, o.y, x, y);
     if (t < 0.04) continue;
-    const reach = 0.9 + t * len * 0.17; // 遠いほど相手が寄る時間がある
+    const reach = 0.9 + t * len * 0.17;
     safe = Math.min(safe, clamp((d - 0.35) / reach, 0, 1));
   }
   return safe;
 }
 
-// ---- 守備時の動き ------------------------------------------------------
 
 function defend(e, p, t) {
   const o = e.owner;
@@ -19170,7 +17135,6 @@ function defend(e, p, t) {
   let nx = p.base.x * 0.74 + bx * 0.36;
   let ny = t.line + (p.base.y + 31) * (p.line === 'FW' ? 0.66 : 0.6);
   if (p.line !== 'DF') ny = Math.min(ny, Math.max(by + 4, t.line + 9));
-  // 受け持ちの範囲にいる相手をゴール側から見る
   let mark = null;
   let md = by < -8 ? 11 : 8;
   if (p.line !== 'FW') {
@@ -19198,12 +17162,9 @@ function defend(e, p, t) {
   p.pace = far > 9 ? 1 : far > 3 ? pace : 0.5;
 }
 
-// ---- ボール保持者の選択 ------------------------------------------------
 
-/** ゴール前へ入ってきた味方への出しやすさ。外や後ろから来る選手は、相手の目から外れている */
 const ARRIVE = Object.freeze({ LWG: 0.14, RWG: 0.14, CMF: 0.1, DMF: 0.2, LSB: 0.22, RSB: 0.22 });
 
-/** パスの候補を評価して最善を返す。opt = {safe: 通りやすさだけで選ぶ, guess: 見込みだけを知りたいとき。迷い（乱数）を加えない} */
 function bestPass(e, p, opt = {}) {
   const press = pressureOn(e, p);
   const offs = offsidePlayers(e, p);
@@ -19224,29 +17185,25 @@ function bestPass(e, p, opt = {}) {
     const wide = Math.abs(p.x) > 13 && p.y * p.dir > 22;
     const long = d > 25 || (lane < 0.35 && d > 13);
     let s = (long ? 0.36 + open * 0.4 : lane * 0.72) + open * 0.45 + clamp(prog, -16, 22) * 0.03 - d * 0.004;
-    if (inBox) s += 0.22 + shotQuality(e, q, lp.x, lp.y) * 0.9 - (q.pos === 'CF' && !user ? 0.12 : 0); // CFは相手の目が集まるぶん、出しにくい（自分の操作には効かせない）
+    if (inBox) s += 0.22 + shotQuality(e, q, lp.x, lp.y) * 0.9 - (q.pos === 'CF' && !user ? 0.12 : 0);
     if (!user && lp.y * p.dir > 25) s += ARRIVE[q.pos] ?? 0;
     if (isGk) s -= 0.35;
-    // 深くえぐったところからの折り返し：遅れて入ってくる味方の足もとへ
     const back = p.y * p.dir;
     if (back > 34 && Math.abs(p.x) > 6 && Math.abs(lp.x) < 12 && prog < 0 && lp.y * p.dir > 27) s += 0.3 + (q.pos === 'CF' ? 0 : q.pos === 'DMF' ? 0.36 : 0.12);
     if (user && !e.auto) {
-      // 自分は少し探してもらいやすい。呼べばさらに届くが、通らないコースへ無理には出さない
       const w = e.wants;
-      const joined = q.line !== 'FW' && lp.y * p.dir > 27 ? (q.line === 'DF' ? 0.26 : 0.16) : 0; // 後ろから攻め上がってきたときは、フリーになりやすく目にも入る
+      const joined = q.line !== 'FW' && lp.y * p.dir > 27 ? (q.line === 'DF' ? 0.26 : 0.16) : 0;
       s += 0.13 + (inBox ? 0.12 : 0) + joined + (q.tr.call ?? 0) * 0.3;
       if (w && w.t > 0) s += (0.36 + e.trust * 0.0035 + (q.tr.call ?? 0)) * clamp(lane * 1.7, long ? 0.45 : 0.1, 1);
       if (asked(e, p)) s += ASKED.urge * clamp((lane - 0.28) * 2.4, 0, 1);
     }
     if (p.wall && p.wall.to === q && p.wall.t > e.time) s += 0.75;
     let cand = { q, s, x: lp.x, y: lp.y, loft: long, kind: wide && inBox && Math.abs(q.x) < 12 ? 'cross' : 'pass' };
-    // クロス。ファーポストへ遅れて入ってきた後ろの選手は、守備の死角になりやすい
     if (cand.kind === 'cross') { cand.loft = true; cand.s += 0.2 + (q.pos !== 'CF' && q.x * p.x < 0 ? 0.22 : 0); }
-    // 走り出している味方の前のスペース
     const running = q.run || (user && e.wants?.t > 0 && e.wants.through);
     if (running && prog > -4 && !isGk) {
       const late = q.run?.late;
-      const ahead = late && q.y * q.dir > 31 ? 3 : clamp(6 + q.a.spd * 0.05, 7, 11); // ゴール前へ入ってきた味方には、すぐ足もとに合わせる
+      const ahead = late && q.y * q.dir > 31 ? 3 : clamp(6 + q.a.spd * 0.05, 7, 11);
       const tp = leadPoint(p, q, 17, ahead);
       const ty = clamp(tp.y * p.dir, -P.HL, P.HL - 6) * p.dir;
       const tl = laneSafety(e, p, tp.x, ty);
@@ -19261,7 +17218,6 @@ function bestPass(e, p, opt = {}) {
   return best;
 }
 
-/** 受け手が相手より先に着ける余裕（秒） */
 function raceMargin(e, q, x, y) {
   const mine = hypot(q.x - x, q.y - y) / e.topSpeed(q);
   let foe = 9;
@@ -19284,7 +17240,6 @@ function carry(e, p) {
   }
   const first = p.hold < 0.14;
   const wing = p.pos === 'LWG' || p.pos === 'RWG';
-  // シュート
   if (goal < 31) {
     const q = shotQuality(e, p);
     const close = goal < 13 ? 0.25 : 0;
@@ -19296,10 +17251,8 @@ function carry(e, p) {
       return;
     }
   }
-  // 自陣深くで囲まれたら大きく蹴り出す
   if (by < -33 && press > 0.72 && e.rng.chance(0.5)) { longBall(e, p, true); return; }
 
-  // ドリブルの余地
   const lane = dribbleLane(e, p, t);
   const ready = p.hold > 0.4 || press > 0.7;
   const call = asked(e, p) && p.hold > ASKED.quick;
@@ -19316,7 +17269,6 @@ function carry(e, p) {
   p.pace = lane.s > 0.55 ? 1 : press > 0.6 ? 0.8 : 0.72;
 }
 
-/** 前方の扇形から、いちばん運べる方向を選ぶ */
 function dribbleLane(e, p, t) {
   let best = { s: -9, x: p.x, y: p.y + t.dir * 5 };
   const base = Math.atan2(t.dir * P.HL * 0.96 - p.y, -p.x * 0.55 + (Math.abs(p.base.x) > 18 && p.y * t.dir < (p.line === 'FW' ? 10 : 20) ? p.x * 0.5 : 0));
@@ -19349,33 +17301,28 @@ function longBall(e, p, clear = false) {
   kickPass(e, p, { to: q, x: p.x + (x - p.x) * k, y: p.y + (y - p.y) * k, loft: true, kind: clear ? 'clear' : 'pass' });
 }
 
-// ---- 再開のキック（AI） ------------------------------------------------
 
-/** セットプレーの的になりやすさ。上がってきたセンターバックは、競り合いの切り札 */
 const aerialEdge = (p) => (p.pos === 'CB' ? 5 : 0);
 
-/** 蹴る先の見込み。助走の入り方を決めるだけなので、乱数は使わない */
 function kickHint(e, p, r) {
   const gy = e.goalY(p);
   if (r.type === 'kickoff') { const q = e.mates(p).filter((k) => k.pos !== 'GK' && k.line === 'MF').sort((a, b) => dist(p, a) - dist(p, b))[0] ?? e.mates(p)[1]; return { x: q.x, y: q.y, style: 'pass' }; }
-  if (r.type === 'pk' || (r.type === 'fk' && e.goalDist(p) < 29 && Math.abs(p.x) < 15)) return { x: (r.tell?.look ?? 0) * 3, y: gy, style: 'shot' }; // 自分がGKのPKでは、案内の言葉（goalie.js の tell）と同じほうへ体を向ける
+  if (r.type === 'pk' || (r.type === 'fk' && e.goalDist(p) < 29 && Math.abs(p.x) < 15)) return { x: (r.tell?.look ?? 0) * 3, y: gy, style: 'shot' };
   if (r.type === 'corner' || (r.type === 'fk' && e.goalDist(p) < 42 && p.y * p.dir > 18)) return { x: 0, y: gy - p.dir * 8 };
   const c = bestPass(e, p, { guess: true });
   return c ? { x: c.x, y: c.y, style: c.loft ? 'lob' : 'pass' } : { x: r.x, y: r.y + p.dir * 20 };
 }
 
-/** 蹴る人が、再開してから蹴るまでに待つ秒数。自分の番は、狙いを決める時間を待つ。はじいて蹴る場面は、ボタンだけの場面より長く */
 function waitOf(e, p, r) {
   if (p === e.user && !e.auto) return p.pos === 'GK' ? 5 : e.tech || e.plan?.swipe ? 12 : 7;
   return r.type === 'pk' ? (goalieOf(e) ? 1.9 : 1.0) : 0.4;
 }
-/** 並び直している間。味方と相手の、歩数のある助走を、蹴る時刻に間に合うように始めておく。見せるだけで、試合の計算には使わない */
 function warmUp(e, dt) {
   const d = e.dead;
   const p = d.plan.taker;
   if (p === e.user && !e.auto) return;
   const wait = waitOf(e, p, d);
-  if (d.swing) d.swing.t = Math.min(d.swing.t + dt, RUNUPS[d.swing.way].dur - wait); // 相手が離れるのを待って、再開が遅れることがある
+  if (d.swing) d.swing.t = Math.min(d.swing.t + dt, RUNUPS[d.swing.way].dur - wait);
   else paceRunUp(e, p, d, d.dur - d.t + wait, () => kickHint(e, p, d));
 }
 function restartKick(e) {
@@ -19394,7 +17341,7 @@ function restartKick(e) {
   }
   const goal = e.goalDist(p);
   if (r.type === 'fk' && goal < 29 && Math.abs(p.x) < 15 && e.rng.chance(0.62)) {
-    kickShot(e, p, { x: openCorner(e, p), z: e.rng.range(1.3, 2.1), power: 0.62, curl: e.rng.range(-0.6, 0.6), assist: 1.1 });
+    kickShot(e, p, { x: openCorner(e, p), z: e.rng.range(1.3, 2.1), power: 0.62, curl: e.rng.range(-0.6, 0.6) });
     return;
   }
   if (r.type === 'corner' || (r.type === 'fk' && goal < 42 && p.y * p.dir > 18)) {
@@ -19422,11 +17369,9 @@ function restartKick(e) {
 
 'js/match/setpiece.js': ($out) => {
 Object.assign($out, { placeFor, snapPlayers });
-// セットプレーと再開時の並び方。反則後の距離（9.15m）や自陣への戻りなど、競技規則の位置条件を満たす。
 const { clamp, hypot } = $use('js/core/util.js');
 const { P, WALL } = $use('js/match/constants.js');
 
-/** 蹴る人の決め方 */
 function pickTaker(e, team, type, x, y) {
   const list = e.active(team);
   const field = list.filter((p) => p.pos !== 'GK');
@@ -19442,27 +17387,22 @@ function pickTaker(e, team, type, x, y) {
   return near(field);
 }
 
-const SHIFT = 2; // フリーキックで、GKがゴールの真ん中から離れてよい限度（m）。直接ねらえる角度なら、これで足りる。深いサイドからは、折り返しに備えて真ん中寄りに残る
+const SHIFT = 2;
 
-const SPACE = 9.6; // 相手が、止まった球から離れて立つ距離（m）。規定の 9.15m に、体の厚みを足す
-const MEN = Object.freeze({ near: 5, far: 3 }); // 壁の人数。ゴールまでの縦の距離が 30m より近いときと、遠いとき
-const ASIDE = 1.4; // ほかの選手が、壁から離れて立つ距離（m）
-const ELBOW = 1.1; // 並び直すとき、となりの選手とあける間（m）
+const SPACE = 9.6;
+const MEN = Object.freeze({ near: 5, far: 3 });
+const ASIDE = 1.4;
+const ELBOW = 1.1;
 
-/** 壁の並び。ボールから規定の距離をあけて、ゴール中央へのコースに、肩を寄せて n 人。face=ボールからゴール中央への向き */
 const wallSpots = (x, y, face, n) => Array.from({ length: n }, (_, i) => {
   const off = (i - (n - 1) / 2) * WALL.gap;
   return [x + Math.cos(face) * SPACE - Math.sin(face) * off, y + Math.sin(face) * SPACE + Math.cos(face) * off];
 });
 
-/**
- * 壁のじゃまになる選手を、ほかの所へ動かす。攻める側は、壁から1m以上離れる（競技規則）ので、オフサイドにならないよう深さは変えずに、壁の端の外へ。守る側は、壁の後ろへ
- * @param spots 全員の立ち位置（書き換える）  @param face ボールからゴール中央への向き
- */
 function clearWall(spots, wall, taker, x, y, face) {
   const [cos, sin] = [Math.cos(face), Math.sin(face)];
   const half = ((wall.length - 1) / 2) * WALL.gap + ASIDE;
-  const at = ([px, py]) => [(px - x) * cos + (py - y) * sin, (py - y) * cos - (px - x) * sin]; // [ボールからの奥行き, 左右]
+  const at = ([px, py]) => [(px - x) * cos + (py - y) * sin, (py - y) * cos - (px - x) * sin];
   const blocks = (pos) => { const [f, l] = at(pos); return Math.abs(f - SPACE) < ASIDE - 0.01 && Math.abs(l) < half; };
   for (const s of spots) {
     const [p, pos] = s;
@@ -19477,7 +17417,6 @@ function clearWall(spots, wall, taker, x, y, face) {
   }
 }
 
-/** 全員の立ち位置を決める。返り値 {taker, face, spots:[[player,[x,y]],...]} */
 function placeFor(e, d) {
   const { type, team, x, y } = d;
   const t = e.teams[team];
@@ -19512,14 +17451,12 @@ function placeFor(e, d) {
   }
   const set = (p, nx, ny, dir) => { const s = spots.find((k) => k[0] === p); if (s) s[1] = [nx * dir, ny * dir]; };
 
-  // 壁に立つ人。守りの得意な選手は、ゴール前に残す
   if (type === 'fk' && by > 22) wall = e.active(1 - team).filter((p) => p.pos !== 'GK').sort((a, b) => a.a.def - b.a.def).slice(0, P.HL - by < 30 ? MEN.near : MEN.far);
   if (type === 'corner' || (type === 'fk' && by > 22)) {
     const sgn = Math.sign(bx) || 1;
     const inBox = [[sgn * 3, 46.5], [-sgn * 4.5, 46], [0, 42.5], [-sgn * 9, 43.5], [sgn * 7.5, 42], [0, 36]];
-    const order = { CF: 0, CB: 1, OMF: 2, DMF: 3, LWG: 4, RWG: 4, CMF: 5, LSB: 9, RSB: 9 }; // 競り合いに強いボランチは、ウイングより先にゴール前へ上がる
+    const order = { CF: 0, CB: 1, OMF: 2, DMF: 3, LWG: 4, RWG: 4, CMF: 5, LSB: 9, RSB: 9 };
     const atk = e.active(team).filter((p) => p !== taker && p.pos !== 'GK').sort((a, b) => order[a.pos] - order[b.pos]);
-    // 自分が中盤やサイドバックのときも、こぼれ球を狙えるエリア手前まで上がる
     const me = atk.indexOf(e.user);
     if (me > 5 && e.user.pos !== 'CB') { atk.splice(me, 1); atk.splice(5, 0, e.user); }
     const offLine = type === 'fk' ? 41.5 : 99;
@@ -19531,15 +17468,12 @@ function placeFor(e, d) {
     def.slice(6).forEach((p, i) => set(p, [-sgn * 12, sgn * 4, 0, 5][i % 4], [-37, -34, -8, -30][i % 4], foe.dir));
   }
   if (wall) {
-    // 壁：ボールから9.15m以上、ゴール中央へのコースに並ぶ
     const line = wallSpots(x, y, goalAng, wall.length);
     wall.forEach((p, i) => { spots.find((k) => k[0] === p)[1] = line[i]; });
-    // GK：流れの中と同じく、ボールとゴール中央を結ぶ線の上に立つ。真ん中に立ったままだと、斜めからの近いほうの隅が、がら空きになる
     const gk = spots.find(([p]) => p.pos === 'GK' && p.team !== team);
     if (gk) { const out = P.HL - Math.abs(gk[1][1]); gk[1] = [clamp((x * out) / (P.HL - by), -SHIFT, SHIFT), gk[1][1]]; }
   }
   if (type === 'pk') {
-    // キッカーとGK以外はペナルティエリアとアークの外
     let i = 0;
     for (const [p] of spots) {
       if (p === taker) continue;
@@ -19562,7 +17496,6 @@ function placeFor(e, d) {
   if (type === 'throw') face = x > 0 ? Math.PI : 0;
   if (type === 'corner') face = Math.atan2(t.dir * (P.HL - 9) - y, -x);
 
-  // 相手は規定の距離だけ離れる
   const keep = type === 'throw' ? 2.2 : SPACE;
   if (type !== 'pk') {
     for (const s of spots) {
@@ -19572,7 +17505,7 @@ function placeFor(e, d) {
       const dy = pos[1] - y;
       const r = hypot(dx, dy);
       if (r < keep) {
-        const back = t.dir; // 守備側は自陣ゴール方向へ下がる
+        const back = t.dir;
         const ux = r > 0.5 ? dx / r : 0;
         const uy = r > 0.5 ? dy / r : back;
         s[1] = [clamp(x + ux * keep, -P.HW + 0.5, P.HW - 0.5), clamp(y + uy * keep, -P.HL + 0.5, P.HL - 0.5)];
@@ -19600,8 +17533,6 @@ Object.assign($out, { wallSpots });
 },
 
 'js/match/engine.js': ($out) => {
-// 試合エンジン本体。画面やDOMには一切触れない。
-// 状態を1ステップ(1/60秒)ずつ進め、起きたことを events に積む。表示側はそれを読むだけ。
 const { Rng } = $use('js/core/rng.js');
 const { strideRate } = $use('js/core/gait.js');
 const { clamp, hypot, dist, angDiff, lerp } = $use('js/core/util.js');
@@ -19618,15 +17549,11 @@ const { placeFor, snapPlayers } = $use('js/match/setpiece.js');
 const { stepFlight } = $use('js/match/kamiashi.js');
 const { carrySide } = $use('js/match/foot.js');
 
-const APART = 0.85; // 選手どうしの、体の中心の間（m）。これより近づいたら離す
-const UNLOCK = Object.freeze({ from: 0.6, to: 1.2 }); // 壁が、寄せた肩をほどいていく時間（蹴られてからの秒数）。跳んでいる間は並んだまま
+const APART = 0.85;
+const UNLOCK = Object.freeze({ from: 0.6, to: 1.2 });
 const DEAD_TIME = Object.freeze({ throw: 0.95, goalkick: 1.3, corner: 1.7, fk: 1.5, pk: 2.0, kickoff: 1.1 });
 
 class Engine {
-  /**
-   * @param setup buildMatchSetup() の返り値
-   * @param opts {half:秒, finish:決定率補正, difficulty:{oppTackle,assist}}
-   */
   constructor(setup, opts) {
     this.rng = new Rng(setup.seed);
     this.half = opts.half;
@@ -19649,30 +17576,30 @@ class Engine {
     this.shot = null;
     this.dead = null;
     this.restart = null;
-    this.tight = { men: null, t: 0 }; // いま肩を寄せている壁と、蹴られてからの秒数
-    this.bar = null; // 再開で蹴った選手（2度触りの防止）
-    this.rebound = null; // 最後に蹴られた瞬間、オフサイドの位置にいた味方
-    this.deflect = null; // 守備側に当たって向きが変わったシュート {by, on:枠内だったか, marked:枠内シュートに数えたか}。次に誰かが触るまで
+    this.tight = { men: null, t: 0 };
+    this.bar = null;
+    this.rebound = null;
+    this.deflect = null;
     this.kickId = 0;
-    this.input = { move: null, actions: [], hold: null, aim: null }; // hold・aim は簡単操作のボタン（assist.js）
-    this.buffer = null; // 自分に届く前に入力されたキック
-    this.wants = null; // 自分のパス要求 {t, through, ask:簡単操作のボタンで呼んだか}
-    this.plan = null; // 簡単操作：ボタンを押すと何が起きるか（assist.js）
-    this.pick = null; // 簡単操作：光らせている味方
-    this.corner = null; // 簡単操作：光らせているゴールの隅
+    this.input = { move: null, actions: [], hold: null, aim: null };
+    this.buffer = null;
+    this.wants = null;
+    this.plan = null;
+    this.pick = null;
+    this.corner = null;
     this.press = 0;
     this.idle = 0;
-    this.tech = false; // テクニカル操作か
-    this.aim = null; // シュートの構え {t}
-    this.knock = null; // 蹴り出して自分で追っているとき {by, t}
-    this.close = false; // スティックを小さく倒した細かいドリブル
-    this.rush = null; // 自分がGKで、前へ出ているとき {t}
-    this.guess = null; // PKで張った山 {x, z, tap, at}
-    this.feed = null; // GKとして配ったボール {t, x, y}
-    this.auto = false; // trueなら自分の選手もAIが動かす
+    this.tech = false;
+    this.aim = null;
+    this.knock = null;
+    this.close = false;
+    this.rush = null;
+    this.guess = null;
+    this.feed = null;
+    this.auto = false;
     this.trust = opts.trust ?? 50;
     this.user = null;
-    this.idleMove = 'auto'; // 操作していない間の動き：manual（動かない）|semi（しばらく触れなければ持ち場へ）|auto（AIが動かす）
+    this.idleMove = 'auto';
     this.userOut = null;
     this.teams = setup.teams.map((t, i) => ({
       i, dir: i === 0 ? 1 : -1, name: t.name, full: t.full, abbr: t.abbr, clubId: t.clubId, kit: t.kit,
@@ -19697,17 +17624,16 @@ class Engine {
     return {
       i: ti * 11 + si, team: ti, dir, slot: si, base: slot, pos: d.pos === 'GK' ? 'GK' : slot.pos, line: POSITIONS[slot.pos].line,
       sid: d.sid, name: d.name, back: d.back ?? '', num: d.num, a: d.attrs, tr: d.traits ?? {}, gk: d.gk ?? null, look: d.look, height: d.height ?? null, figure: d.figure ?? null, foot: d.foot ?? 'R', weak: d.weak ?? plainWeak(), isUser: Boolean(d.isUser),
-      kick: d.kick ?? null, feints: d.feints ?? null, // 神足の補正と、使えるフェイント（なければ既定）
+      kick: d.kick ?? null, feints: d.feints ?? null,
       stats: freshStats(), onAt: 0, stam: d.stamina ?? 100, off: false,
       x: 0, y: 0, vx: 0, vy: 0, face: dir * Math.PI / 2, tx: 0, ty: 0, pace: 0.6,
       thinkT: this.rng.range(0, 0.2), stun: 0, down: 0, tackleCd: 0, kickCd: 0, hold: 0, turn: 0, slide: 0, slideDir: 0,
       run: null, dive: null, recv: null, checked: -1, front: false, stride: this.rng.range(0, 6), kicked: 0, beaten: new Set(), farT: 0,
-      side: 0, shoe: null, trap: null, // side=ボールを持つ足（−1左〜＋1右）、shoe=最後に蹴った足、trap=トラップしている足
+      side: 0, shoe: null, trap: null,
       feint: null, feintCd: 0, burst: 0, dash: null, fooled: null, jump: 0, lastFeint: null,
     };
   }
 
-  // ---- 参照用 -----------------------------------------------------------
 
   emit(type, data = {}) { this.events.push({ type, min: this.minute, ...data }); }
   drain() { const e = this.events; this.events = []; return e; }
@@ -19729,7 +17655,6 @@ class Engine {
     return { q: best, d: bd };
   }
 
-  /** 表示用の分。前半45+x / 後半90+x */
   get minute() {
     const m = Math.floor((this.clock / this.half) * 45) + 1;
     return this.period === 1 ? Math.min(m, 45) : Math.min(45 + m, 90);
@@ -19742,7 +17667,6 @@ class Engine {
     return m > base ? `${base}+${m - base}` : `${m}`;
   }
 
-  /** 経過分（小数）。出場時間の計算に使う */
   get elapsed() { return Math.min(90, (this.period - 1) * 45 + Math.min(45, (this.clock / this.half) * 45)); }
 
   mark(p, kind, extra = 0) {
@@ -19751,21 +17675,18 @@ class Engine {
     return r.d;
   }
 
-  /** シュートを枠内に数える。ポストに当たってから入った球などを、1本で2回数えない */
   markOn(shot) {
     if (shot.counted) return;
     shot.counted = true;
     this.mark(shot.by, 'onTarget');
   }
 
-  /** PKを外した。止められても、枠に当たっても、枠の外でも、1本につき1回だけ採点に入れる */
   markPkMiss(shot) {
     if (!shot.pk || shot.missed) return;
     shot.missed = true;
     this.mark(shot.by, 'penaltyMiss');
   }
 
-  // ---- 進行 -------------------------------------------------------------
 
   start() {
     if (this.phase !== 'ready') return;
@@ -19783,7 +17704,6 @@ class Engine {
     this.setDead('kickoff', 1 - this.kickoffTeam, 0, 0);
   }
 
-  /** 1ステップ進める。dtは固定で使う */
   step(dt = STEP) {
     if (this.phase === 'ready' || this.phase === 'half' || this.phase === 'full') return;
     this.time += dt;
@@ -19827,7 +17747,7 @@ class Engine {
     if (p.recv && (p.recv.t -= dt) <= 0) p.recv = null;
     if (p.slide > 0 && (p.slide -= dt) <= 0) { p.slide = 0; p.down = 0.55; }
     p.hold = this.owner === p ? p.hold + dt : 0;
-    if (p.grip && (this.owner !== p || !this.inOwnBox(p))) p.grip = false; // 手を離したか、エリアの外へ出た
+    if (p.grip && (this.owner !== p || !this.inOwnBox(p))) p.grip = false;
   }
 
   topSpeed(p) {
@@ -19854,7 +17774,6 @@ class Engine {
     } else if (p.dive) {
       this.#dive(p, dt);
     } else if (p.jump > 0) {
-      // 跳んでいる壁。足が芝に着くまでは、踏み出せない
     } else {
       const dx = p.tx - p.x;
       const dy = p.ty - p.y;
@@ -19863,7 +17782,7 @@ class Engine {
         const v = Math.min(top * p.pace, d * 4.5);
         wx = (dx / d) * v; wy = (dy / d) * v;
       }
-      const acc = 26 * (p.sharp ?? 1) * dt; // sharp は、GKを操作しているときの足さばき（goalie.js）だけが変える
+      const acc = 26 * (p.sharp ?? 1) * dt;
       const ax = wx - p.vx;
       const ay = wy - p.vy;
       const am = hypot(ax, ay);
@@ -19877,13 +17796,12 @@ class Engine {
     let want = p.face;
     if (this.aim && p === this.owner) want = Math.atan2(this.goalY(p) - p.y, -p.x);
     else if (p.feint || p.dash || p.jump > 0) want = p.face;
-    else if (p.dive?.face !== undefined) want = p.dive.face; // シュートへ跳んでいるGK。ボールを追って回ると、絵の手が、止める所からずれる
+    else if (p.dive?.face !== undefined) want = p.dive.face;
     else if (sp > 1.2) want = Math.atan2(p.vy, p.vx);
     else if (this.owner !== p) want = Math.atan2(this.ball.y - p.y, this.ball.x - p.x);
     const turn = angDiff(want, p.face);
     if (this.owner === p && sp > 3 && Math.abs(turn) > 0.85) p.turn = 0.28;
     p.face += clamp(turn, -13 * dt, 13 * dt);
-    // スタミナ：全力で走るほど減る。試合時間の設定によらず90分で同じ消耗にする
     const effort = sp / 8.6;
     const drain = (0.05 + 0.5 * effort * effort * effort) * (1.45 - p.a.sta / 110) * (1 - (p.tr.stamina ?? 0)) * (120 / this.half);
     p.stam = clamp(p.stam - drain * dt, 3, 100);
@@ -19891,7 +17809,7 @@ class Engine {
 
   #dive(p, dt) {
     const d = p.dive;
-    if (d.kami) { p.vx = 0; p.vy = 0; return; } // 神足のGKは kamiashi.js が動かす
+    if (d.kami) { p.vx = 0; p.vy = 0; return; }
     d.t += dt;
     if (d.t < d.react) { p.vx *= 0.9; p.vy *= 0.9; return; }
     const left = Math.max(0.05, d.time - d.t);
@@ -19900,7 +17818,6 @@ class Engine {
     if (d.t > d.time + 0.7) { p.dive = null; p.down = d.big ? 0.5 : 0.1; }
   }
 
-  /** 重なった選手を、少しずつ離す。フリーキックの壁どうしは、肩を寄せて並んだままにし、跳び終えてから少しずつほどく */
   #separate(dt) {
     const list = this.players;
     const set = this.restart ?? (this.dead?.snapped ? this.dead : null);
@@ -19932,7 +17849,6 @@ class Engine {
     }
   }
 
-  // ---- プレー中 ---------------------------------------------------------
 
   #stepPlay(dt) {
     const b = this.ball;
@@ -19950,13 +17866,13 @@ class Engine {
       const reach = o.grip ? 0.35 : (o === this.user && this.close ? 0.5 : 0.62) + hypot(o.vx, o.vy) * 0.055;
       const k = Math.min(1, 16 * dt);
       carrySide(this, o, dt);
-      const wide = o.side * 0.16; // 持っている足の側へ、少しだけずらして置く
+      const wide = o.side * 0.16;
       b.x += (o.x + Math.cos(o.face) * reach + Math.sin(o.face) * wide - b.x) * k + o.vx * dt * (1 - k);
       b.y += (o.y + Math.sin(o.face) * reach - Math.cos(o.face) * wide - b.y) * k + o.vy * dt * (1 - k);
-      if (o.pos === 'GK' && this.inOwnBox(o)) b.y = clamp(b.y, -P.HL + 0.12, P.HL - 0.12); // GKの球は、ラインの上に立っていても外へは出ない
+      if (o.pos === 'GK' && this.inOwnBox(o)) b.y = clamp(b.y, -P.HL + 0.12, P.HL - 0.12);
       b.z = 0;
       b.vx = o.vx; b.vy = o.vy; b.vz = 0;
-      if (Math.abs(b.y) > P.HL + BALL_R && Math.abs(b.x) < P.GOAL_HW) { this.#goal(b.y > 0 ? 0 : 1); return; } // 運んだまま、ゴールへ入った
+      if (Math.abs(b.y) > P.HL + BALL_R && Math.abs(b.x) < P.GOAL_HW) { this.#goal(b.y > 0 ? 0 : 1); return; }
     } else {
       const px = b.x;
       const py = b.y;
@@ -19980,11 +17896,10 @@ class Engine {
   inOwnBox(p, x = p.x, y = p.y) { return Math.abs(x) < P.BOX_HW && y * p.dir < -P.HL + P.BOX_D; }
   inFoeBox(p, x = p.x, y = p.y) { return Math.abs(x) < P.BOX_HW && y * p.dir > P.HL - P.BOX_D; }
 
-  /** ゴールラインを越えた瞬間の判定。得点・ポスト・バー */
   #checkGoalLine(px, py, pz) {
     const b = this.ball;
     if (Math.abs(b.y) <= P.HL || Math.abs(py) > P.HL) return false;
-    if (this.pass?.set === 'throw' && this.last === this.pass.from) return false; // スローインは、直接入っても得点にならない。外へ出たのと同じに扱う
+    if (this.pass?.set === 'throw' && this.last === this.pass.from) return false;
     const side = Math.sign(b.y);
     const t = (side * P.HL - py) / (b.y - py || 1e-6);
     const x = px + (b.x - px) * t;
@@ -20005,7 +17920,6 @@ class Engine {
   }
 
   #goal(team) {
-    // 枠内へのシュートが守備側に当たって入ったら、触った選手のオウンゴールではなく、打った選手の得点になる
     const turned = !this.shot && this.deflect?.on && this.deflect.by.team === team ? this.deflect : null;
     let by = this.shot?.by ?? turned?.by ?? this.last;
     let own = false;
@@ -20018,13 +17932,13 @@ class Engine {
     this.score[team]++;
     this.goals.push({ team, sid: own ? null : by.sid, name: own ? `オウンゴール（${by.name}）` : by.name, assist: from?.sid ?? null, assistName: from?.name ?? null, min: this.minute, label: this.minuteLabel, user: !own && by === this.user, userAssist: Boolean(from) && from === this.user, pk: Boolean(this.shot?.pk), weak: !own && this.shot?.by === by && Boolean(this.shot.weak) });
     if (!own) {
-      if (!turned && this.shot?.by !== by) this.mark(by, 'shot'); // クロスなどがそのまま入った場合も1本と数える
+      if (!turned && this.shot?.by !== by) this.mark(by, 'shot');
       if (this.shot?.by === by) this.markOn(this.shot); else if (!turned?.marked) this.mark(by, 'onTarget');
       this.mark(by, 'goal');
     }
     if (from) this.mark(from, 'assist');
     for (const p of this.active(team)) if (p !== by) this.mark(p, 'teamGoal');
-    const read = this.shot?.save?.read; // 自分がGKのとき、止めにくいシュートほど採点の下がり方は小さい
+    const read = this.shot?.save?.read;
     for (const p of this.active(1 - team)) this.mark(p, 'conceded', read?.gk === p ? 1 + read.hard : 0);
     this.emit('goal', { team, by, own, assist: from, user: by === this.user && !own, userAssist: from === this.user && Boolean(from) });
     this.phase = 'goal';
@@ -20033,7 +17947,7 @@ class Engine {
     this.owner = null; this.pass = null; this.shot = null; this.deflect = null; this.restart = null; this.aim = null; this.knock = null;
     this.ball.flight = null;
     this.rush = null;
-    if (read?.gk.dive?.big) read.gk.down = 1.7; // 跳んで届かなかったGKは、しばらく起き上がれない
+    if (read?.gk.dive?.big) read.gk.down = 1.7;
     for (const p of this.players) { p.dive = null; p.run = null; p.feint = null; p.dash = null; }
     this.ball.vx *= 0.2; this.ball.vy *= 0.25;
   }
@@ -20072,8 +17986,8 @@ class Engine {
 
   #checkTime() {
     const over = this.clock - this.half * (1 + this.added[this.period - 1] / 45);
-    if (over < 0 || this.restart?.type === 'pk' || this.shot?.pk) return; // PKは、時間が過ぎても蹴り終わるまで待つ
-    const danger = this.shot || (this.owner && this.goalDist(this.owner) < 26) || this.restart?.type === 'corner' || striding(this); // 自分が踏み出したキックは、蹴り終わるまで待つ
+    if (over < 0 || this.restart?.type === 'pk' || this.shot?.pk) return;
+    const danger = this.shot || (this.owner && this.goalDist(this.owner) < 26) || this.restart?.type === 'corner' || striding(this);
     if (danger && over < 7) return;
     this.#endPeriod();
   }
@@ -20100,7 +18014,6 @@ class Engine {
     if (p.stats.minutes >= 15) { if (my > op) this.mark(p, 'win'); else if (my < op) this.mark(p, 'lose'); }
   }
 
-  // ---- 中断と再開 -------------------------------------------------------
 
   setDead(type, team, x, y, extra = {}) {
     this.phase = 'dead';
@@ -20126,7 +18039,6 @@ class Engine {
     if (d.cut && d.snapped) warmUp(this, dt);
     if (d.t < d.dur) return;
     if (d.type === 'fk' || d.type === 'throw') {
-      // 相手が規定の距離まで離れるのを少し待ち、それでも近い選手は外へ出す
       const keep = d.type === 'throw' ? 2 : 9.15;
       const near = this.active(1 - d.team).filter((p) => hypot(p.x - d.x, p.y - d.y) < keep && Math.abs(p.y) < P.HL - 0.6);
       if (near.length && d.t < d.dur + 0.9) return;
@@ -20147,7 +18059,6 @@ class Engine {
     if (taker === this.user) this.emit('userRestart', { kind: d.type });
   }
 
-  /** 60分以降、止まったときに疲れた選手を替える（自分は含めない。自分の交代はセッションが決める） */
   #maybeSub() {
     if (this.period !== 2 || this.clock < this.half * 0.3) return;
     for (const t of this.teams) {
@@ -20185,7 +18096,6 @@ class Engine {
     return p;
   }
 
-  /** 退場。以降その選手は計算から外れる */
   dismiss(p) {
     p.stats.minutes = Math.max(1, Math.round(this.elapsed - p.onAt));
     p.off = true;
@@ -20199,15 +18109,12 @@ class Engine {
     this.ball.place(0, 0);
   }
 
-  /** 自分の個人成績（交代後も参照できる） */
   get userPlayer() { return this.user ?? this.userOut; }
 }
 Object.assign($out, { Engine });
 },
 
 'js/match/session.js': ($out) => {
-// 1試合の進行管理。ベンチ待機 → 出番 → プレー → 交代後の見守り、と時間の流れ（スロー・倍速）を受け持つ。
-// 画面には触れないので、テストでは同じものを高速に回せる。
 const { clamp, dist } = $use('js/core/util.js');
 const { Engine } = $use('js/match/engine.js');
 const { LENGTHS, KEEPER_LENGTHS, DIFFICULTY, STEP } = $use('js/match/constants.js');
@@ -20218,48 +18125,42 @@ const { homeSpot } = $use('js/match/ai.js');
 const { dangerOf } = $use('js/match/goalie.js');
 const { refreshPlan } = $use('js/match/assist.js');
 
-const FOCUS_MAX = 2.3; // 1回の保持で使えるスローの実時間（秒）
-const AIM_MAX = 2.8; // シュートの構えで時間を遅くできる実時間（秒）
-const CHANCE_MAX = 0.85; // 決定機に入った瞬間の、短いスローの実時間（秒）
+const FOCUS_MAX = 2.3;
+const AIM_MAX = 2.8;
+const CHANCE_MAX = 0.85;
 const WATCH_SPEED = 13;
-// 自分がGKのとき。CALM=出番のない間の早送り、SETTLE=ピンチが去ってから早送りに戻るまで（実時間・秒）、
-// SAVE=打たれてから跳ぶまでに使える実時間（秒）。狙いを決めて指を離すまでに、慌てなくてよい長さ
 const CALM = 9;
 const SETTLE = 0.9;
 const SAVE = Object.freeze({ easy: 1.75, tech: 1.75, slowest: 0.13, quickest: 0.75, after: 0.4 });
 
 class MatchSession {
-  /**
-   * @param o {setup, selection, mission, settings:{length,difficulty,focus,control,idleMove}, trust, kind, engine:もう作ってあるエンジン（特訓が、試合と同じ時間の流れで使う）}
-   */
   constructor(o) {
     this.setup = o.setup;
     this.selection = o.selection;
     this.mission = o.mission;
     this.kind = o.kind ?? 'league';
     this.useFocus = o.settings.focus !== false;
-    this.keeper = (o.setup.user?.pos ?? null) === 'GK'; // 自分がGKか
+    this.keeper = (o.setup.user?.pos ?? null) === 'GK';
     const lengths = this.keeper ? KEEPER_LENGTHS : LENGTHS;
     const len = lengths[o.settings.length] ?? lengths.normal;
     this.e = o.engine ?? new Engine(o.setup, { half: len.half, finish: len.finish, difficulty: DIFFICULTY[o.settings.difficulty] ?? DIFFICULTY.normal, trust: o.trust });
     this.mode = o.selection.role === 'start' ? 'play' : 'watch';
     this.focus = 1;
     this.scale = 1;
-    this.fast = this.keeper; // GKは、出番のない間の早送りをはじめから入れておく
-    this.alert = null; // GKの出番の種類（goalie.js の dangerOf）。なければ null
-    this.calm = 0; // 出番が終わってからの実時間
+    this.fast = this.keeper;
+    this.alert = null;
+    this.calm = 0;
     this.acc = 0;
     this.events = [];
-    this.waiting = null; // 'enter' | 'half' : 画面側の確認待ち
+    this.waiting = null;
     this.entered = o.selection.role === 'start';
     this.zoneT = 0;
-    this.chance = 0; // 決定機のスローの残り（実時間）
-    this.chanceBy = 0; // 同じ保持で2度は出さない
+    this.chance = 0;
+    this.chanceBy = 0;
     this.setControl(o.settings.control);
     this.setIdle(o.settings.idleMove);
   }
 
-  /** 操作方法の切り替え。試合の途中でも変えられる */
   setControl(mode) {
     this.tech = mode === 'tech';
     this.e.tech = this.tech;
@@ -20268,17 +18169,14 @@ class MatchSession {
     this.chance = 0;
   }
 
-  /** 操作していない間の動き（'manual' | 'semi' | 'auto'）。試合の途中でも変えられる */
   setIdle(mode) { this.e.idleMove = mode ?? 'auto'; }
 
   get user() { return this.e.user; }
 
   start() { this.e.start(); }
 
-  /** 自分がフィールドの選手で、簡単操作か */
   get #easy() { return !this.tech && !this.keeper && this.mode === 'play'; }
 
-  /** 実時間dt秒ぶん進める。input = {move, actions, hold, pull}（hold・pull は簡単操作のボタン） */
   update(dt, input) {
     if (this.waiting || this.e.phase === 'full') return;
     const e = this.e;
@@ -20286,7 +18184,7 @@ class MatchSession {
     e.input.hold = this.#easy ? input.hold ?? null : null;
     e.input.aim = this.#easy ? input.pull ?? null : null;
     if (this.mode === 'play') e.input.actions.push(...input.actions);
-    if (this.#easy && input.actions.length) this.acc = Math.max(this.acc, STEP); // スローの間でも、離した瞬間に蹴る
+    if (this.#easy && input.actions.length) this.acc = Math.max(this.acc, STEP);
     input.actions.length = 0;
 
     const target = this.#targetScale(dt);
@@ -20300,7 +18198,7 @@ class MatchSession {
       n++;
       this.#tick();
       if (this.waiting || e.phase === 'full') { this.acc = 0; break; }
-      if (this.#wake()) { this.acc = 0; this.scale = 1; break; } // 早送りの途中でピンチになったら、その瞬間から等速に戻す
+      if (this.#wake()) { this.acc = 0; this.scale = 1; break; }
     }
     if (n >= 40) this.acc = 0;
     if (this.#easy && e.user) refreshPlan(e, e.user);
@@ -20320,7 +18218,6 @@ class MatchSession {
     }
   }
 
-  /** 早送りの間に、GKの出番が来たか。来たら知らせを積んで true */
   #wake() {
     const e = this.e;
     if (!this.keeper || this.mode !== 'play' || e.user?.pos !== 'GK' || e.auto) return false;
@@ -20330,13 +18227,11 @@ class MatchSession {
     this.alert = now;
     this.calm = 0;
     if (before === now || now === 'mine') return !before;
-    // 同じ攻めの流れの中では、より危ない場面になったときだけ知らせ直す
     const rank = { attack: 1, fk: 2, corner: 2, cross: 3, solo: 4, pk: 5, shot: 6 };
     if (!before || before === 'mine' || rank[now] > (rank[before] ?? 0)) this.events.push({ type: 'threat', kind: now, min: e.minute });
     return !before;
   }
 
-  /** GKの時間の流れ。ピンチのときだけ等速、打たれた瞬間はゆっくり、それ以外は早送り */
   #keeperScale(dt, u) {
     const e = this.e;
     const now = dangerOf(e, u);
@@ -20345,9 +18240,9 @@ class MatchSession {
     const read = e.shot?.save?.read;
     if (read && !read.done) {
       if (!this.useFocus) return 0.9;
-      if (read.cmd && read.shot.t > 0.03) { this.after = SAVE.after; return 0.5; } // 跳んでいる間も、少しゆっくり見せる
+      if (read.cmd && read.shot.t > 0.03) { this.after = SAVE.after; return 0.5; }
       const slow = clamp(read.total / (this.tech ? SAVE.tech : SAVE.easy), SAVE.slowest, SAVE.quickest);
-      if (Math.abs(this.scale - slow) > 0.3) this.snap = true; // 打たれた瞬間に、すぐ遅くする
+      if (Math.abs(this.scale - slow) > 0.3) this.snap = true;
       return slow;
     }
     if ((this.after ?? 0) > 0 && this.useFocus) { this.after -= dt; return 0.42; }
@@ -20357,7 +18252,7 @@ class MatchSession {
       return 1;
     }
     this.focus = Math.min(1, this.focus + dt / 1.6);
-    if (this.alert === 'cross' && this.useFocus && !e.rush && e.ball.z > 1 && dist(u, e.ball) < 24) return this.tech ? 0.7 : 0.45; // 出るか、残るかを決める間
+    if (this.alert === 'cross' && this.useFocus && !e.rush && e.ball.z > 1 && dist(u, e.ball) < 24) return this.tech ? 0.7 : 0.45;
     if (this.alert || e.phase === 'goal') return 1;
     return this.fast ? CALM : 1;
   }
@@ -20370,21 +18265,20 @@ class MatchSession {
     const ball = u && e.owner === u && !e.restart && e.phase === 'play';
     if (this.tech) return this.#techScale(dt, u, ball);
     const { hold } = e.input;
-    if (ball && this.useFocus && (!e.input.move || hold === 'shot' || hold === 'pass') && this.focus > 0) { // 走りながらでも、ボタンで狙っている間はゆっくり
+    if (ball && this.useFocus && (!e.input.move || hold === 'shot' || hold === 'pass') && this.focus > 0) {
       this.focus = Math.max(0, this.focus - dt / FOCUS_MAX);
       return 0.2;
     }
     if (!ball) this.focus = Math.min(1, this.focus + dt / 1.6);
-    if (u && this.useFocus && !e.owner && e.pass?.to === u && e.ball.z > 0.6 && dist(u, e.ball) < 9 && e.goalDist(u) < 22) return 0.42; // 合わせる瞬間
+    if (u && this.useFocus && !e.owner && e.pass?.to === u && e.ball.z > 0.6 && dist(u, e.ball) < 9 && e.goalDist(u) < 22) return 0.42;
     if (this.fast && !ball && !e.restart?.taker?.isUser && e.pass?.to !== u && u && dist(u, e.ball) > 11) return 2.2;
     return 1;
   }
 
-  /** テクニカル操作の時間の流れ。構えたときと決定機だけ遅くなる */
   #techScale(dt, u, ball) {
     const e = this.e;
     if (u && e.aim && e.owner === u) {
-      if (e.restart) return 1; // セットプレーは相手も止まっているので、遅くする必要がない
+      if (e.restart) return 1;
       this.chance = 0;
       if (this.useFocus && this.focus > 0) { this.focus = Math.max(0, this.focus - dt / AIM_MAX); return 0.13; }
       return 0.55;
@@ -20401,18 +18295,16 @@ class MatchSession {
     return 1;
   }
 
-  // ---- 途中出場と交代 ---------------------------------------------------
 
   #watchBench() {
     const e = this.e;
     if (this.entered || this.selection.role !== 'bench') return;
     if (e.elapsed < this.selection.enter || e.phase === 'goal') return;
-    if (e.phase !== 'dead' && e.elapsed < this.selection.enter + 4) return; // 止まるのを待つ
+    if (e.phase !== 'dead' && e.elapsed < this.selection.enter + 4) return;
     this.waiting = 'enter';
     this.events.push({ type: 'called', min: e.minute });
   }
 
-  /** 自分と入れ替わる選手の枠。その選手が退場していたら、近い持ち場の味方と替わる（10人のまま戦う） */
   get outSlot() {
     const { players } = this.e.teams[0];
     const want = players[this.setup.userSlot];
@@ -20421,7 +18313,6 @@ class MatchSession {
     return players.filter((p) => !p.off && p.pos !== 'GK').sort((a, b) => far(a) - far(b))[0].slot;
   }
 
-  /** 出番の演出が終わったら呼ぶ */
   enter() {
     if (this.waiting !== 'enter') return;
     this.e.substitute(0, this.outSlot, this.setup.user);
@@ -20440,7 +18331,7 @@ class MatchSession {
   #watchSubOff() {
     const e = this.e;
     const u = e.user;
-    if (u.pos === 'GK') return; // GKは、ケガと退場のほかでは替えない
+    if (u.pos === 'GK') return;
     if (e.phase !== 'dead' || e.dead.checked || e.period !== 2 || e.dead.plan.taker === u) return;
     e.dead.checked = true;
     const on = e.elapsed - u.onAt;
@@ -20458,7 +18349,6 @@ class MatchSession {
     this.events.push({ type: 'leave', why: tired ? 'tired' : 'coach', min: e.minute });
   }
 
-  /** 役割の位置から大きく離れ続けると採点が下がり、良い位置を保つと少し上がる */
   #watchPosition() {
     const e = this.e;
     const u = e.user;
@@ -20471,12 +18361,10 @@ class MatchSession {
     if (this.zoneT > 18) { this.zoneT = 0; e.mark(u, 'position', 0.04); }
   }
 
-  /** 自分の持ち場の目安（画面のガイドにも使う） */
   homeSpot() { return homeSpot(this.e, this.e.user); }
 
   drain() { const v = this.events; this.events = []; return v; }
 
-  /** 残りを自動で最後まで進める。steps回ごとに区切れるので画面を止めない */
   fastForward(steps = 4000) {
     const e = this.e;
     e.auto = true;
@@ -20489,7 +18377,6 @@ class MatchSession {
     return e.phase === 'full';
   }
 
-  /** ベンチで見守っている時間を、出番か試合終了まで飛ばす。区切りに着いたら true */
   skipWatch(steps = 3000) {
     const e = this.e;
     for (let i = 0; i < steps; i++) {
@@ -20500,10 +18387,9 @@ class MatchSession {
     return false;
   }
 
-  /** 自分がGKのとき、次の出番（ピンチ・得点・区切り）まで飛ばす。着いたら true */
   skipCalm(steps = 3000) {
     const e = this.e;
-    e.input.move = null; // スティックに指を置いたままでも、その向きへ走り続けさせない
+    e.input.move = null;
     for (let i = 0; i < steps; i++) {
       if (e.phase === 'full' || e.phase === 'goal' || this.waiting || this.mode !== 'play' || !e.user || this.alert) return true;
       this.#tick();
@@ -20512,17 +18398,14 @@ class MatchSession {
     return false;
   }
 
-  /** いま、GKの出番がなく早送りしてよいか */
   get quiet() { return this.keeper && this.mode === 'play' && !this.alert && !this.waiting && ['play', 'dead'].includes(this.e.phase); }
 
-  // ---- 結果 -------------------------------------------------------------
 
-  /** completeRound / completePlayoffStage に渡す形へまとめる */
   result() {
     const e = this.e;
     if (e.phase !== 'full') throw new Error('match is not finished');
     const u = e.userPlayer;
-    const stats = u && (u.isUser) ? { ...u.stats, rating: Number(u.stats.rating.toFixed(1)) } : { ...freshStats(), rating: 0 }; // 画面に出る採点と同じ値で、課題や成長を決める
+    const stats = u && (u.isUser) ? { ...u.stats, rating: Number(u.stats.rating.toFixed(1)) } : { ...freshStats(), rating: 0 };
     const [mine, opp] = e.score;
     const home = this.setup.isHome;
     const missionOk = Boolean(this.mission && stats.minutes > 0 && this.mission.test(stats));
@@ -20533,7 +18416,6 @@ class MatchSession {
     };
   }
 
-  /** 両チームの採点一覧（表示用） */
   ratings() {
     return this.e.teams.map((t) => t.players.map((p) => ({ name: p.name, pos: p.pos, num: p.num, rating: p.stats.rating, me: p.isUser, off: p.off, mom: p.stats.mom })));
   }
@@ -20543,7 +18425,6 @@ Object.assign($out, { MatchSession });
 
 'js/ui/matchday.js': ($out) => {
 Object.assign($out, { loadPrints, prepareDay, openSession, closeDay, skipRounds });
-// 試合日の段取り。キャリアの状態から試合を用意し、終わった試合の結果をキャリアへ戻す。
 const { hash32, Rng } = $use('js/core/rng.js');
 const { getClub, isReal } = $use('js/data/index.js');
 const { DIVISIONS } = $use('js/data/leagues.js');
@@ -20556,9 +18437,8 @@ const { MatchSession } = $use('js/match/session.js');
 const { preloadCrests } = $use('js/clubpack/kit/crest.js');
 const { GAME } = $use('js/config.js');
 
-const FONT_WAIT = 1500; // 文字の読み込みを待つ上限（ms）。間に合わなければ端末の文字で描く
+const FONT_WAIT = 1500;
 
-/** 背番号、看板、胸の紋章はCanvasに描くので、3Dの場面を組む前に、文字と紋章を読み込んでおく。失敗しても、代わりの形で描ける */
 function loadPrints({ home, away, stadium, teams }) {
   const text = [GAME.title, home.short, stadium, away.short, ...teams.flatMap((t) => t.players.map((p) => p.name))].join('');
   const list = [['italic 800 40px "Barlow Condensed"', '0123456789 GOALJLEAGUE'], ['800 40px "Barlow Condensed"', '0123456789'], ['700 40px "Zen Kaku Gothic New"', text]];
@@ -20566,13 +18446,11 @@ function loadPrints({ home, away, stadium, teams }) {
   return Promise.all([Promise.race([load, new Promise((r) => { setTimeout(r, FONT_WAIT); })]), preloadCrests([home.id, away.id].filter(isReal))]);
 }
 
-/** 3Dの場内の見た目を決める材料（view3d/stadium3d.js に渡す）。試合の画面と、翌日の新聞の写真とで、同じ景色になる */
 function groundOf(c, fx, { home, venue, big, setup, isHome }) {
   const div = c.world.div[fx.home];
   return { div, cap: venue.cap, track: venue.track, c1: home.c1, c2: home.c2, away: setup.teams[isHome ? 1 : 0].kit.shirt, seed: hash32(`${home.id}${c.year}${c.round}`), big, league: DIVISIONS[div].short, name: home.short, isHome };
 }
 
-/** 次の試合に必要なものを一式そろえる。試合がなければ null */
 function prepareDay(c) {
   const fx = S.nextFixture(c);
   if (!fx) return null;
@@ -20602,7 +18480,6 @@ function openSession(app, day) {
   return new MatchSession({ setup: day.setup, selection: day.sel, mission: day.mission, settings: app.settings, trust: app.career.player.trust, kind: day.fx.kind });
 }
 
-/** 結果をキャリアへ反映して保存し、結果画面に渡すデータを返す。sessionがなければ計算だけで決める。stage は、新聞の写真をあとから撮るための材料（view3d/press-stage.js） */
 function closeDay(app, day, session) {
   const c = app.career;
   const m = session?.result() ?? null;
@@ -20617,10 +18494,6 @@ function closeDay(app, day, session) {
   };
 }
 
-/**
- * 試合を操作せずにn節進める。最後の試合の結果を返す。
- * 残っている練習は「おまかせ」で済ませる。2節以上まとめて進めたときは、途中の出来事と取材を見送り、新聞の切り抜きだけを残す
- */
 async function skipRounds(app, n) {
   const c = app.career;
   let done = 0;
@@ -20647,8 +18520,6 @@ async function skipRounds(app, n) {
 
 'js/ui/screens/hub.js': ($out) => {
 Object.assign($out, { hubScreen });
-// ホーム＝いまの自分と次の試合がひと目で分かる場所。練習は下から出る面で選び、終わったら試合へ向かう。
-// キャリアが別の段階にあれば、その画面へ送る
 const { h, replace } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { nav } = $use('js/ui/parts.js');
@@ -20682,7 +18553,6 @@ function hubScreen(app, params) {
   return weekScreen(app, c, params);
 }
 
-// ---- 自分のクラブの試合がない、プレーオフの週 ------------------------------
 
 function playoffWatch(app, c) {
   const go = () => { sfx.ok(); const r = S.completePlayoffStage(c, null); app.save(); app.go('playoff', { summary: r }); };
@@ -20697,9 +18567,7 @@ function playoffWatch(app, c) {
   };
 }
 
-// ---- 今週 ----------------------------------------------------------------
 
-/** @param params {welcome:入団した直後か, next:続けて次の練習を選ぶか} */
 function weekScreen(app, c, params) {
   let v = L.weekView(c);
   const el = h('main.screen.lf.lf-week');
@@ -20720,7 +18588,6 @@ function weekScreen(app, c, params) {
     return h('div.cta', auto, cta(`${SLOT_NAMES[v.life.week.slots][v.slot]}の練習を選ぶ`, practice, { id: 'open-train', sub: `おすすめ：${best.id === 'rest' && v.injury ? 'リハビリ' : best.name}` }));
   };
 
-  // ---- 練習 ----------------------------------------------------------------
 
   async function practice() {
     sfx.tap();
@@ -20735,7 +18602,6 @@ function weekScreen(app, c, params) {
     app.go('hub', { next: more });
   }
 
-  /** 練習だけ、または試合までをまとめて進める */
   async function autoMenu() {
     sfx.tap();
     const list = [];
@@ -20744,7 +18610,7 @@ function weekScreen(app, c, params) {
       const winter = S.winterLeft(c);
       const left = winter ?? ROUNDS - c.round;
       for (const n of [1, 5, left]) if (n <= left && !list.some((x) => x.n === n)) list.push({ n, label: n === left && left > 1 ? (winter ? `冬の中断まで（${n}節）` : `最終節まで（${n}節）`) : n === 1 ? 'この節の試合結果まで' : `${n}節まとめて` });
-    } else list.push({ n: 1, label: 'この試合の結果まで' }); // 昇格プレーオフは1試合ずつ
+    } else list.push({ n: 1, label: 'この試合の結果まで' });
     const i = await app.ask({ title: 'おまかせで進める', body: '練習はコーチが選び、出場する試合はAIが代わりにプレーします。2節以上まとめると、途中の出来事と取材は見送り、日本代表の招集だけは受けます。', buttons: [...list.map((x) => ({ label: x.label, kind: '' })), { label: 'やめる', kind: 'ghost' }] });
     const to = list[i];
     if (!to) return;
@@ -20778,7 +18644,6 @@ function weekScreen(app, c, params) {
 
 'js/ui/life/scene.js': ($out) => {
 Object.assign($out, { sceneView });
-// 出来事と試合後の取材：話す相手、本文、選択肢、そのあとの反応
 const { h, replace } = $use('js/ui/dom.js');
 const { l, lf } = $use('js/ui/life/el.js');
 const { chips, cta, portrait } = $use('js/ui/life/parts.js');
@@ -20789,10 +18654,6 @@ const { sfx } = $use('js/audio/sound.js');
 const KIND = Object.freeze({ derby: 'ダービー前', ex: '古巣対決', rival: '競争', nt: '代表', rumor: '移籍の噂', standing: '序列', injury: 'リハビリ', daily: 'ある日', press: '試合後の取材' });
 const POSE = Object.freeze({ press: 'talk', injury: 'calm', daily: 'calm' });
 
-/**
- * @param o {scene:{group, kind?:見出しの札, who, text, choices}, choose:(i)=>{reply, changes, label}, done:()=>void}
- * @returns 画面の要素
- */
 function sceneView(app, { scene, choose, done }) {
   const c = app.career;
   const group = scene.group ?? 'press';
@@ -20820,7 +18681,6 @@ function sceneView(app, { scene, choose, done }) {
 
 'js/ui/screens/scene.js': ($out) => {
 Object.assign($out, { sceneScreen });
-// 週のはじめに起きる出来事
 const { h } = $use('js/ui/dom.js');
 const { sceneView } = $use('js/ui/life/scene.js');
 const L = $use('js/career/life.js');
@@ -20835,26 +18695,16 @@ function sceneScreen(app) {
 },
 
 'js/ui/life/coach.js': ($out) => {
-// 指のお手本。指がどこに触れて、どう動くかを、画面の上で繰り返し見せる。
-//   run   なぞって走る（スティックの輪と、倒す向き）
-//   press ボタンを押して離す
-//   hold  ボタンを押したままにする
-//   pull  ボタンを押したまま引いて、離す
-//   aim   ボタンで構えてから、ボールから上へはじく（テクニカル操作のシュート）
-//   flick 強くはじく（テクニカル操作のダイレクトシュート、GKのパント）
-//   toss  軽くはじく（GKのスロー）
-//   swipe ボールから、蹴りたいほうへはじく（簡単操作のセットプレー）
-//   tap   どこでもよいので、タップする（GKの飛び出し）
 const { s } = $use('js/ui/dom.js');
 const { ls, lf } = $use('js/ui/life/el.js');
 const { clamp } = $use('js/core/util.js');
 
-const REACH = 46; // スティックを倒す長さ（px）
-const PULL = 74; // ボタンから引く長さ（px）
-const FLICK = 160; // はじく長さ（px）
-const TOSS = 84; // 軽くはじく長さ（px）
-const EDGE = 34; // 引いた先の矢じりから、画面の端までに空ける幅（px）
-const LOOP = Object.freeze({ run: 1.9, press: 1.35, hold: 2.1, pull: 1.9, aim: 2.5, flick: 1.5, toss: 1.7, swipe: 1.6, tap: 1.35 }); // 1回ぶんの秒数
+const REACH = 46;
+const PULL = 74;
+const FLICK = 160;
+const TOSS = 84;
+const EDGE = 34;
+const LOOP = Object.freeze({ run: 1.9, press: 1.35, hold: 2.1, pull: 1.9, aim: 2.5, flick: 1.5, toss: 1.7, swipe: 1.6, tap: 1.35 });
 const ease = (k) => { const t = clamp(k, 0, 1); return t * t * (3 - 2 * t); };
 const span = (t, a, b) => ease((t - a) / (b - a));
 
@@ -20869,10 +18719,6 @@ class Coach {
     this.t = 0;
   }
 
-  /**
-   * 1コマ進める。
-   * @param v {act, x, y: 触れる場所, dx, dy: 動かす向き（長さ1）, w, h: 画面の大きさ, from: [x, y] ボールの場所（aim だけ）}。見せないときは null
-   */
   tick(dt, v) {
     this.el.classList.toggle(lf('off'), !v);
     if (!v) { this.act = null; return; }
@@ -20881,20 +18727,17 @@ class Coach {
     this[`_${v.act}`](v, this.t / LOOP[v.act]);
   }
 
-  /** @param down 触れている度合い0〜1  @param show 濃さ0〜1 */
   #finger(x, y, down, show) {
     this.dot.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(1.55 - 0.55 * down).toFixed(3)})`);
     this.dot.setAttribute('opacity', show.toFixed(2));
   }
 
-  /** 離した所から広がる輪。k 0〜1、範囲の外なら出さない */
   #ripple(x, y, k) {
     const on = k > 0 && k < 1;
     this.wave.setAttribute('opacity', on ? (1 - k).toFixed(2) : 0);
     if (on) { this.wave.setAttribute('r', (16 + 40 * k).toFixed(1)); this.wave.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`); }
   }
 
-  /** 指の通り道と、その先の矢じり */
   #path(x, y, dx, dy, len, show) {
     const [ex, ey] = [x + dx * len, y + dy * len];
     const wing = (a) => { const c = Math.cos(a); const n = Math.sin(a); return `${(ex - (dx * c - dy * n) * 15).toFixed(1)} ${(ey - (dx * n + dy * c) * 15).toFixed(1)}`; };
@@ -20925,12 +18768,12 @@ class Coach {
     this.#path(0, 0, 0, 0, 0, 0);
     const down = Math.min(span(k, 0.05, 0.16), 1 - span(k, 0.88, 0.96));
     this.#finger(x, y, down, Math.min(span(k, 0, 0.08), 1 - span(k, 0.92, 1)));
-    this.#ripple(x, y, down > 0.9 ? ((k - 0.16) / 0.72 * 3) % 1 : 0); // 押している間、輪が続けて広がる
+    this.#ripple(x, y, down > 0.9 ? ((k - 0.16) / 0.72 * 3) % 1 : 0);
   }
 
   _pull({ x, y, dx, dy, w, h }, k) {
     const room = (at, d, size) => (Math.abs(d) < 0.05 ? PULL : ((d > 0 ? size - at : at) - EDGE) / Math.abs(d));
-    const len = clamp(Math.min(room(x, dx, w), room(y, dy, h)), 24, PULL); // 画面の端に近いボタンでは、短く引いて見せる（短くても向きは選べる）
+    const len = clamp(Math.min(room(x, dx, w), room(y, dy, h)), 24, PULL);
     const go = span(k, 0.24, 0.52) * len;
     this.#ring(0, 0, 0);
     this.#path(x, y, dx, dy, len + 26, Math.min(span(k, 0.1, 0.24), 1 - span(k, 0.8, 0.95)));
@@ -20963,10 +18806,8 @@ Object.assign($out, { Coach });
 
 'js/ui/awake.js': ($out) => {
 Object.assign($out, { stayAwake, letSleep });
-// 試合と特訓のあいだ、触っていなくても画面が暗くならないようにする（ベンチから見ているとき、相手のコーナーを待つときなど）。
-// 対応していない端末や、省電力モードで断られたときは、何もしない。
 let lock = null;
-let asking = false; // 頼んで、返事を待っているところか。待つあいだに重ねて頼むと、先に取れたほうを返せなくなる
+let asking = false;
 let wanted = false;
 
 async function take() {
@@ -20974,31 +18815,25 @@ async function take() {
   asking = true;
   try {
     const got = await navigator.wakeLock?.request('screen');
-    if (got && !wanted) got.release().catch(() => {}); // 待っているあいだに画面を離れた
+    if (got && !wanted) got.release().catch(() => {});
     else if (got) {
       lock = got;
       got.addEventListener('release', () => { if (lock === got) lock = null; });
     }
-  } catch { /* 断られても遊べる */ } finally { asking = false; }
+  } catch {  } finally { asking = false; }
 }
-// ほかのアプリへ移ると外れるので、戻ったら取り直す
 document.addEventListener('visibilitychange', take);
 
 function stayAwake() { wanted = true; take(); }
 function letSleep() { wanted = false; lock?.release().catch(() => {}); lock = null; }
 
 let turned = null;
-/** スマホが横に倒れていて、画面が「縦にして遊んでね」の案内（css/base.css の #rotate。条件も同じ）で覆われているか。見えないまま進まないよう、試合と特訓はそのあいだ止める */
 const isSideways = () => (turned ??= matchMedia('(orientation: landscape) and (max-height: 500px) and (pointer: coarse)')).matches;
 Object.assign($out, { isSideways });
 },
 
 'js/ui/life/drill-shell.js': ($out) => {
 Object.assign($out, { drillBoard });
-// 特訓の画面に共通の部品。
-//   drillBoard … 左上の得点とこなした数、右上の「やめる」、結果を伝える斜めの帯
-//   DrillShell … 説明 → はじめる → 中断 → 採点 → 今週の画面、という進み方と、毎コマの呼び出し
-// どんな特訓かは知らない。遊びの中身は screens/drill-field.js（試合と同じ操作）と screens/drill-flick.js（FKとセーブ）が持つ。
 const { h, replace } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { cta, gradeMark } = $use('js/ui/life/parts.js');
@@ -21010,7 +18845,6 @@ const { sfx } = $use('js/audio/sound.js');
 
 const NEXT_GRADE = Object.freeze({ C: 'B', B: 'A', A: 'S' });
 
-/** 得点と、こなした数と、結果の帯。@returns {parts: 置く要素, refresh(drill), say(…), clear()} */
 function drillBoard(title, onQuit) {
   const score = l('b.n', 0);
   const dots = l('ol.balls');
@@ -21023,10 +18857,6 @@ function drillBoard(title, onQuit) {
       score.textContent = drill.score;
       replace(dots, Array.from({ length: drill.total }, (_, i) => { const r = drill.log[i]; return l('li', { class: r ? (r.points > 0 ? 'hit' : 'miss') : i === drill.index ? 'now' : '' }, i === drill.total - 1 ? '×2' : null); }));
     },
-    /**
-     * 斜めの帯で伝える、中継風のひとこと。
-     * @param cls 'win'|'win top'|'lose'|'tip'|'last'  @param points 右に大きく出す数字  @param tags 帯の下に並べる内訳  @param sec 出しておく秒数
-     */
     say(main, cls, { points = null, tags = [], sec = cls === 'tip' ? 1.7 : 1.4 } = {}) {
       const n = l('p', { class: `call ${cls}${main.length > 5 ? ' long' : ''}`, style: { '--n': main.length, '--stay': `${sec - 0.2}s` } },
         h('i'), l('span.call-line', h('b', main), points ? l('b.n', points) : null), tags.length ? l('span.call-tags', tags.map((t) => h('small', t))) : null);
@@ -21039,10 +18869,6 @@ function drillBoard(title, onQuit) {
 }
 
 class DrillShell {
-  /**
-   * @param app  @param params {menuId, loadId}
-   * @param o {title, grades: ランクの境目, letGo: 触れている途中の指を忘れる}
-   */
   constructor(app, params, { title, grades, letGo }) {
     this.app = app;
     this.params = params;
@@ -21053,20 +18879,18 @@ class DrillShell {
     this.started = false;
     this.paused = false;
     this.ended = false;
-    this.dead = false; // 画面を離れたか
+    this.dead = false;
     this.raf = 0;
     this.last = 0;
-    this.onHide = () => { this.last = 0; if (document.visibilityState === 'hidden' && this.started) this.askQuit(); }; // ほかのアプリへ移ったら止めておく。戻ったとき、いきなり球が飛んでこないように
+    this.onHide = () => { this.last = 0; if (document.visibilityState === 'hidden' && this.started) this.askQuit(); };
     document.addEventListener('visibilitychange', this.onHide);
     stayAwake();
   }
 
-  /** 特訓が動いているか（説明を読んでいる間、中断中、終わったあとは false） */
   get on() { return this.started && !this.paused && !this.ended; }
 
   back() { this.app.go('hub'); }
 
-  /** 用意ができた。advance(実時間の秒) を毎コマ呼び、説明を出す。@param o {rules: [[すること, 起きること]…], note: 説明の前のひとこと} */
   open(drill, advance, { rules, note = null }) {
     this.drill = drill;
     const loop = (t) => {
@@ -21087,7 +18911,7 @@ class DrillShell {
     if (!this.started) { sfx.tap(); this.back(); return; }
     if (this.paused || this.ended) return;
     this.paused = true;
-    this.letGo(); // 触れたままの指の続きを、中断のシートの裏で読まない
+    this.letGo();
     sfx.tap();
     const resume = () => { sfx.tap(); this.app.closeModal(); this.last = 0; this.paused = false; };
     const stop = () => { sfx.tap(); this.app.closeModal(); this.paused = false; this.drill.quit(); for (const e of this.drill.drain()) if (e.type === 'done') this.finish(); };
@@ -21099,7 +18923,6 @@ class DrillShell {
     this.ended = true;
     this.letGo();
     const r = this.drill.summary();
-    // ここで閉じられても練習が残るよう、反映と保存を先に済ませる
     const { menuId, loadId } = this.params;
     const report = L.train(this.app.career, { menuId, loadId, drill: { kind: r.kind, grade: r.grade, score: r.score } });
     this.app.save();
@@ -21107,7 +18930,6 @@ class DrillShell {
     setTimeout(() => { if (!this.dead) this.#graded(r, report); }, 650);
   }
 
-  /** 採点。@param r {grade, score, lines: [[項目, 値]…], again: 次に気をつける課題 [[名前, 操作]…]} */
   #graded(r, report) {
     const { app } = this;
     const next = this.grades[NEXT_GRADE[r.grade]];
@@ -21133,24 +18955,20 @@ Object.assign($out, { DrillShell });
 
 'js/input/swipe.js': ($out) => {
 Object.assign($out, { touchOf, trace, readSwipe });
-// はじいて蹴る指の読み取り。テクニカル操作（technical.js）と、簡単操作のセットプレー（easy.js）で共通に使う。
-// 速さ・弧・向きの計算は、神足（kamiashi-kick.js の readFlick）の値をそのまま使う。
 const { clamp, hypot } = $use('js/core/util.js');
 const { Kick } = $use('js/match/kamiashi.js');
 
-const LONGEST = 160; // 覚えておく点の数
+const LONGEST = 160;
 
-/** 触れた指。more は、読み分けのために一緒に覚えておくこと */
 function touchOf(ev, more = null) {
   const t = performance.now();
   return { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: t, pts: [{ x: ev.clientX, y: ev.clientY, t }], ...more };
 }
 
-/** 指が動いた。1コマの間にまとめて届いた動きも、すべて軌跡に残す（弧の読み取りが正確になる） */
 function trace(p, ev) {
   const list = ev.getCoalescedEvents?.() ?? [];
   const base = performance.now() - ev.timeStamp;
-  const fine = Math.abs(base) < 1000; // timeStamp が同じ時計で測られているときだけ使う
+  const fine = Math.abs(base) < 1000;
   for (const c of list.length ? list : [ev]) {
     const t = fine ? c.timeStamp : performance.now();
     const last = p.pts[p.pts.length - 1];
@@ -21160,57 +18978,42 @@ function trace(p, ev) {
   p.x = ev.clientX; p.y = ev.clientY;
 }
 
-/**
- * どちらへ向けたはじきも、上へはじいたときと同じ物差しで読む（神足の読み取りは、上へのはじきしか受け付けない）。
- * @returns {{ok, S:速さ, curl:弧 −1〜1, dx, dy:画面の向き, reason}}
- */
 function readSwipe(pts, hf) {
   const a = pts[0];
   const b = pts[pts.length - 1];
   const l = hypot(b.x - a.x, b.y - a.y);
   if (l < 1) return { ok: false, reason: 'short' };
-  // 向き (ux, uy) が画面の上 (0, -1) になるように回す
   const [ux, uy] = [(b.x - a.x) / l, (b.y - a.y) / l];
   const f = Kick.readFlick(pts.map((p) => { const [x, y] = [p.x - a.x, p.y - a.y]; return { x: -uy * x + ux * y, y: -ux * x - uy * y, t: p.t }; }), hf);
   return f.ok ? { ok: true, S: f.S, curl: f.curl, dx: b.x - a.x, dy: b.y - a.y } : f;
 }
 
-/** はじく速さ（画面の高さ／秒）→ 蹴る強さ 0.12〜1 */
 const powerOf = (S) => clamp((S - 0.35) / 2.4, 0.12, 1);
 Object.assign($out, { powerOf });
 },
 
 'js/input/technical.js': ($out) => {
-// テクニカル操作の入力。左手側のスティック、右手側のボタンとフリック、神足キックのフリックを読み取る。
-//
-//   ふだん   : 左側をなぞる=移動（小さく倒すと細かいドリブル）
-//              右側をはじく=フェイント（ゴールへ向けてはじけば、そのままシュート）、右側をタップ=シザース
-//              ボタン=パス・スルーパス・シュート（パスは長押しで浮き球、引いて離すと向きを指定）
-//   構え中   : 画面のどこでも、ボールから上へはじく。速さ=強さと高さ、弧=カーブ（kamiashi-kick.js の読み取り）
-//   再開     : FK・PKは自動で構える。スローインなどは、はじいた方向へ
 const { clamp, hypot } = $use('js/core/util.js');
 const { Kick, canAim } = $use('js/match/kamiashi.js');
 const { touchOf, trace } = $use('js/input/swipe.js');
 const { striding } = $use('js/match/runup.js');
 
-const RADIUS = 46; // スティックを倒しきる距離（px）
-const FLICK_TIME = 340; // これより長い接触は、フリックとみなさない（ms）
+const RADIUS = 46;
+const FLICK_TIME = 340;
 const FLICK_DIST = 24;
 const TAP_DIST = 14;
-const LOB_AFTER = 260; // パスを浮き球に変える長押しの長さ（ms）
-const DRAG_DIST = 20; // ボタンから引いて向きを指定したとみなす距離（px）
+const LOB_AFTER = 260;
+const DRAG_DIST = 20;
 
-/** ボタンの役割。場面ごとに、同じ場所のボタンの名前と働きが変わる */
 const ROLES = Object.freeze({
   ball: Object.freeze({ shot: 'シュート', through: 'スルー', pass: 'パス', feint: 'フェイント' }),
-  run: Object.freeze({ shot: null, through: null, pass: null, feint: 'フェイント' }), // 走るだけの特訓
+  run: Object.freeze({ shot: null, through: null, pass: null, feint: 'フェイント' }),
   coming: Object.freeze({ shot: 'ダイレクト', through: 'スルー', pass: 'パス', feint: null }),
   mate: Object.freeze({ shot: null, through: '裏へ', pass: '呼ぶ', feint: null }),
   foe: Object.freeze({ shot: 'タックル', through: null, pass: '寄せる', feint: null }),
   aim: Object.freeze({ shot: null, through: null, pass: null, feint: null }),
-  wall: Object.freeze({ shot: null, through: null, pass: 'パス', feint: null }), // FKの構え：パスへ切り替えられる
+  wall: Object.freeze({ shot: null, through: null, pass: 'パス', feint: null }),
   set: Object.freeze({ shot: null, through: null, pass: 'パス', feint: null }),
-  // 自分がGKのとき（読み取りは goalie.js）
   gkBall: Object.freeze({ shot: 'パント', through: null, pass: 'スロー', feint: null }),
   gkSet: Object.freeze({ shot: '蹴る', through: null, pass: 'パス', feint: null }),
   gkFoe: Object.freeze({ shot: '飛び出す', through: null, pass: null, feint: null }),
@@ -21220,10 +19023,6 @@ const ROLES = Object.freeze({
 const rolesOf = (scene) => ROLES[scene] ?? ROLES.off;
 
 class TechInput {
-  /**
-   * @param el 画面いっぱいの描画面  @param pads {shot, through, pass, feint, cancel} ボタンの要素
-   * @param game () => {e, u}  @param map {move, flick, aim(dx,dy), ballY()}
-   */
   constructor(el, pads, game, map) {
     this.el = el;
     this.pads = pads;
@@ -21234,15 +19033,15 @@ class TechInput {
     this.actions = [];
     this.stick = null;
     this.preview = null;
-    this.pass = null; // 押している間のパスの向き {x, y, hold, through}
-    this.aim = null; // 狙いのゴールライン上のx（神足の座標）
+    this.pass = null;
+    this.aim = null;
     this.aimZ = 1;
-    this.trail = null; // 指の軌跡 {pts, end:離した時刻}
-    this.miss = null; // 読み取れなかったフリックの理由（案内用）
-    this.left = null; // スティックの指
-    this.free = null; // はじく指
-    this.held = new Map(); // 押しているボタン pointerId → 状態
-    this.auto = null; // 自動で構えた再開
+    this.trail = null;
+    this.miss = null;
+    this.left = null;
+    this.free = null;
+    this.held = new Map();
+    this.auto = null;
     this.off = [];
     const on = (t, name, f) => { t.addEventListener(name, f, { passive: false }); this.off.push(() => t.removeEventListener(name, f)); };
     on(el, 'pointerdown', (ev) => this.#down(ev));
@@ -21267,11 +19066,10 @@ class TechInput {
     for (const b of Object.values(this.pads)) b.classList.remove('down');
   }
 
-  /** いまの場面。ボタンの役割と、指の読み方が変わる */
   scene() {
     const { e, u } = this.game();
     if (!u || (e.phase !== 'play' && e.phase !== 'dead') || e.phase === 'dead') return 'off';
-    if (striding(e)) return 'off'; // もう踏み出している
+    if (striding(e)) return 'off';
     if (e.owner === u) {
       const set = e.restart?.type;
       if (e.aim) return set === 'fk' ? 'wall' : 'aim';
@@ -21280,27 +19078,24 @@ class TechInput {
       return set === 'fk' && canAim(e, u) ? 'ball' : 'set';
     }
     if (e.restart) return e.restart.team === u.team ? 'mate' : 'off';
-    if (!e.owner && e.shot?.by === u) return 'off'; // 自分のシュートの行方を見ている間
+    if (!e.owner && e.shot?.by === u) return 'off';
     if (!e.owner) return e.pass?.to === u || hypot(u.x - e.ball.x, u.y - e.ball.y) < 9 ? 'coming' : e.last?.team === u.team ? 'mate' : 'foe';
     return e.owner.team === u.team ? 'mate' : 'foe';
   }
 
   get aiming() { const s = this.scene(); return s === 'aim' || s === 'wall'; }
-  /** 構えているか、構えたまま踏み出したところか。画面の並べ方は、足がボールに当たるまで変えない */
   get steady() { const { e } = this.game(); return this.aiming || (striding(e) && Boolean(e.aim)); }
 
-  // ---- 画面に置いた指 -----------------------------------------------------------
 
   #hf() { return Kick.flickHeight(this.el.clientHeight, this.safeTop ?? 0, globalThis.innerHeight); }
 
   #down(ev) {
     ev.preventDefault();
     if (!this.enabled || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
-    try { this.el.setPointerCapture(ev.pointerId); } catch { /* 取得できなくても動作に支障はない */ }
+    try { this.el.setPointerCapture(ev.pointerId); } catch {  }
     const p = touchOf(ev, { scene: this.scene() });
     if (this.aiming || p.scene === 'set') {
       if (this.free) return;
-      // ボールよりずっと上から始めた指は、シュートとして受け付けない
       if (this.aiming && !Kick.acceptsTouch(p.y0, this.map.ballY(), this.#hf())) return;
       this.free = p;
       this.trail = { pts: p.pts, end: 0, kick: this.aiming };
@@ -21323,7 +19118,6 @@ class TechInput {
     if (this.left?.id === ev.pointerId) {
       const p = this.left;
       this.left = null; this.move = null; this.stick = null;
-      // 左側でも、短いタップは右側と同じ働きにする
       if (!cancelled && this.enabled && performance.now() - p.t0 < 200 && hypot(p.x - p.x0, p.y - p.y0) < TAP_DIST) this.#tap();
       return;
     }
@@ -21334,7 +19128,6 @@ class TechInput {
     this.#finish(p, true);
   }
 
-  /** はじき終わった指を、キック・フェイント・再開のキックに読み分ける */
   #finish(p) {
     if (this.trail) this.trail.end = performance.now();
     this.aim = null;
@@ -21360,7 +19153,6 @@ class TechInput {
     if (d < FLICK_DIST || dur > FLICK_TIME) return;
     const g = this.map.flick(dx, dy);
     if (e.owner === u) {
-      // 射程内でゴールへ向けてはじいたら、構えずにそのまま打つ
       if (canAim(e, u) && e.goalDist(u) < 30) {
         const f = Kick.readFlick(p.pts, this.#hf());
         const x = f.ok ? this.map.aim(f.dx, f.dy) : 99;
@@ -21385,14 +19177,13 @@ class TechInput {
 
   #push(a) { this.miss = null; if (this.actions.length < 3) this.actions.push(a); }
 
-  // ---- ボタン -----------------------------------------------------------------
 
   #press(key, ev) {
     ev.preventDefault();
     ev.stopPropagation();
     if (!this.enabled || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
     const b = this.pads[key];
-    try { b.setPointerCapture(ev.pointerId); } catch { /* 上と同じ */ }
+    try { b.setPointerCapture(ev.pointerId); } catch {  }
     const h = touchOf(ev, { key, scene: this.scene() });
     this.held.set(ev.pointerId, h);
     b.classList.add('down');
@@ -21411,7 +19202,6 @@ class TechInput {
     if (h.key === 'shot' && !h.done && (h.scene === 'ball' || h.scene === 'coming') && Kick.shouldAutoKick(h.pts, this.#hf())) this.#shoot(h);
   }
 
-  /** シュートボタンから、指を離さずそのままはじいた */
   #shoot(h) {
     h.done = true;
     if (this.trail) this.trail.end = performance.now();
@@ -21438,12 +19228,11 @@ class TechInput {
       return;
     }
     const through = h.key === 'through';
-    if (now === 'foe') return; // 押した瞬間に働いている
+    if (now === 'foe') return;
     if (now === 'mate' && h.scene === 'mate') { const v = this.#direct(h); this.#push({ type: 'call', through, x: v?.x ?? 0, y: v?.y ?? 0 }); return; }
     if (['ball', 'coming', 'wall', 'set'].includes(now)) this.#push(this.#passOf(h, through));
   }
 
-  /** ボタンから引いた向き。引いていなければスティックの向き */
   #direct(h) {
     const dx = h.x - h.x0;
     const dy = h.y - h.y0;
@@ -21459,7 +19248,6 @@ class TechInput {
     return { type: through ? 'through' : 'pass', x: d?.x ?? 0, y: d?.y ?? 0, hold: lob ? clamp((t - LOB_AFTER) / 700, 0.05, 1) : 0, lob };
   }
 
-  /** キーボードなどで押したとき */
   #tapButton(key) {
     if (!this.enabled) return;
     const s = this.scene();
@@ -21471,17 +19259,14 @@ class TechInput {
     else this.#push({ type: key, hold: 0 });
   }
 
-  // ---- 毎コマ -------------------------------------------------------------------
 
   update() {
     const { e, u } = this.game();
     const now = performance.now();
     if (this.trail?.end && now - this.trail.end > 450) this.trail = null;
-    // FK・PKは、蹴る番になったら自動で構える
     const set = u && e.owner === u && (e.restart?.type === 'fk' || e.restart?.type === 'pk') ? e.restart : null;
     if (!set) this.auto = null;
     else if (this.auto !== set && set.t > 0.15 && canAim(e, u)) { this.auto = set; this.#push({ type: 'aim' }); }
-    // 狙いの先を見せる
     const live = this.aiming ? this.free ?? [...this.held.values()].find((h) => h.key === 'shot' && !h.done) : null;
     this.aim = null;
     if (live && live.pts.length > 2) {
@@ -21490,7 +19275,6 @@ class TechInput {
     }
     this.preview = null;
     if (this.free && this.scene() === 'set') { const dx = this.free.x - this.free.x0; const dy = this.free.y - this.free.y0; const d = hypot(dx, dy); if (d > 12) this.preview = { ...this.map.flick(dx, dy), power: clamp((d / Math.max(50, now - this.free.t0) * 1000 - 260) / 1750, 0.12, 1) }; }
-    // パスのボタンに触れている間は、いま離したら誰へ出るかを見せる
     this.pass = null;
     for (const h of this.held.values()) if ((h.key === 'pass' || h.key === 'through') && ['ball', 'coming'].includes(this.scene())) this.pass = { ...this.#passOf(h, h.key === 'through'), through: h.key === 'through' };
 
@@ -21500,7 +19284,7 @@ class TechInput {
     const dx = p.x - p.x0;
     const dy = p.y - p.y0;
     const d = hypot(dx, dy);
-    if (d > RADIUS * 1.5) { const k = (d - RADIUS * 1.5) / d; p.x0 += dx * k; p.y0 += dy * k; } // 離れすぎたら中心を引きずる
+    if (d > RADIUS * 1.5) { const k = (d - RADIUS * 1.5) / d; p.x0 += dx * k; p.y0 += dy * k; }
     const nx = (p.x - p.x0) / RADIUS;
     const ny = (p.y - p.y0) / RADIUS;
     const l = hypot(nx, ny);
@@ -21514,8 +19298,6 @@ Object.assign($out, { rolesOf, TechInput });
 },
 
 'js/ui/hud.js': ($out) => {
-// 試合中に重ねる中継風の表示。得点と時計、レーダー、選手名とスタミナ、ボタン、案内、フリックの軌跡。
-// 状態は持たず、渡された値が前と変わったときだけ書き換える。
 const { h, s, setText } = $use('js/ui/dom.js');
 const { ratingClass } = $use('js/ui/parts.js');
 const { widthOf } = $use('js/ui/phrase.js');
@@ -21523,38 +19305,32 @@ const { P } = $use('js/match/constants.js');
 const { Kick } = $use('js/match/kamiashi.js');
 const { rolesOf } = $use('js/input/technical.js');
 
-const PAD = 3; // レーダーの余白（m）
+const PAD = 3;
 const W = P.HW * 2 + PAD * 2;
 const H = P.HL * 2 + PAD * 2;
-const CONE = 'M0 0L-17 -30Q0 -38 17 -30Z'; // いま画面に映っている方向
-const PTR = Object.freeze({ w: 20, up: 17, down: 31 }); // 縁の矢印が占める大きさ（中心から。css/match.css の .ptr）
-const TRAIL = 36; // 軌跡を描く線の数
+const CONE = 'M0 0L-17 -30Q0 -38 17 -30Z';
+const PTR = Object.freeze({ w: 20, up: 17, down: 31 });
+const TRAIL = 36;
 
-// 簡単操作のボタン。役目ごとの名前と、呼んでも来ないときのわけ
 const KEY = Object.freeze({ shot: 'シュート', pass: 'パス', ask: '呼ぶ', take: '奪う' });
 const SET_KEY = Object.freeze({ throw: '投げる' });
 const NO_BALL = Object.freeze({ offside: 'オフサイド', lane: 'コースなし', far: '遠い', near: '近い' });
 
-/** 簡単操作で、はじいて蹴るときの案内（assist.js の swipeOf の種類） */
 const SWIPE_HINT = Object.freeze({ shot: 'ボールから上へはじく　弧を描くと曲がる', cross: '蹴りたい所へはじく　弧を描くと曲がる', pass: '渡したい味方へはじく', pk: '隅を狙って、上へはじく', miss: 'ボールから上へ、長めにはじく', short: '長めにはじく' });
-/** @param kind 蹴り方（assist.js の swipeOf） @param miss 読み取れなかったはじきの理由（なければ null） @param set 再開の種類 */
 const swipeHint = (kind, miss, set) => SWIPE_HINT[miss ? (kind === 'shot' ? 'miss' : 'short') : set === 'pk' ? 'pk' : kind];
 
-/** 右上の小さなボタン */
 const quickButton = (cls, label, onTap, ...kids) => quick(h(`button.hud-btn.${cls}`, { 'aria-label': label }, kids), onTap);
 
-/** 押した瞬間に反応するようにする。別の指が画面に触れていても効く（ふつうの click は、2本目の指では起きない） */
 function quick(b, onTap) {
   let id = null;
   b.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (id == null) id = e.pointerId; });
   b.addEventListener('pointerup', (e) => { if (e.pointerId !== id) return; id = null; const r = b.getBoundingClientRect(); if (e.clientX >= r.left - 8 && e.clientX <= r.right + 8 && e.clientY >= r.top - 8 && e.clientY <= r.bottom + 8) onTap(); });
   b.addEventListener('pointercancel', () => { id = null; });
-  b.addEventListener('click', (e) => { if (e.detail === 0) onTap(); }); // キーボードと読み上げ機能から押したとき
+  b.addEventListener('click', (e) => { if (e.detail === 0) onTap(); });
   return b;
 }
 
 class Hud {
-  /** @param o {league, left:{abbr,color}, right, teams, player:{name,number}, mission, on:{camera, fast, pause}} */
   constructor(o) {
     this.teams = o.teams;
     this.cache = {};
@@ -21577,8 +19353,6 @@ class Hud {
     this.talk = h('p.talk');
     this.pops = h('div.pops', { 'aria-hidden': 'true' });
 
-    // レーダー：攻める方向が上。TV中継の視点では、画面と同じ横向きに回す。
-    // 味方は丸、相手はひし形。クラブの色ではなく、どの試合でも同じ2色にして、ひと目で見分けられるようにする
     const us = () => s('circle', { r: 2.7, class: 'us' });
     const them = () => s('path', { d: 'M0 -3.5L3.2 0L0 3.5L-3.2 0Z', class: 'them' });
     this.marks = [us, them].map((make) => Array.from({ length: 11 }, make));
@@ -21593,7 +19367,7 @@ class Hud {
 
     this.rateEl = h('span.my-rate', '6.0');
     this.stamEl = h('i');
-    const name = o.player.name.length > 6 ? o.player.name.split(/[ 　]/)[0] : o.player.name; // 長い名前は名字だけ
+    const name = o.player.name.length > 6 ? o.player.name.split(/[ 　]/)[0] : o.player.name;
     this.me = h('div.plate', h('span.plate-num', String(o.player.number)), h('span.plate-name', { style: { '--n': widthOf(name).toFixed(2) } }, document.createTextNode(name)),
       h('div.plate-low', h('div.stam', { role: 'img', 'aria-label': 'スタミナ' }, this.stamEl), this.rateEl));
 
@@ -21610,7 +19384,6 @@ class Hud {
     this.pads = { shot: pad('shot', 'シュート'), through: pad('through', 'スルー'), pass: pad('pass', 'パス'), feint: pad('feint', 'フェイント'), cancel: pad('cancel', 'やめる') };
     const { shot, through, pass, feint, cancel } = this.pads;
 
-    // 簡単操作のボタン。大きいほうが、いまいちばん使うもの。小さいほうは、シュートを打てる所でのパス
     const key = (name) => { const note = h('small'); const text = h('b'); return { el: h(`button.ez.ez-${name}.none`, h('i.ez-ring', { 'aria-hidden': 'true' }), note, text), note, text }; };
     this.keyMain = key('main');
     this.keySub = key('sub');
@@ -21618,7 +19391,6 @@ class Hud {
 
     this.el = h('div.hud', this.trailEl, this.board, h('div.hud-btns', this.pauseBtn, this.cameraBtn, this.fastBtn), h('div.strips', this.missionEl, this.talk, this.pops),
       this.radar, this.me, h('div.hud-low', this.slowEl, this.hintEl), this.ptr, h('div.pads', shot, through, pass, feint), cancel, h('div.ez-keys', this.keys.sub, this.keys.main));
-    // 自分がGKのとき：ピンチの知らせと、出番のない間の早送り
     this.alarmText = h('b');
     this.alarmEl = h('div.alarm', { 'aria-live': 'assertive' }, h('i', { 'aria-hidden': 'true' }), this.alarmText);
     this.skipBtn = quick(h('button.btn.calm-skip', 'ピンチまで飛ばす'), () => o.on.skip?.());
@@ -21628,10 +19400,8 @@ class Hud {
     this.stickEl = h('div.stick', { 'aria-hidden': 'true' }, this.knob);
   }
 
-  /** 値が変わったときだけ f を呼ぶ */
   #if(key, value, f) { if (this.cache[key] === value) return; this.cache[key] = value; f(value); }
 
-  /** ステータスバーなどで隠れる上端の高さ */
   get safeTop() { return Math.max(0, (parseFloat(getComputedStyle(this.board).top) || 10) - 10); }
 
   score(text) { this.#if('score', text, () => { this.scoreEl.textContent = text; }); }
@@ -21644,7 +19414,6 @@ class Hud {
 
   hint(text) { this.#if('hint', text, () => { if (text) setText(this.hintEl, text); this.hintEl.classList.toggle('on', Boolean(text)); }); }
 
-  /** @param k 残り0〜1。出さないときは null */
   slow(k) {
     this.#if('slowing', k != null, (v) => this.slowEl.classList.toggle('on', v));
     if (k != null) this.slowFill.style.transform = `scaleX(${k})`;
@@ -21652,7 +19421,6 @@ class Hud {
 
   say(text) { setText(this.talk, text); this.talk.classList.add('on'); this.talkT = 1.9; }
 
-  /** ピンチの知らせ。画面の上寄りを、斜めの帯が横切る。@param strong 一番の見せ場か（1対1・PK） */
   alarm(text, strong) {
     this.alarmText.textContent = text;
     this.alarmEl.classList.remove('on');
@@ -21662,7 +19430,6 @@ class Hud {
     this.alarmT = strong ? 1.5 : 1.1;
   }
 
-  /** 出番のない間の表示。@param on 出すか  @param fast 早送りしているか */
   calm(on, fast) {
     this.#if('calm', on, (v) => { this.calmEl.classList.toggle('on', v); this.skipBtn.tabIndex = v ? 0 : -1; });
     this.#if('calmFast', fast, (v) => this.calmEl.classList.toggle('fast', v));
@@ -21670,7 +19437,6 @@ class Hud {
 
   mission(sec) { if (this.missionEl.textContent) { this.missionEl.classList.remove('off'); this.missionT = sec; } }
 
-  /** 左上に積む短い知らせ。@param label 言葉  @param num 大きく出す数字（なくてもよい）  @param unit 数字の単位  @param cls 'plus'|'minus' */
   pop(label, num, unit, cls) {
     const x = h('span', { class: cls }, num ? h('b', num, unit ? h('small', unit) : null) : null, label ? h('em', label) : null);
     this.pops.append(x);
@@ -21678,7 +19444,6 @@ class Hud {
     setTimeout(() => x.remove(), 1700);
   }
 
-  /** 時間で消えるもの */
   tick(dt) {
     if (this.talkT > 0 && (this.talkT -= dt) <= 0) this.talk.classList.remove('on');
     if (this.alarmT > 0 && (this.alarmT -= dt) <= 0) this.alarmEl.classList.remove('on');
@@ -21690,17 +19455,14 @@ class Hud {
     if (v) { this.stickEl.style.transform = `translate(${v.ox}px, ${v.oy}px)`; this.knob.style.transform = `translate(${v.x - v.ox}px, ${v.y - v.oy}px)`; }
   }
 
-  /** 簡単操作のボタンを置く側 'right' | 'left'。案内は、反対の端へ移る */
   side(hand) { this.el.classList.toggle('lefty', hand === 'left'); this.cache.busy = null; }
 
-  /** 簡単操作で、縁の矢印を重ねたくない所：出ている案内と、いちばん大きなボタン */
   #busy() {
     const shown = [this.cache.hint && this.hintEl, this.keys.main].filter(Boolean);
     this.#if('busy', `${this.cache.hint}/${globalThis.innerWidth}x${globalThis.innerHeight}`, () => { this.boxes = shown.map((x) => x.getBoundingClientRect()); });
     return this.boxes;
   }
 
-  /** 縁の矢印の高さ。案内かボタンに重なるなら、いちばん近い空いた高さへずらす */
   #free(x, y) {
     if (!this.cache.keyMain) return y;
     const boxes = this.#busy();
@@ -21709,7 +19471,6 @@ class Hud {
     return boxes.flatMap((r) => [r.top - PTR.down - 1, r.bottom + PTR.up + 1]).filter(free).sort((a, b) => Math.abs(a - y) - Math.abs(b - y))[0] ?? y;
   }
 
-  /** 画面の外にあるボールの向きと距離。自分や、いま光らせている味方が外にいるときは、その向き */
   pointer(p) {
     this.#if('ptr', Boolean(p), (on) => this.ptr.classList.toggle('on', on));
     if (!p) return;
@@ -21719,10 +19480,8 @@ class Hud {
     this.#if('ptrMe', Boolean(p.me), (on) => this.ptr.classList.toggle('self', on));
   }
 
-  /** 画面の下から見た、レーダーの上端の高さと、横幅の半分（px）。3Dのカメラが、足もとをこれより上に置く */
   get radarBox() { const r = this.radar.getBoundingClientRect(); return { floor: Math.max(0, globalThis.innerHeight - r.top), side: r.width / 2 }; }
 
-  /** @param yaw カメラの向き（ラジアン。0で攻める方向、右へ回すと＋） */
   drawRadar(dt, e, user, wide, yaw = 0) {
     if ((this.radarT -= dt) > 0) return;
     this.radarT = 0.07;
@@ -21744,7 +19503,6 @@ class Hud {
     put(this.dot, e.ball.x, e.ball.y);
   }
 
-  /** 指でなぞった線。速いところほど赤くなる。t: {pts, end, kick} */
   trail(t, height) {
     const n = t && t.pts.length > 1 ? t.pts.length : 0;
     this.#if('trail', n > 0, (on) => { this.trailEl.style.display = on ? '' : 'none'; });
@@ -21765,7 +19523,6 @@ class Hud {
     this.trailEl.style.opacity = t.end ? Math.max(0, 1 - (performance.now() - t.end) / 420) : 0.95;
   }
 
-  /** 場面に合わせて、ボタンの名前と有無を切り替える */
   scene(name) {
     this.#if('scene', name, () => {
       const r = rolesOf(name);
@@ -21780,10 +19537,6 @@ class Hud {
     });
   }
 
-  /**
-   * 簡単操作のボタン。押すと何が起きるかを、名前・色・小さな添え書きで見せる。
-   * @param o {main, sub, scene, set:再開の種類, ask:呼べるか（assist.js の askState）, calling:呼んでいる残り0〜1（呼んでいなければ null）, armed:ダイレクトを予約したか}。出さないときは null
-   */
   key(o) {
     const main = o?.main ?? null;
     const calling = main === 'ask' && o.calling != null;
@@ -21812,24 +19565,19 @@ Object.assign($out, { swipeHint, Hud });
 },
 
 'js/ui/impact.js': ($out) => {
-// 手応え。強く当たった瞬間に時間をほんの少しだけ止め、自分のゴールの瞬間はゆっくり流す。
-// iPhoneのブラウザは端末を震わせられないので、目と耳だけで当たりの強さを伝える。
 const { clamp } = $use('js/core/util.js');
 
-const STOP_MAX = 0.085; // 止める時間の上限（秒）。これより長いと、操作が引っかかったように感じる
+const STOP_MAX = 0.085;
 
 class Impact {
   constructor() { this.clear(); }
 
   clear() { this.stop = 0; this.slow = 0; this.rate = 1; }
 
-  /** k: 当たりの強さ 0〜1 */
   hit(k) { this.stop = Math.max(this.stop, clamp(k, 0, 1) * STOP_MAX); }
 
-  /** sec 秒（実時間）のあいだ、rate 倍の速さで流す */
   linger(sec, rate) { this.slow = sec; this.rate = rate; }
 
-  /** 実際に過ぎた時間を、試合に渡す時間へ変える。0 なら止まっている */
   step(dt) {
     if (this.stop > 0) { this.stop -= dt; return 0; }
     if (this.slow > 0) { this.slow -= dt; return dt * this.rate; }
@@ -21837,27 +19585,19 @@ class Impact {
   }
 }
 
-/** シュートの速さ（km/h）を、当たりの強さへ。70km/hまでは軽い当たりとして扱う */
 const shotForce = (kmh) => clamp(((kmh ?? 0) - 70) / 45, 0, 1);
 Object.assign($out, { Impact, shotForce });
 },
 
 'js/drill/pitch.js': ($out) => {
-// 特訓のピッチ。試合のエンジンをそのまま使い、「何人出すか」「まわりの選手がどう動くか」だけを差し替える。
-// 走る、蹴る、呼ぶ、奪う、ボールの転がり、GKの反応は、どれも試合の計算そのもの。だから、ここで身についた操作が試合でも同じように効く。
-//
-//   lay()    1つの課題の並びにする（名前を挙げた選手だけが出る）
-//   brains   まわりの選手の動かし方（brains.js）。ない選手は、試合と同じAIが動かす
-//   freeze() 結果が決まったあと。ボールは転がり続けるが、もう誰も触らない
 const { Engine } = $use('js/match/engine.js');
 const { freshStats } = $use('js/match/rating.js');
 
-const NEVER = 9; // AIの判断を呼ばせないための、残り時間（秒）
-const PATIENT = 5; // 再開のキックで、時間切れの自動キックまで進ませない（秒）
-const HOLDING = 1; // GKが持っているときも、時間切れで勝手に配らせない（秒。goalie.js の HOLD_MAX などより短く）
-const STAY = 1; // 指を離したままでも、持ち場へ戻りだす手前で待たせる（秒。user.js の SEMI.shape より短く）
+const NEVER = 9;
+const PATIENT = 5;
+const HOLDING = 1;
+const STAY = 1;
 
-/** 前の課題から持ち越さない、選手の状態 */
 const rested = () => ({
   vx: 0, vy: 0, pace: 0, stun: 0, down: 0, tackleCd: 0, kickCd: 0, hold: 0, turn: 0, slide: 0, slideDir: 0, run: null, dive: null, recv: null, checked: -1, front: false,
   kicked: 0, farT: 0, side: 0, shoe: null, trap: null, feint: null, feintCd: 0, burst: 0, dash: null, fooled: null, jump: 0, lastFeint: null,
@@ -21865,13 +19605,12 @@ const rested = () => ({
 });
 
 class PitchEngine extends Engine {
-  /** @param o {difficulty:{oppTackle, assist}, only:片方の足だけで蹴るなら 'R'|'L'} */
   constructor(setup, { difficulty, only = null }) {
-    super(setup, { half: 1e6, finish: 1, difficulty, trust: 100 }); // 笛は鳴らない
+    super(setup, { half: 1e6, finish: 1, difficulty, trust: 100 });
     this.brains = new Map();
-    this.live = false; // 動き出したか。まだなら、まわりの選手は待っている
-    this.out = null; // 試合なら中断になる出来事 {type, team, x, y}
-    this.keeping = this.user.pos === 'GK'; // 自分がGKか
+    this.live = false;
+    this.out = null;
+    this.keeping = this.user.pos === 'GK';
     if (only) this.user.only = only;
     const [mine, foes] = this.teams.map((t) => t.players);
     this.cast = {
@@ -21882,14 +19621,8 @@ class PitchEngine extends Engine {
     for (const p of this.players) p.off = true;
   }
 
-  /** 役の名前（'me'、'm1'、'd1'、'gk' …）から選手を引く */
   who(name) { return this.cast[name]; }
 
-  /**
-   * 課題の並びにする。
-   * @param o {at: {役: [x, y, 体の向き（省略すればボールのほう）]}, ball: 持っている役の名前 か {x, y}, brains: {役: 動かし方}, set: 再開の種類, by: 再開で蹴る役の名前,
-   *   wait: まわりの選手が蹴る再開で、動きだしてから蹴るまでの秒数, wall: 壁に入る役の名前, grip: ボールを手で持って始めるか（自分がGKのとき）}
-   */
   lay({ at, ball, brains = {}, set = null, by = 'me', wait = 0, wall = null, grip = false }) {
     this.owner = null; this.last = null; this.pass = null; this.shot = null; this.dead = null; this.restart = null; this.bar = null; this.rebound = null; this.deflect = null;
     this.buffer = null; this.wants = null; this.plan = null; this.pick = null; this.corner = null; this.aim = null; this.knock = null; this.rush = null;
@@ -21897,7 +19630,7 @@ class PitchEngine extends Engine {
     this.press = 0; this.idle = 0; this.rest = 0; this.tidy = false; this.close = false; this.out = null; this.live = false;
     this.input.move = null; this.input.hold = null; this.input.aim = null; this.input.actions.length = 0;
     this.brains.clear();
-    this.kickId++; // 前の課題のキックの続きと取り違えない
+    this.kickId++;
     for (const p of this.players) { Object.assign(p, rested()); p.beaten.clear(); p.stats = freshStats(); p.off = true; }
     const [x, y] = typeof ball === 'string' ? at[ball] : [ball.x, ball.y];
     for (const [name, [px, py, face]] of Object.entries(at)) {
@@ -21926,46 +19659,38 @@ class PitchEngine extends Engine {
       p.thinkT = NEVER;
       if (!p.off && this.phase === 'play' && p.down <= 0 && p.slide <= 0) brain(this, p, dt);
     }
-    if (!this.live || this.phase === 'over') for (const p of this.players) p.thinkT = NEVER; // AIの選手も、始まるまでと、決まったあとは、判断しない
+    if (!this.live || this.phase === 'over') for (const p of this.players) p.thinkT = NEVER;
     if (this.restart?.taker === this.user) this.restart.t = Math.min(this.restart.t, PATIENT);
     else if (this.restart && !this.live) this.restart.t = this.kickAt;
     this.#mine();
     super.step(dt);
-    if (this.phase === 'goal') this.goalT = 3; // 中央からの再開へは進めない
+    if (this.phase === 'goal') this.goalT = 3;
   }
 
-  /**
-   * 指を離している間の自分。自分へのパスには寄る（設定が「完全マニュアル」なら寄らない）が、持ち場へは戻らず、AIにも任せない
-   * （操作の練習なので、立っている場所も、次の一手も、いつも自分で決める）。自分がGKなら、試合と同じに、ボールに合わせた立ち位置へは自動で寄る
-   */
   #mine() {
     this.user.thinkT = NEVER;
     this.rest = this.keeping && !this.live ? 0 : Math.min(this.rest ?? 0, STAY);
     if (this.keeping) this.user.hold = Math.min(this.user.hold, HOLDING);
   }
 
-  /** 始める。まわりの選手が動きだす */
   go() {
     if (this.live) return;
     this.live = true;
     for (const p of this.players) p.thinkT = 0;
   }
 
-  /** 試合なら止まる出来事（外へ出た、反則、オフサイド）。特訓では並べ直さず、そのことだけを残す */
   setDead(type, team, x, y) {
     this.out = { type, team, x, y };
     this.freeze();
   }
 
-  /** 練習では、退場にしない */
   dismiss() {}
 
-  /** 結果が決まった。選手は流れて止まり、ボールはそのまま転がる */
   freeze() {
     if (this.phase === 'goal') return;
     this.phase = 'over';
     this.restart = null; this.aim = null; this.wants = null; this.buffer = null; this.knock = null; this.press = 0;
-    if (this.keeping) this.shot = null; // 枠を外れたシュートへ跳んだまま、宙で固まらない
+    if (this.keeping) this.shot = null;
     for (const p of this.players) { p.tx = p.x + p.vx * 0.5; p.ty = p.y + p.vy * 0.5; p.pace = 0.5; }
   }
 }
@@ -21973,8 +19698,6 @@ Object.assign($out, { PitchEngine });
 },
 
 'js/drill/brains.js': ($out) => {
-// 特訓の、まわりの選手の動かし方。試合のAI（match/ai.js）の部品を組み合わせて、課題に合わせた役を作る。
-// どれも (e, p, dt) を受け取り、行き先（p.tx, p.ty, p.pace）を決めるか、試合と同じキック・タックルを出す関数を返す。e.live になるまでは動かない。
 const { clamp, dist, hypot, segDist } = $use('js/core/util.js');
 const { bestPass, keeperShape, laneSafety } = $use('js/match/ai.js');
 const { askState } = $use('js/match/assist.js');
@@ -21983,15 +19706,11 @@ const { kickPass, kickShot, leadPoint, openCorner } = $use('js/match/kick.js');
 
 const stop = (p) => { p.tx = p.x; p.ty = p.y; p.pace = 0; };
 const go = (p, x, y, pace) => { p.tx = x; p.ty = y; p.pace = pace; };
-/** 秒速 v で動くための力加減 */
 const paceFor = (e, p, v) => clamp(v / e.topSpeed(p), 0, 1);
-/** 体を向ける（ボールを持って立っている間は、試合の計算が向きを変えないため） */
 const lookAt = (p, q) => { p.face = Math.atan2(q.y - p.y, q.x - p.x); };
 
-/** その場に立つ */
 const stand = () => (e, p) => stop(p);
 
-/** 自分へ出すパス。呼びかけに応えて、走る先のスペースも選ぶ */
 function serve(e, p) {
   const u = e.user;
   const c = bestPass(e, p);
@@ -22002,7 +19721,6 @@ function serve(e, p) {
   e.wants = null;
 }
 
-/** 呼ばれたら出す味方。出すのは、ボタンが「呼べる」と見せているときだけ */
 const feeder = ({ wait = 0.25 } = {}) => {
   let t = 0;
   return (e, p, dt) => {
@@ -22014,7 +19732,6 @@ const feeder = ({ wait = 0.25 } = {}) => {
   };
 };
 
-/** 決まった間のあとに、足もとへ転がしてくる味方。@param driven 球足の速さ0〜1。遅いほど、届く前に押す時間が長い */
 const server = ({ after = 1, driven = 0.3 } = {}) => {
   let t = 0;
   return (e, p, dt) => {
@@ -22029,7 +19746,6 @@ const server = ({ after = 1, driven = 0.3 } = {}) => {
   };
 };
 
-/** 受けて返す味方（ワンツーの相手）。自分が前へ走りだすか、呼んだら、走る先へ返す */
 const wall = () => {
   let t = 0;
   return (e, p, dt) => {
@@ -22039,10 +19755,9 @@ const wall = () => {
     if (e.owner !== p) return;
     lookAt(p, u);
     const ask = askState(e, u);
-    const goes = u.vy * u.dir > 2.5 && (u.y - p.y) * p.dir > -1.5; // 横に並びかけたら、その先へ
+    const goes = u.vy * u.dir > 2.5 && (u.y - p.y) * p.dir > -1.5;
     t = (goes && (ask.ok || ask.why === 'near')) || (e.wants && ask.ok) ? t + dt : 0;
     if (t < 0.3) return;
-    // 走る先のうち、相手に切られていない所へ返す。どこも切られていたら、少し待つ
     const to = leadPoint(p, u, 15, goes ? 4 : 0);
     const best = [0, -2.5, 2.5].map((dx) => ({ x: to.x + dx, s: laneSafety(e, p, to.x + dx, to.y) - Math.abs(dx) * 0.05 })).sort((a, b) => b.s - a.s)[0];
     if (best.s < 0.5 && t < 1.2) return;
@@ -22051,11 +19766,6 @@ const wall = () => {
   };
 };
 
-/**
- * 裏へ走る味方。ひと呼吸おいて走りだし、出てこなければ、オフサイドになる前に戻って、また走る（だから、見のがしても次がある）。
- * 走りながら受けたら、そのまま抜けていく
- * @param o {from: 走りだす場所 [x, y], y: 走る先, line: 相手の最終ラインの y, wait: 走りだすまでの間}
- */
 const runner = ({ from, y, line, wait = 0.8 }) => {
   let t = 0;
   let back = false;
@@ -22067,17 +19777,15 @@ const runner = ({ from, y, line, wait = 0.8 }) => {
     if (p.y > line - 1.4) back = true;
     if (back) { p.run = null; go(p, from[0], from[1], 0.62); if (hypot(p.x - from[0], p.y - from[1]) < 0.6) { back = false; t = 0; } return; }
     if ((t += dt) < wait) { stop(p); lookAt(p, e.user); return; }
-    p.run = { x: from[0] * p.dir, y: y * p.dir, t: 1 }; // 走っている印。試合と同じに、前のスペースへのパス（スルー）が選ばれる
+    p.run = { x: from[0] * p.dir, y: y * p.dir, t: 1 };
     go(p, from[0], y, 1);
   };
 };
 
-/** パスを受ける味方。来たら寄って受ける */
 const target = () => (e, p) => {
   if (!e.owner && e.pass?.to === p && !e.pass.done && p.meet) go(p, p.meet.x, p.meet.y, 1); else stop(p);
 };
 
-/** コースに立つDF。@param v ボールと自分を結ぶ線へ、秒速何mで戻ろうとするか（0なら動かない） */
 const screen = ({ v = 0 } = {}) => (e, p) => {
   const from = e.owner;
   if (!e.live || !v || !from || from === e.user) { stop(p); return; }
@@ -22086,10 +19794,6 @@ const screen = ({ v = 0 } = {}) => (e, p) => {
   go(p, from.x + (x - from.x) * t, from.y + (y - from.y) * t, paceFor(e, p, v));
 };
 
-/**
- * 立ちはだかるDF。ボールを持った自分の正面へ横に動き、近づいたら足を出す。
- * @param o {side: 横へ動く速さ m/s, step: 前へ出る速さ m/s, gap: 前へ出るのをやめる間合い m, bite: 1秒に何回足を出すか, x: 動ける範囲 [左, 右], after: 抜かれたあと追うか}
- */
 const jockey = ({ side = 2.6, step = 0, gap = 2.6, bite = 1.2, x = [-30, 30], after = false } = {}) => (e, p, dt) => {
   const o = e.owner;
   if (!e.live || !o || o.team === p.team) { stop(p); return; }
@@ -22108,7 +19812,6 @@ const jockey = ({ side = 2.6, step = 0, gap = 2.6, bite = 1.2, x = [-30, 30], af
   if (d < 1.45 && p.tackleCd <= 0 && p.stun <= 0 && e.rng.chance(bite * dt)) tackle(e, p, o, 'stand');
 };
 
-/** 後ろから追ってくるDF。@param v 走る速さ（m/s） */
 const chaser = ({ v = 6.4, bite = 1.6, delay = 0.3 } = {}) => {
   let t = 0;
   return (e, p, dt) => {
@@ -22119,10 +19822,8 @@ const chaser = ({ v = 6.4, bite = 1.6, delay = 0.3 } = {}) => {
   };
 };
 
-/** ボールを隠して立っている相手 */
 const holder = () => (e, p) => stop(p);
 
-/** 決まった道をボールと運ぶ相手。@param path 通る点の列  @param v 速さ（m/s）  @param shy 近づかれたら、少しだけ逃げるか */
 const carrier = ({ path, v = 3, shy = 0 } = {}) => {
   let i = 0;
   return (e, p) => {
@@ -22136,7 +19837,6 @@ const carrier = ({ path, v = 3, shy = 0 } = {}) => {
   };
 };
 
-/** ゴールへ向かい、近づいたら打つ相手 */
 const attacker = ({ v = 4, from = 15, shy = 0.5 } = {}) => {
   let lane = null;
   let near = 0;
@@ -22153,7 +19853,6 @@ const attacker = ({ v = 4, from = 15, shy = 0.5 } = {}) => {
   };
 };
 
-/** 決まった間のあとに、相手の仲間へパスを出す相手 */
 const passer = ({ to, after = 2 }) => {
   let t = 0;
   return (e, p, dt) => {
@@ -22165,23 +19864,15 @@ const passer = ({ to, after = 2 }) => {
   };
 };
 
-/** GK。@param lean 立ち位置を左右へずらす量（m）。null なら、試合と同じ立ち位置と飛び出し */
 const goalie = ({ lean = null } = {}) => (e, p) => {
   if (p.dive) return;
   if (lean === null) { if (e.live) keeperShape(e, p, e.teams[p.team], { sweep: false }); else stop(p); return; }
   go(p, lean, -p.dir * 51.4, 0.6);
 };
 
-// ---- 自分がGKのときの、まわりの選手 ----------------------------------------------
 
-/** 転がっているボールや、自分へのパスを、秒速 v で取りに行く */
 const fetch = (e, p, v) => { const m = p.meet ?? e.ball; go(p, m.x, m.y, paceFor(e, p, v)); };
 
-/**
- * GKの守るゴールへ向かう相手。ボールがなければ取りに行き、決まった距離まで運んだら打つ。
- * @param o {v: 運ぶ速さ m/s, chase: ボールを追う速さ m/s, path: 運ぶ道, from: 打つ距離 m, set: 打つ前に構える間（秒）, wide: 中央から何mをねらうか, high: 高さの上限 m, power: 強さ,
- *   shy: GKをよける度合い, after: 追いはじめるまでの間}
- */
 const striker = ({ v = 4, chase = 5, path = [[0, -46]], from = 11, set = 0, wide = 2.3, high = 0.9, power = 0.4, shy = 0, after = 0 } = {}) => {
   let i = 0;
   let near = 0;
@@ -22190,7 +19881,7 @@ const striker = ({ v = 4, chase = 5, path = [[0, -46]], from = 11, set = 0, wide
     if (!e.live || (t += dt) < after) { stop(p); return; }
     const o = e.owner;
     if (o !== p) { if (!o && (e.pass?.to ?? p) === p) fetch(e, p, chase); else stop(p); return; }
-    while (i < path.length - 1 && (hypot(path[i][0] - p.x, path[i][1] - p.y) < 1 || (p.y - path[i][1]) * p.dir > 0)) i++; // よけて通り過ぎた点へは、戻らない
+    while (i < path.length - 1 && (hypot(path[i][0] - p.x, path[i][1] - p.y) < 1 || (p.y - path[i][1]) * p.dir > 0)) i++;
     let [x] = path[i];
     const y = path[i][1];
     const gk = e.user;
@@ -22201,7 +19892,6 @@ const striker = ({ v = 4, chase = 5, path = [[0, -46]], from = 11, set = 0, wide
   };
 };
 
-/** 決まった間のあとに、ゴール前や裏へ蹴る相手。@param o {to: 合わせる相手の役, at: 落とす場所 [x, y], after: 蹴るまでの間 [短くて, 長くて], loft: 浮かせるか, kind, driven} */
 const crosser = ({ to = null, at, after = [1, 1.6], loft = true, kind = 'cross', driven = 0.3 }) => {
   let t = 0;
   let wait = null;
@@ -22214,13 +19904,11 @@ const crosser = ({ to = null, at, after = [1, 1.6], loft = true, kind = 'cross',
   };
 };
 
-/** ゴール前で合わせる相手。ボールが来たら跳びこみ、こぼれたら押しこむ */
 const poacher = ({ v = 6, power = 0.3 } = {}) => {
   const finish = striker({ v: 3, chase: v, from: 30, power, wide: 2 });
   return (e, p, dt) => { if (e.pass && e.pass.to !== p) stop(p); else finish(e, p, dt); };
 };
 
-/** 戻ってきて、ボールを持つ相手の前に入る味方。@param delay 走りだすまでの間 */
 const helper = ({ v = 7, delay = 0.4 } = {}) => {
   let t = 0;
   return (e, p, dt) => {
@@ -22230,7 +19918,6 @@ const helper = ({ v = 7, delay = 0.4 } = {}) => {
   };
 };
 
-/** GKが持ったら、前へ走りだす味方。来たボールには寄って受ける。@param o {to: 走る先 [x, y], wait: 走りだすまでの間, v: 速さ} */
 const outlet = ({ to, wait = 0.3, v = 6 } = {}) => {
   let t = 0;
   return (e, p, dt) => {
@@ -22244,27 +19931,10 @@ Object.assign($out, { stand, feeder, server, wall, runner, target, screen, jocke
 
 'js/drill/tasks/common.js': ($out) => {
 Object.assign($out, { kept, through, threading, dropped, missed, toBall, arriving });
-// 課題どうしで共通の、目印と判定。
-//
-// 課題（task）の形：
-//   id, name   何をするか（短い言葉。画面の上に出し続ける）
-//   how        どの操作でするか（1行）
-//   limit      動きだしてからの持ち時間（試合の秒。スローの間はゆっくり減る）
-//   lay()      並び。やり直すたびに、新しく作る（pitch.js の lay の引数）
-//   judge(s, ev)  ev=起きたこと（なければ null。毎ステップ呼ばれる）。決まったら {ok, text, next, k, bonus} を返す
-//                 text=結果のひとこと  next=次にどうすればよいか（失敗のときと、満点でないとき）  k=できばえ0〜1  bonus=[[名前, 点]…]
-//   marks(s)   ピッチに置く目印
-//   coach      お手本の指の動き {act:'run'|'press'|'pull'|'hold'|'aim'（構えて上へはじく）|'flick'（上へはじく）|'tap'（どこでもよいのでタップ）|'toss'（軽くはじく）|'swipe'（ボールから、to のほうへはじく）, key:ボタン, to:[x, y] か 'zone'（光る側の隅）}
-//   start(s)   並べたあとに整えること（あれば）
-//   hint(s)    プレー中に出すひとこと（あれば。「いま『パス』」のように、押しどきを伝える）
-//   run        true なら、走るだけの課題（ボタンを出さない）
-//   watch      true なら、まわりが動きだすのを見てから操作する課題（見せている間の操作は、始める合図にだけ使う）
 
 const { RUSH_FROM } = $use('js/match/goalie.js');
 
-/** 味方が受けたか */
 const got = (s, name) => s.e.owner === s.e.who(name);
-/** 自分が持っているか */
 const mine = (s) => s.e.owner === s.e.user;
 const lit = (s, name) => { const p = s.e.who(name); return { type: 'beam', x: p.x, y: p.y }; };
 
@@ -22272,16 +19942,12 @@ const won = (text, bonus = [], k = 1, next = null) => ({ ok: true, text, bonus: 
 const lost = (text, next) => ({ ok: false, text, next });
 
 
-/** 自分が押さえているか。同じ瞬間に起きたこと（セーブやキャッチ）を先に見せるため、それを見終わってから数える */
 const held = (s, ev) => !ev && mine(s);
 
-/** ボールが、飛び出しを受け付ける所まで来ているか。合図は、これより先に出さない */
 const inReach = (s) => (s.e.ball.y + 52.5) <= RUSH_FROM;
 
-/** 点を抑えて、どうすればもっとよいかを伝える */
 const partly = (r, k, next, text = null) => (r?.ok ? { ...r, text: text ?? r.text, bonus: [], k: Math.min(r.k, k), next } : r);
 
-/** 相手の攻めの終わり方。まだなら null */
 function ending(s, ev, next) {
   const u = s.e.user;
   if (ev?.type === 'save' && ev.by === u) return ev.smother ? won('足もとで奪った', [['先に触った', 20]]) : won(ev.hold ? 'つかんだ' : 'はじき出した', [ev.hold ? ['キャッチ', 20] : null]);
@@ -22292,32 +19958,21 @@ function ending(s, ev, next) {
   return !ev && s.e.out ? won('外へ出た', [], 0.4, next) : null;
 }
 
-/**
- * 自分がGKのときの、相手の攻めの終わり方。止めた・奪った・つかんだら成功、決められたら失敗。
- * 飛び出しも、跳びもしないで、たまたま止まったときは、練習にならないので、点を抑える
- * @param next 次にどうするか
- */
 function kept(s, ev, next) {
   const r = ending(s, ev, next);
   return r?.ok && !s.acts ? partly(r, 0.4, next, s.e.owner === s.e.user ? '正面に来た' : null) : r;
 }
 
-/** 早くできたら、おまけの点 */
 const quick = (s, sec, points = 20) => (s.t < sec ? ['素早い', points] : null);
 
-/**
- * くぐる門。(x, y) が真ん中、w が幅、a が門の向き（横木の向き。0なら横に張った門で、上へくぐる）
- */
 const gate = (x, y, w = 5, a = 0) => ({ type: 'gate', x, y, w, a });
 
-/** 運びこむ線。ピッチのほとんどの幅でよい */
 const line = (y, half = 24) => ({ type: 'line', x: 0, y, w: half * 2, a: 0 });
 
-/** 1ステップの動き (x0,y0)→(x1,y1) が、門をくぐったか */
 function through(g, x0, y0, x1, y1) {
   const c = Math.cos(g.a);
   const n = Math.sin(g.a);
-  const side = (x, y) => -(x - g.x) * n + (y - g.y) * c; // 門の面からの距離
+  const side = (x, y) => -(x - g.x) * n + (y - g.y) * c;
   const a = side(x0, y0);
   const b = side(x1, y1);
   if (a === b || a * b > 0) return false;
@@ -22327,7 +19982,6 @@ function through(g, x0, y0, x1, y1) {
   return Math.abs((x - g.x) * c + (y - g.y) * n) <= g.w / 2;
 }
 
-/** 門を順番にくぐる課題の、進みぐあい。s.passed に、くぐった数を残す。全部くぐったら true */
 function threading(s, gates) {
   const u = s.e.user;
   const n = s.memo.passed ?? 0;
@@ -22335,29 +19989,24 @@ function threading(s, gates) {
   s.memo.at = [u.x, u.y];
   return s.memo.passed >= gates.length;
 }
-/** 門の見せ方：次にくぐる門だけを光らせる */
 const showGates = (s, gates) => gates.map((g, i) => ({ ...g, state: i < (s.memo.passed ?? 0) ? 'done' : i === (s.memo.passed ?? 0) ? 'now' : 'wait' }));
 
-/** 走るだけの課題で、ボールを取られた・こぼした */
 function dropped(s, ev) {
   if (ev?.type === 'tackle' && ev.on === s.e.user) return lost('奪われた', 'DFの正面へ入らず、空いた側へ向きを変える');
   if (s.e.owner && s.e.owner.team === 1) return lost('奪われた', '近づきすぎる前に、横へ外す');
   return null;
 }
 
-/** 自分へのパスを、いつまでも拾えないでいる */
 function missed(s) {
   const { owner, pass, user } = s.e;
   return !owner && pass?.to === user && pass.t > 3.4 ? lost('受けそこねた', s.e.idleMove === 'manual' ? 'パスが出たら、ボールの来る先へ走って受ける' : '呼んだあとは指を離すと、ボールへ寄って受ける') : null;
 }
 
-/** 自分へのパスが転がっていて、自分では寄らない設定（完全マニュアル）のときの、ひとこと */
 function toBall(s) {
   const { owner, pass, user, input, idleMove } = s.e;
   return idleMove === 'manual' && !owner && pass?.to === user && !pass.done && !input.move ? 'ボールの来る先へ走る' : null;
 }
 
-/** ダイレクトの押しどきか。ボールが自分へ向かっていて、まだ押していない。テクニカルは覚えておく時間が短いので、近づいてから */
 function arriving(s) {
   const { pass, buffer, owner, user: u, ball: b } = s.e;
   if (owner || buffer || pass?.to !== u || pass.done) return false;
@@ -22367,14 +20016,12 @@ Object.assign($out, { won, lost, got, mine, lit, held, inReach, partly, quick, g
 },
 
 'js/drill/tasks/pass.js': ($out) => {
-// パス特訓：出す、選ぶ、呼ぶ、走って受ける、触れた瞬間に出す、裏へ通す、ワンツー。最後の1本までに、パスに使うボタンの押し方がひととおり出てくる
 const { feeder, goalie, jockey, runner, screen, server, stand, target, wall } = $use('js/drill/brains.js');
 const { arriving, got, line, lit, lost, mine, missed, quick, toBall, won } = $use('js/drill/tasks/common.js');
 
 const taken = (s) => (s.e.owner?.team === 1 ? lost('相手に取られた', '相手のいないコースを選ぶ') : null);
 const press = (key) => ({ act: 'press', key });
 
-/** 光っている味方へ */
 const plain = ({ m, tech }) => ({
   id: 'plain', name: '味方へパス', how: '「パス」を押して、離す', limit: 9, coach: press(tech ? 'pass' : 'main'),
   lay: () => ({ at: { me: [0, -5], m1: [m * 5, 8] }, ball: 'me', brains: { m1: target() } }),
@@ -22382,7 +20029,6 @@ const plain = ({ m, tech }) => ({
   judge: (s) => (got(s, 'm1') ? won('ナイスパス', [quick(s, 3)]) : null),
 });
 
-/** 指を引いて、相手を選ぶ */
 const choose = ({ m, tech }) => ({
   id: 'choose', name: '光の柱の味方へ', how: 'ボタンを引いて、向きを決めて離す', limit: 11,
   coach: { act: 'pull', key: tech ? 'pass' : 'main', to: [-m * 9, 5] },
@@ -22394,7 +20040,6 @@ const choose = ({ m, tech }) => ({
   },
 });
 
-/** 呼んで受ける */
 const call = ({ m, tech }) => ({
   id: 'call', name: '呼んで受ける', how: '「呼ぶ」を押す', limit: 10, coach: press(tech ? 'pass' : 'main'),
   lay: () => ({ at: { me: [0, -5], m1: [m * 4, 9] }, ball: 'm1', brains: { m1: feeder() } }),
@@ -22403,7 +20048,6 @@ const call = ({ m, tech }) => ({
   judge: (s) => (mine(s) ? won('受けた', [quick(s, 3.4)]) : missed(s)),
 });
 
-/** 相手がコースにいる。ずれてから呼ぶ */
 const open = ({ m, level, tech }) => ({
   id: 'open', name: 'コースを空けて呼ぶ', how: tech ? '横へ走って、相手の陰から出たら「呼ぶ」' : '横へ走って、白い線がつながったら「呼ぶ」', limit: 14, coach: { act: 'run', to: [m * 9, -5] },
   lay: () => ({ at: { me: [0, -6], m1: [0, 11], d1: [0, 3.4] }, ball: 'm1', brains: { m1: feeder(), d1: screen({ v: [0, 0.7, 1.4][level] }) } }),
@@ -22412,7 +20056,6 @@ const open = ({ m, level, tech }) => ({
   judge: (s) => (mine(s) ? won('コースを作れた', [quick(s, 5)]) : taken(s) ?? missed(s)),
 });
 
-/** 走りながら、前で受ける */
 const ahead = ({ m, tech }) => ({
   id: 'ahead', name: '前へ走って受ける', how: tech ? '「裏へ」を押す' : '「呼ぶ」を前へ引いて、離す', limit: 11,
   coach: tech ? press('through') : { act: 'pull', key: 'main', to: [-m * 3, 24] },
@@ -22425,7 +20068,6 @@ const ahead = ({ m, tech }) => ({
   },
 });
 
-/** 止めずに、触れた瞬間に出す。遠い味方がゆっくり転がすので、来ると分かってから押しても間に合う */
 const direct = ({ m, level, tech }) => ({
   id: 'direct', name: 'ダイレクトパス', how: 'ボールが来る前に「パス」を押しておく', limit: 11, watch: true, coach: press(tech ? 'pass' : 'main'),
   lay: () => ({ at: { me: [0, -6], m1: [m * 7, 10], m2: [-m * 8, 4] }, ball: 'm1', brains: { m1: server({ after: 0.9, driven: [0, 0.1, 0.2][level] }), m2: target() } }),
@@ -22435,14 +20077,13 @@ const direct = ({ m, level, tech }) => ({
     if (ev?.type === 'userBall') return lost('止めてしまった', 'ボールが届く前に「パス」を押しておく');
     if (!s.sent) return null;
     if (got(s, 'm2') || got(s, 'm1')) return won('ダイレクトで通した');
-    return s.e.out || !(s.e.pass?.t < 2.6) ? won('ダイレクトで出せた', [], 0.6) : null; // 触れた瞬間に出せていれば、少しそれても合格
+    return s.e.out || !(s.e.pass?.t < 2.6) ? won('ダイレクトで出せた', [], 0.6) : null;
   },
 });
 
-/** 走っている味方の前へ。走りながら受けた味方が、そのままラインを越えたら成功 */
 const behind = ({ m, level, tech }) => {
   const from = [m * 9, 1];
-  const back = 13; // 相手の最終ライン
+  const back = 13;
   const runs = (s) => { const p = s.e.who('m1'); return p.vy > 4 && p.y < back - 1; };
   return {
     id: 'behind', name: '裏へ走る味方へ', how: tech ? '味方が走りだしたら「スルー」' : '味方が走りだしたら「パス」', limit: 14, watch: true, coach: press(tech ? 'through' : 'main'),
@@ -22455,14 +20096,13 @@ const behind = ({ m, level, tech }) => {
     judge: (s) => {
       if (!got(s, 'm1')) return taken(s);
       const p = s.e.who('m1');
-      s.memo.stride ??= p.vy > 4 || s.sent?.kind === 'through'; // 前のスペースへ出せたか
+      s.memo.stride ??= p.vy > 4 || s.sent?.kind === 'through';
       if (!s.memo.stride) return lost('足もとに入った', '味方が走りだしてから出す');
       return p.y > back + 1 ? won('裏へ通した', [quick(s, 5)]) : null;
     },
   };
 };
 
-/** ワンツー */
 const oneTwo = ({ m, level, tech }) => ({
   id: 'onetwo', name: 'ワンツーで抜け出す', how: tech ? '「パス」のあと、すぐ相手の裏へ走る' : 'パスを出したら、すぐ相手の裏へ走る', limit: 14, coach: press(tech ? 'pass' : 'main'),
   lay: () => ({
@@ -22483,12 +20123,9 @@ Object.assign($out, { PASS });
 },
 
 'js/drill/tasks/run.js': ($out) => {
-// ドリブル特訓：運ぶ、向きを変える、1人をかわす、空いたほうを見つける、2人の間を抜ける、抜いて出す。
-// 簡単操作の武器は「向きを変えること」と「指を離すと、時間がゆっくりになること」。フェイントのはじきは、テクニカル操作のときだけ使う
 const { goalie, jockey, stand, target } = $use('js/drill/brains.js');
 const { dropped, gate, got, line, lit, lost, mine, quick, showGates, threading, won } = $use('js/drill/tasks/common.js');
 
-/** 門をくぐるだけの課題 */
 const course = (o, gates) => ({
   run: true, ...o,
   marks: (s) => showGates(s, gates),
@@ -22521,12 +20158,10 @@ const beat = ({ level, tech }) => course({
   lay: () => ({ at: { me: [0, -9], d1: [0, 3] }, ball: 'me', brains: { d1: jockey({ side: [2.2, 2.9, 3.6][level], step: [0.8, 1.2, 1.6][level], bite: [0.8, 1.2, 1.7][level], x: [-9, 9] }) } }),
 }, [line(10)]);
 
-/** 指を離すとゆっくりになる。DFが閉じた側を見て、反対へ */
 const look = ({ m, level, slow, tech }) => ({
   id: 'look', run: true, name: '空いている門を選ぶ', how: slow && !tech ? '指を離すと、時間がゆっくりになる' : '指を離して、空いた側を見てから動く', limit: 15,
   lay: () => {
     const shut = jockey({ side: [3.4, 3.8, 4.2][level], bite: [0.8, 1.2, 1.6][level], x: [-9, 9] });
-    // 近づくと、片方の門の前へ動いてふさぐ
     return { at: { me: [0, -11], d1: [0, 3] }, ball: 'me', brains: { d1: (e, p, dt) => {
       if (!e.live || e.user.y < -6) { p.tx = p.x; p.ty = p.y; p.pace = 0; return; }
       if (Math.abs(e.user.x) < 3 && e.user.y < 1) { p.tx = m * 6; p.ty = 4; p.pace = 0.62; return; }
@@ -22537,7 +20172,7 @@ const look = ({ m, level, slow, tech }) => ({
   judge: (s, ev) => {
     const bad = dropped(s, ev);
     if (bad) return bad;
-    const calm = s.eased > 0.1 ? ['落ち着いて見た', 20] : null; // 走っている途中で、いちど指を離したか
+    const calm = s.eased > 0.1 ? ['落ち着いて見た', 20] : null;
     const at = s.memo.at;
     const u = s.e.user;
     const went = threading(s, [gate(-6.5, 7, 6)]);
@@ -22555,7 +20190,6 @@ const between = ({ m, level }) => course({
   }),
 }, [line(14)]);
 
-/** 抜いてから、味方へ */
 const release = ({ m, level, tech }) => ({
   id: 'release', name: '抜いて、味方へ', how: tech ? '線の先へ運んでから「パス」' : '線の先へ運んでから「パス」を押す', limit: 17,
   lay: () => ({
@@ -22577,8 +20211,6 @@ Object.assign($out, { RUN });
 },
 
 'js/drill/tasks/shoot.js': ($out) => {
-// シュート特訓：押す、隅を選ぶ、走りこむ、受けて打つ、触れた瞬間に打つ、DFをずらす、追われる前に打つ、GKと1対1。
-// 「逆足」の練習では、同じ課題を逆足だけで蹴る（pitch.js の only）
 const { chaser, feeder, goalie, jockey, server } = $use('js/drill/brains.js');
 const { arriving, lost, mine, quick, won } = $use('js/drill/tasks/common.js');
 
@@ -22586,7 +20218,6 @@ const WHY = Object.freeze({
   save: ['GKに止められた', 'GKから遠い隅をねらう'], miss: ['枠を外れた', 'もう少し近づいて、体が落ち着いてから打つ'], post: ['枠に当たった', 'おしい　同じねらいでもう1本'], block: ['DFに当たった', 'DFのいない側へ、少し運んでから打つ'],
 });
 
-/** シュートの行方を見て決める。@param good ゴールの言葉  @param o {bonus, next:失敗したときの助言の差し替え} */
 function shotResult(s, ev, good, { bonus = [], next = {} } = {}) {
   if (!ev) return s.shots && s.e.phase === 'play' && !s.e.shot && s.e.owner && !mine(s) ? lost('決まらなかった', next.save ?? WHY.save[1]) : null;
   if (ev.type === 'goal') return ev.team === 0 ? won(good, bonus) : null;
@@ -22597,7 +20228,6 @@ function shotResult(s, ev, good, { bonus = [], next = {} } = {}) {
 }
 const robbed = (s) => (s.e.owner?.team === 1 && !s.shots ? lost('奪われた', '寄せられる前に打つ') : null);
 const press = (tech) => ({ act: tech ? 'aim' : 'press', key: tech ? 'shot' : 'main' });
-/** 決まりやすい近さまで来たか */
 const inRange = (s) => mine(s) && s.e.goalDist(s.e.user) < 15;
 const CLOSER = Object.freeze({ save: 'もう少し近づいて、GKから遠い隅をねらう' });
 const HOW = (tech, easy) => (tech ? '「シュート」で構えて、ボールから上へはじく' : easy);
@@ -22612,7 +20242,7 @@ const first = ({ m, tech }) => ({
 const corner = ({ m, tech }) => ({
   id: 'corner', name: '光る側の隅へ打つ', how: tech ? '光る側へ向けて、ボールから上へはじく' : 'ボタンを光る側へ引いて、離す', limit: 12, coach: tech ? press(true) : { act: 'pull', key: 'main', to: 'zone' },
   lay: () => ({ at: { me: [0, 37] }, ball: 'me' }),
-  start: (s) => { s.memo.side = m; s.e.corner = { side: -m, from: s.e.user, kickId: s.e.kickId, at: s.e.time }; }, // 押すだけだと決まるのは、光る側の反対の隅
+  start: (s) => { s.memo.side = m; s.e.corner = { side: -m, from: s.e.user, kickId: s.e.kickId, at: s.e.time }; },
   marks: (s) => [{ type: 'panel', side: s.memo.side }],
   judge: (s, ev) => {
     if (ev?.type === 'goal') return ev.team === 0 && s.e.ball.x * s.memo.side > 0 ? won('ねらった隅へ', [quick(s, 4)]) : lost('反対の側に入った', tech ? '指を、光る側へかたむけてはじく' : '押したまま、光る側へ引いて離す');
@@ -22644,7 +20274,7 @@ const direct = ({ m, level, tech }) => ({
   judge: (s, ev) => {
     if (ev?.type === 'userBall' && !s.e.aim) return lost('止めてしまった', tech ? 'ボールが届く前に、上へはじいておく' : 'ボールが届く前に「シュート」を押しておく');
     const v = shotResult(s, ev, 'ダイレクトで決めた');
-    return v && !v.ok && s.shots ? { ok: true, k: 0.6, text: 'ダイレクトで打てた', bonus: [] } : v; // 触れた瞬間に打てていれば、入らなくても合格
+    return v && !v.ok && s.shots ? { ok: true, k: 0.6, text: 'ダイレクトで打てた', bonus: [] } : v;
   },
 });
 
@@ -22685,8 +20315,6 @@ Object.assign($out, { shotResult, SHOOT });
 },
 
 'js/drill/tasks/set.js': ($out) => {
-// セットプレー特訓（簡単操作）：スローイン、横からのフリーキック、コーナー、直接フリーキック、PK。
-// 試合と同じに、スローインはボタンで投げ、止まった球は画面をはじいて蹴る。テクニカル操作のときは、試合と同じフリックで蹴る神足のFK特訓（drill/rules.js の CurveDrill）になる
 const { goalie, stand, target } = $use('js/drill/brains.js');
 const { got, lit, lost, quick, won } = $use('js/drill/tasks/common.js');
 const { shotResult } = $use('js/drill/tasks/shoot.js');
@@ -22694,10 +20322,9 @@ const { CORNER_SPOT, P } = $use('js/match/constants.js');
 const { wallSpots } = $use('js/match/setpiece.js');
 
 const CORNER = [P.HW - CORNER_SPOT.x, P.HL - CORNER_SPOT.y];
-const up = (x, y) => Math.atan2(52.5 - y, -x); // ゴールの中央へ向く
-const inside = (m) => Math.atan2(43.5 - CORNER[1], -m * CORNER[0]); // コーナーから、ゴール前へ向く
+const up = (x, y) => Math.atan2(52.5 - y, -x);
+const inside = (m) => Math.atan2(43.5 - CORNER[1], -m * CORNER[0]);
 const taken = (s) => (s.e.owner?.team === 1 ? lost('相手に取られた', '空いている味方を選ぶ') : null);
-/** 味方が先に触ったか（頭で合わせた、止めた） */
 const met = (s) => s.sent && s.e.last !== s.e.user && s.e.last?.team === 0;
 
 const throwIn = ({ m }) => ({
@@ -22741,7 +20368,6 @@ const far = ({ m }) => ({
   },
 });
 
-/** 直接ねらえる所でも、小さいボタンでつなげる */
 const short = ({ m }) => ({
   id: 'short', name: '横の味方へつなぐ', how: '小さい「パス」のボタンを押す', limit: 11, coach: { act: 'press', key: 'sub' },
   lay: () => {
@@ -22755,7 +20381,6 @@ const short = ({ m }) => ({
   judge: (s, ev) => (ev?.type === 'shot' ? lost('シュートになった', 'はじかずに、小さい「パス」を押す') : got(s, 'm1') ? won('つないだ', [quick(s, 4)]) : taken(s)),
 });
 
-/** 直接フリーキック。壁は試合と同じ並びで、ゴールのほとんどをふさぐ。蹴れば頭を越えていくので、GKのいない隅を選ぶ */
 const wall = ({ m, level }) => ({
   id: 'wall', name: '壁を越えて決める', how: 'ボールから、光る隅へはじく', limit: 13, coach: { act: 'swipe', to: 'zone' },
   lay: () => {
@@ -22775,7 +20400,7 @@ const cross = ({ m }) => ({
   id: 'cross', name: 'コーナーから決めさせる', how: '空いている味方を選んで、はじく', limit: 13,
   lay: () => ({
     at: { me: [-m * CORNER[0], CORNER[1], inside(-m)], m1: [-m * 1, 45.5], m2: [m * 5, 43], m3: [-m * 9, 42], d1: [-m * 2, 47], d2: [m * 3, 47.5], d3: [-m * 7, 45], gk: [0, 51.8] }, ball: { x: -m * CORNER[0], y: CORNER[1] }, set: 'corner',
-    brains: { gk: goalie({ lean: -m * 0.3 }) }, // DFと味方は、試合と同じように競り合う
+    brains: { gk: goalie({ lean: -m * 0.3 }) },
   }),
   marks: () => [],
   judge: (s, ev) => (ev?.type === 'goal' && ev.team === 0 ? won('ゴールになった', [['決めた', 20]]) : ev?.type === 'shot' && ev.by.team === 0 ? won('頭で合わせた') : met(s) && !s.e.ball.z ? won('味方に合った', [], 0.8) : taken(s)),
@@ -22793,18 +20418,15 @@ Object.assign($out, { SET });
 },
 
 'js/drill/tasks/defend.js': ($out) => {
-// 守備特訓：近づいて奪う、押し続けて寄せる、前へ回りこむ、滑りこむ、パスコースに入る、奪ってつなぐ、ゴール前を守る、1対1。
 const { attacker, carrier, goalie, holder, passer, stand, target } = $use('js/drill/brains.js');
 const { segDist } = $use('js/core/util.js');
 const { got, line, lit, lost, mine, quick, won } = $use('js/drill/tasks/common.js');
 
-/** 自分が奪ったか、つつき出したか。毎ステップ呼ばれるので、寄せはじめた遠さもここで覚える */
 const stole = (s, ev) => {
   const { user: u, ball: b, press: on } = s.e;
   if (on > 0) s.memo.from ??= Math.hypot(b.x - u.x, b.y - u.y);
   return mine(s) || (ev?.type === 'tackle' && ev.by === u);
 };
-/** 奪えた。遠くからボタンだけで寄せたときは、自分で走る練習にならないので、点を抑えて、どうすればよいかを伝える */
 const took = (s, text, bonus, tech) => (s.memo.from > 6 && s.ran < 0.4 ? won('自動で奪った', [], 0.6, `近くまで自分で走ってから「${tech ? '寄せる' : '奪う'}」を押す`) : won(text, bonus));
 const press = (tech) => ({ act: 'press', key: tech ? 'pass' : 'main' });
 
@@ -22852,8 +20474,8 @@ const cut = ({ m, level, tech }) => ({
   }),
   marks: () => [{ type: 'spot', x: 0, y: 8, r: 1.6 }],
   judge: (s, ev) => {
-    if (stole(s, ev) || s.sent) return took(s, 'カットした', [['ボールを奪った', 20]], tech); // 触れた瞬間に蹴り出しても、カット
-    if (ev?.type === 'kick' && ev.by === s.e.who('d1')) s.memo.shut = segDist(s.e.user.x, s.e.user.y, s.e.ball.x, s.e.ball.y, ev.to.x, ev.to.y).d < 1.6; // 蹴られた瞬間に、コースの上にいたか
+    if (stole(s, ev) || s.sent) return took(s, 'カットした', [['ボールを奪った', 20]], tech);
+    if (ev?.type === 'kick' && ev.by === s.e.who('d1')) s.memo.shut = segDist(s.e.user.x, s.e.user.y, s.e.ball.x, s.e.ball.y, ev.to.x, ev.to.y).d < 1.6;
     if (!got(s, 'd2') && !s.e.out && !(s.e.pass?.t > 2) && !(ev?.type === 'touch' && ev.by === s.e.user)) return null;
     return s.memo.shut ? won('コースに入れた', [], 0.8) : lost('パスを通された', '蹴られる前に、光る輪の中に立っておく');
   },
@@ -22898,20 +20520,15 @@ Object.assign($out, { DEFEND });
 },
 
 'js/drill/tasks/one.js': ($out) => {
-// GKの1対1特訓：こぼれ球へ飛び出す、出て戻る、コースを狭くする、足もとで奪う、残って止める、裏へのパス、横パス、1対1。
 const { crosser, helper, holder, striker } = $use('js/drill/brains.js');
 const { held, inReach, kept, line, lost, partly, quick, won } = $use('js/drill/tasks/common.js');
 
-/** 飛び出す操作の呼び名 */
 const rush = (tech) => (tech ? '「飛び出す」' : 'タップ');
 const tap = (tech) => (tech ? { act: 'press', key: 'shot' } : { act: 'tap' });
-/** 打たれたら、どうするか */
 const leap = (tech) => (tech ? '打たれたら、跳ぶ先へ引いて離す' : '打たれたら、来る方向へはじく');
 const gap = (s, name) => { const q = s.e.who(name); return Math.hypot(q.x - s.e.user.x, q.y - s.e.user.y); };
-/** GKが、ゴールラインから何m前にいるか */
 const out = (s) => s.e.user.y + 52.5;
 
-/** 残って構える課題。出てしまったら、止めても点を抑える */
 function waited(s, ev, next) {
   if (ev?.type === 'rush') s.memo.went = true;
   const r = kept(s, ev, next);
@@ -23015,25 +20632,20 @@ Object.assign($out, { ONE });
 },
 
 'js/drill/tasks/high.js': ($out) => {
-// GKのハイボール特訓：山なりの球、人の前、速いクロス、残って止める、裏への浮き球、コーナー、横からのFK、混戦のコーナー。
 const { crosser, poacher, stand, striker } = $use('js/drill/brains.js');
 const { held, inReach, kept, partly, won } = $use('js/drill/tasks/common.js');
 const { CORNER_SPOT, P } = $use('js/match/constants.js');
 
-/** 相手がコーナーキックを蹴る所 */
 const CORNER = [P.HW - CORNER_SPOT.x, -P.HL + CORNER_SPOT.y];
 
 const tap = (tech) => (tech ? { act: 'press', key: 'shot' } : { act: 'tap' });
-/** 蹴られたら出る。how に使う言い方 */
 const go = (tech) => (tech ? '蹴られたら、「飛び出す」を押す' : '蹴られたら、タップで飛び出す');
 const now = (tech) => (tech ? 'いま「飛び出す」' : 'いまタップ');
 const leap = (tech) => (tech ? '跳ぶ先へ引いて、離す' : '来る方向へはじく');
-/** 浮いた球が来ていて、まだ出ていないか（いま押せば、飛び出せる） */
 const flying = (s) => inReach(s) && !s.e.owner && !s.e.restart && !s.e.rush && !s.e.shot && s.e.pass && !s.e.pass.done && s.e.user.down <= 0;
 
 const waiting = (s) => (s.e.owner && s.e.owner !== s.e.user && !s.e.restart ? '蹴られるまで待つ' : null);
 
-/** つかんだか、はじき返したか。それより先に相手が触っても、止めれば6割の点。蹴られる前に出たときと、出ないで済んだときは、点を抑える */
 function claimed(s, ev, next) {
   if (ev?.type === 'rush' && s.e.owner) s.memo.early = true;
   const r = ev?.type === 'claim' ? (ev.punch ? won('はじき返した') : won('つかんだ', [['キャッチ', 20]])) : s.acts && held(s, ev) ? won('押さえた') : partly(kept(s, ev, next), 0.6, next);
@@ -23100,7 +20712,6 @@ const behind = ({ m, level, tech }) => ({
   judge: (s, ev) => (s.acts && !s.memo.early && (held(s, ev) || s.sent) ? won('先に触った') : claimed(s, ev, '落ちる前に、前へ出る')),
 });
 
-/** コーナーキックやFKが蹴られるまで。立つ場所を選び、蹴られたら出る */
 const placing = (s) => Boolean(s.e.restart);
 const stood = (s, x, y) => { if (placing(s)) s.memo.stood = Math.hypot(s.e.user.x - x, s.e.user.y - y) < 1.5; };
 const fromSet = (s, ev, next) => {
@@ -23147,25 +20758,18 @@ Object.assign($out, { HIGH });
 },
 
 'js/drill/tasks/feed.js': ($out) => {
-// GKの配球特訓：近くへ渡す、ねらって投げる、走る味方へ、遠くへ蹴る、足で配る、ねらってパント、ゴールキック、つかんで速攻。
-// ボールを持ったときの画面には、10m先で左右5m、40m先で左右15mほどしか映らない。ねらう味方は、必ずその中に置く。
-// 手で持っているときのおまかせ（タップや、引かない「スロー」）は近くの味方へ、ゴールキックでは前の味方へ出しやすい。
-// もう1人をそこに置き、向きを選ばないと、光る味方には届かないようにする
 const { chaser, outlet, screen, server, stand, striker, target } = $use('js/drill/brains.js');
 const { got, line, lit, lost, mine, quick, won } = $use('js/drill/tasks/common.js');
 
 const START = [0, -47];
 const taken = (s, next) => (s.e.owner?.team === 1 ? lost('相手に取られた', next) : null);
-/** だれもいない所へ出してしまったか。だれかが拾うまで待たせない */
 const nobody = (s, next) => (s.sent && !s.sent.to && s.e.time - s.sent.at > 2.4 ? lost('味方のいない所へ飛んだ', next) : null);
-/** ねらった味方が受けたか。ほかの味方へ出したら、そこで終わり */
 function reached(s, name, next, bonus = []) {
   const q = s.e.who(name);
   if (got(s, name) || (s.sent && s.e.last === q)) return won('ねらいどおり', bonus);
   if (s.sent?.to && s.sent.to !== q) return lost('ほかの味方へ出した', next);
   return taken(s, next) ?? nobody(s, next);
 }
-/** その味方の向きへ */
 const TO = Object.freeze({ easy: '光の柱の向きへ、軽くはじく', tech: '「スロー」を柱へ引いて、離す' });
 const toward = (tech, to, far = false) => (tech ? { act: 'pull', key: far ? 'shot' : 'pass', to } : { act: far ? 'flick' : 'toss', to });
 
@@ -23262,7 +20866,6 @@ Object.assign($out, { FEED });
 },
 
 'js/drill/tasks/index.js': ($out) => {
-// 特訓の種類ごとの、課題の並び。やさしい順で、1つずつ新しい操作が増えていく
 const { PASS } = $use('js/drill/tasks/pass.js');
 const { RUN } = $use('js/drill/tasks/run.js');
 const { SHOOT } = $use('js/drill/tasks/shoot.js');
@@ -23274,20 +20877,11 @@ const { FEED } = $use('js/drill/tasks/feed.js');
 
 const DECKS = Object.freeze({ pass: PASS, duel: RUN, shoot: SHOOT, curve: SET, defend: DEFEND, one: ONE, high: HIGH, feed: FEED });
 
-/** @param o {rng, level: 0〜2, tech: テクニカル操作か, slow: 指を離すとゆっくりになる設定か}。左右は課題ごとに、種で入れ替わる */
 const deckOf = (kind, { rng, level, tech, slow }) => DECKS[kind].map((make) => make({ m: rng.chance(0.5) ? 1 : -1, level, tech, slow }));
 Object.assign($out, { deckOf });
 },
 
 'js/drill/field.js': ($out) => {
-// 試合の操作で行う特訓の、進行と採点。描画も指の読み取りも知らない。
-//
-// 1つの課題は、試合と同じエンジン（pitch.js）と、試合と同じ時間の流れ（match/session.js）の上で行う。
-//   show … 並びと課題を見せる。まわりは待っている。操作するか、少したつと始まる（まわりの動きを見てから操作する課題 watch では、始まる合図になるだけ）
-//   live … プレー中。持ち時間は試合の秒なので、指を離したスローの間はゆっくり減る
-//   over … 結果。できなければ、なぜかと、次にどうするかを見せて、同じ課題をもう1回だけやり直す
-//   done … 全部終わった
-// update(dt, input) で進め、起きたことを events に積む。同じ種、同じ操作なら、同じ展開になる。
 const { Rng } = $use('js/core/rng.js');
 const { clamp } = $use('js/core/util.js');
 const { STEP } = $use('js/match/constants.js');
@@ -23298,28 +20892,19 @@ const { gradeOf } = $use('js/data/drills.js');
 const { PitchEngine } = $use('js/drill/pitch.js');
 const { deckOf } = $use('js/drill/tasks/index.js');
 
-/** 課題を見せる時間と、結果を見せる時間（実時間・秒）。read は、前の課題の指の続きで始まってしまわないように、操作を受け付けるまでの間 */
 const PACE = Object.freeze({ show: 4, again: 3, read: 0.45, win: 1.35, lose: 2.3 });
-/** 持ち時間が切れても、自分の蹴ったボールがまだ動いている間は、行方が決まるまで待つ。その長さの上限（試合の秒） */
 const GRACE = 2.6;
-/** 1回でできたとき、やり直してできたときの点。最後の課題は2倍 */
 const POINTS = Object.freeze({ first: 100, second: 60 });
 const DIFFICULTY = Object.freeze({ assist: 1.25, oppTackle: 0.8 });
 
-/** 試合なら中断になる出来事の、ひとことと助言 */
 const OUTS = Object.freeze({
   throw: ['外へ出た', '強く出しすぎず、近い味方を選ぶ'], goalkick: ['外へ出た', 'ねらう向きを、もう一度見る'], corner: ['外へ出た', 'ねらう向きを、もう一度見る'],
   offside: ['オフサイド', '味方がラインを越える前に出す'], fk: ['ファウル', '相手の正面へ回ってから、足を出す'], pk: ['ファウル', '相手の正面へ回ってから、足を出す'],
 });
 
-/**
- * 特訓には、守る持ち場がない（いつも、いま立っている所でよい）。
- * 指を離している間も、AIには動かさせない。勝手に動くと、始まる前に場所がずれ、自分の操作でできたのかも分からなくなる
- */
 class PracticeSession extends MatchSession {
-  constructor(o) { super(o); this.fast = false; } // GKの特訓でも、出番の前を早送りしない
+  constructor(o) { super(o); this.fast = false; }
 
-  /** GKの特訓は、いつも出番の中。試合の静かな時間の、遠くから見る構図へは引かない */
   update(dt, input) {
     super.update(dt, input);
     if (this.keeper) this.alert ??= 'attack';
@@ -23328,7 +20913,6 @@ class PracticeSession extends MatchSession {
   homeSpot() { return this.e.user; }
   setIdle(mode) { super.setIdle(mode === 'manual' ? 'manual' : 'semi'); }
 
-  /** 前の課題の、スローや、ピンチの知らせを持ち越さない */
   reset() {
     Object.assign(this, { focus: 1, scale: 1, alert: this.keeper ? 'attack' : null, calm: 0, after: 0 });
     this.drain();
@@ -23336,7 +20920,6 @@ class PracticeSession extends MatchSession {
 }
 
 class FieldDrill {
-  /** @param o {kind, setup: buildPracticeSetup の返り値, seed, level: 0(J3)〜2(J1), settings: {control, focus, idleMove}, only: 逆足の練習なら、蹴る足 'R'|'L'} */
   constructor({ kind, setup, seed, level = 0, settings, only = null }) {
     this.kind = kind;
     this.level = clamp(level, 0, 2);
@@ -23357,11 +20940,9 @@ class FieldDrill {
   }
 
   get e() { return this.session.e; }
-  /** 自分がGKか */
   get keeping() { return this.e.keeping; }
   get last() { return this.index === this.total - 1; }
   drain() { const v = this.events; this.events = []; return v; }
-  /** 課題の側から、門をくぐったことなどを知らせる */
   note(type) { this.events.push({ type }); }
 
   #next() {
@@ -23374,14 +20955,14 @@ class FieldDrill {
 
   #begin() {
     this.phase = 'show';
-    this.clock = 0; // いまの段階に入ってからの実時間
-    this.t = 0; // 動きだしてからの、試合の秒
-    this.memo = {}; // 課題ごとの覚え書き
-    this.sent = null; // 自分が最後に出したパス {to, kind, at: 蹴った時刻}
-    this.ran = 0; // 指で走らせた時間（実時間・秒）
-    this.eased = 0; // 走ってから、ボールを持ったまま指を離していた時間（実時間・秒）
+    this.clock = 0;
+    this.t = 0;
+    this.memo = {};
+    this.sent = null;
+    this.ran = 0;
+    this.eased = 0;
     this.shots = 0;
-    this.acts = 0; // GKとして、飛び出した数と、跳んだ数
+    this.acts = 0;
     this.result = null;
     this.e.lay(this.task.lay());
     this.session.reset();
@@ -23391,12 +20972,10 @@ class FieldDrill {
     this.events.push({ type: 'next', index: this.index, again: this.tries > 0 });
   }
 
-  /** 始める。待っている間に操作したら、その操作はそのまま使われる */
   #go() {
     this.phase = 'live';
     this.clock = 0;
     this.at = this.e.time;
-    // 説明を読んでいる間に減ったスローを、使わないまま始めさせない
     this.session.focus = 1;
     this.session.chance = 0;
     this.session.chanceBy = 0;
@@ -23404,11 +20983,10 @@ class FieldDrill {
     this.events.push({ type: 'live' });
   }
 
-  /** 実時間 dt 秒ぶん進める。input = {move, actions, hold, pull}（試合と同じ） */
   update(dt, input) {
     let left = Math.min(dt, 0.1);
     while (left > 1e-6 && this.phase !== 'done') {
-      const d = Math.min(left, STEP + 1e-4); // コマ落ちしても、判定の細かさを変えない
+      const d = Math.min(left, STEP + 1e-4);
       left -= d;
       this.#advance(d, input);
     }
@@ -23416,14 +20994,14 @@ class FieldDrill {
 
   #advance(dt, input) {
     this.clock += dt;
-    let deaf = this.phase !== 'live'; // 操作を聞かない間か
+    let deaf = this.phase !== 'live';
     const eager = this.clock > PACE.read && (input.move || input.hold || input.actions.length);
     if (this.phase === 'show' && (eager || this.clock > (this.tries ? PACE.again : PACE.show))) { this.#go(); deaf = Boolean(this.task.watch); }
     if (deaf) input.actions.length = 0;
     this.session.update(dt, deaf ? { move: null, actions: [], hold: null, pull: null } : input);
-    if (this.task.run) this.e.plan = null; // 走るだけの課題では、ボタンを出さない
+    if (this.task.run) this.e.plan = null;
     const seen = this.session.drain();
-    for (const ev of seen) if (!(ev.type === 'goal' && this.result && !this.result.ok)) this.events.push({ type: 'play', ev }); // できなかったと伝えたあとに入ったゴールは、祝わない
+    for (const ev of seen) if (!(ev.type === 'goal' && this.result && !this.result.ok)) this.events.push({ type: 'play', ev });
     if (this.phase === 'over') { if (this.clock > (this.result.next ? PACE.lose : PACE.win)) this.#after(); return; }
     if (this.phase !== 'live') return;
     this.t = this.e.time - this.at;
@@ -23431,7 +21009,6 @@ class FieldDrill {
     this.#watch(seen);
   }
 
-  /** 起きたことを課題に見せて、決まったかを聞く */
   #watch(seen) {
     const u = this.e.user;
     let verdict = null;
@@ -23451,7 +21028,6 @@ class FieldDrill {
     if (verdict) this.#decide(verdict);
   }
 
-  /** もう踏み出しているか、自分の蹴ったボールか、自分のゴールへ打たれたボールが、まだだれのものにもなっていないか */
   #rolling() { return striding(this.e) || !this.e.owner && Boolean(this.shots || this.sent || (this.keeping && this.e.shot)); }
 
   #stopped(type) {
@@ -23489,7 +21065,6 @@ class FieldDrill {
     this.events.push({ type: 'done' });
   }
 
-  /** 途中でやめる。残りは0点 */
   quit() { if (this.phase !== 'done') this.#end(); }
 
   summary() {
@@ -23504,59 +21079,40 @@ Object.assign($out, { PACE, FieldDrill });
 },
 
 'js/input/easy.js': ($out) => {
-// 簡単操作の入力。走るのは画面のなぞり、蹴る・呼ぶ・奪うは大きなボタン（右下。設定で左下にもできる）。
-//
-//   画面のどこか : なぞった向きへ走る（触れた場所がスティックの中心）。はじいても、タップしても、蹴らない
-//   大きなボタン : 押して離すと、光っている相手や隅へ蹴る。ボールがないときは「呼ぶ」「奪う」に変わる
-//                  押したまま指を引くと向きを選べて、離すと実行する（長さと速さは見ない）
-//   小さなボタン : シュートを打てる所で、パスを選ぶ
-//
-// 自分が蹴るフリーキック・コーナーキック・PKは、画面をはじいて蹴る（読み取りは swipe.js。テクニカル操作と同じ神足の値）。
-//   直接ねらう所とPK : ボールから上へはじく。向き＝狙い、速さ＝強さと高さ、弧＝カーブ
-//   それ以外         : 蹴りたい所へはじく。向き＝相手、速さ＝距離、弧＝カーブ
-//   小さなボタン     : 光っている味方へのパス（PKにはない）
-//
-// 親指1本なら、指を離して（時間がゆっくりになる）からボタンを押す。両手なら、走りながら押せる。
-// 押すと何が起きるかは match/assist.js が決め、画面はそれを見せる。ここは指の読み取りだけを受け持つ。
 const { clamp, hypot } = $use('js/core/util.js');
 const { Kick } = $use('js/match/kamiashi.js');
 const { powerOf, readSwipe, touchOf, trace } = $use('js/input/swipe.js');
 
-const RADIUS = 46; // スティックを倒しきる距離（px）
-const START = 0.05; // 触れてから走り出すまで（秒）
-const DRAG_DIST = 20; // ボタンから指を引いて、向きを選んだとみなす距離（px）
-const HOLD = 0.18; // 「呼ぶ」「奪う」を押し続けているとみなすまで（秒）
-const GRACE = 0.18; // ボタンの名前が変わってから、前の名前のつもりで押したとみなす間（秒）
-const FADE = 450; // はじき終えた線を残す長さ（ms）
+const RADIUS = 46;
+const START = 0.05;
+const DRAG_DIST = 20;
+const HOLD = 0.18;
+const GRACE = 0.18;
+const FADE = 450;
 
 class EasyInput {
-  /**
-   * @param el 画面いっぱいの描画面  @param keys {main, sub} ボタンの要素
-   * @param plan () => いまの予定 {scene, main, sub, swipe, aimed, kickId}（assist.js の refreshPlan）。なければ null
-   * @param map {move({x,y})→{x,y}, flick(dx,dy)→{x,y}} 画面の向きをピッチの向きへ直す。{aim(dx,dy)→ゴールライン上の狙い, ballY()→ボールの画面の高さ} は、はじいて蹴るときに使う
-   */
   constructor(el, keys, plan, map) {
     this.el = el;
     this.keys = keys;
     this.plan = plan;
     this.map = map;
-    this.safeTop = 0; // 画面の上の、ステータスバーに隠れる高さ
+    this.safeTop = 0;
     this.move = null;
     this.actions = [];
-    this.stick = null; // 表示用 {ox, oy, x, y}
+    this.stick = null;
     this.enabled = false;
-    this.hold = null; // 押しているボタンの役目
-    this.pull = null; // ボタンから指を引いている向き（ピッチの向き）
-    this.finger = null; // 走る指
-    this.swing = null; // はじいて蹴る指
-    this.aim = null; // はじいている間の、ゴールライン上の狙い（神足の座標）と、その高さ
+    this.hold = null;
+    this.pull = null;
+    this.finger = null;
+    this.swing = null;
+    this.aim = null;
     this.aimZ = 1;
-    this.preview = null; // はじいている間の、蹴る向きと強さ {x, y, power}
-    this.trail = null; // 指の軌跡 {pts, end:離した時刻, kick}
-    this.miss = null; // 読み取れなかったはじきの理由（案内用）
-    this.press = null; // ボタンの指
+    this.preview = null;
+    this.trail = null;
+    this.miss = null;
+    this.press = null;
     this.roles = { main: null, sub: null };
-    this.before = { main: null, sub: null, at: -9 }; // ひとつ前の役目と、変わった時刻
+    this.before = { main: null, sub: null, at: -9 };
     this.off = [];
     const on = (t, name, f) => { t.addEventListener(name, f, { passive: false }); this.off.push(() => t.removeEventListener(name, f)); };
     const block = (ev) => ev.preventDefault();
@@ -23583,14 +21139,13 @@ class EasyInput {
     for (const b of Object.values(this.keys)) b.classList.remove('down');
   }
 
-  // ---- 走る指 -------------------------------------------------------------------
 
   #down(ev) {
     ev.preventDefault();
     if (!this.enabled || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
     const plan = this.plan();
     if (plan?.swipe ? this.swing : this.finger) return;
-    try { this.el.setPointerCapture(ev.pointerId); } catch { /* 取得できなくても動作に支障はない */ }
+    try { this.el.setPointerCapture(ev.pointerId); } catch {  }
     if (plan?.swipe) { this.#touch(ev, plan); return; }
     this.finger = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: performance.now() };
   }
@@ -23599,7 +21154,7 @@ class EasyInput {
     if (this.swing?.id === ev.pointerId) {
       ev.preventDefault();
       trace(this.swing, ev);
-      if (this.swing.kind === 'shot' && Kick.shouldAutoKick(this.swing.pts, this.#hf())) this.#kick(); // 長くはじいたら、離すのを待たずに蹴る
+      if (this.swing.kind === 'shot' && Kick.shouldAutoKick(this.swing.pts, this.#hf())) this.#kick();
       return;
     }
     const p = this.finger;
@@ -23614,21 +21169,17 @@ class EasyInput {
     this.finger = null; this.move = null; this.stick = null;
   }
 
-  // ---- はじいて蹴る指 --------------------------------------------------------------
 
   #hf() { return Kick.flickHeight(this.el.clientHeight, this.safeTop, globalThis.innerHeight); }
 
   #touch(ev, { swipe, kickId }) {
-    // ボールよりずっと上から始めた指は、シュートとして受け付けない
     if (swipe === 'shot' && !Kick.acceptsTouch(ev.clientY, this.map.ballY(), this.#hf())) { this.miss = 'high'; return; }
     this.swing = touchOf(ev, { kind: swipe, kickId });
     this.trail = { pts: this.swing.pts, end: 0, kick: true };
   }
 
-  /** 蹴らずにやめる */
   #drop() { this.swing = null; this.trail = null; this.aim = null; this.preview = null; }
 
-  /** はじき終わった。読み取れたら蹴る */
   #kick() {
     const p = this.swing;
     this.swing = null; this.aim = null; this.preview = null;
@@ -23636,10 +21187,9 @@ class EasyInput {
     const a = this.#read(p);
     this.miss = a.ok ? null : a.reason;
     if (!a.ok || this.actions.length >= 3) return;
-    this.actions.push(p.kind === 'shot' ? { type: 'kick', S: a.S, curl: a.curl, aim: a.aim } : { type: 'flick', x: a.x, y: a.y, power: a.power, curl: -a.curl, S: a.S }); // 流れの中のボールは、曲がりの＋が神足と逆
+    this.actions.push(p.kind === 'shot' ? { type: 'kick', S: a.S, curl: a.curl, aim: a.aim } : { type: 'flick', x: a.x, y: a.y, power: a.power, curl: -a.curl, S: a.S });
   }
 
-  /** 指の軌跡を、狙い・向き・強さに読みかえる */
   #read(p) {
     const f = p.kind === 'shot' ? Kick.readFlick(p.pts, this.#hf()) : readSwipe(p.pts, this.#hf());
     if (!f.ok) return f;
@@ -23647,7 +21197,6 @@ class EasyInput {
     return { ...f, ...this.map.flick(f.dx, f.dy), power: powerOf(f.S) };
   }
 
-  /** はじいている間の、狙いの先と、終えた線の始末。蹴る番が終わっていたら、指を置いたままでも蹴らない */
   #follow(plan) {
     if (this.trail?.end && performance.now() - this.trail.end > FADE) this.trail = null;
     if (!plan?.swipe) this.miss = null;
@@ -23660,9 +21209,7 @@ class EasyInput {
     if (p.kind === 'shot') { this.aim = a.aim; this.aimZ = clamp(Kick.kickProfile(a.S).yt, 0.15, 3.4); } else this.preview = { x: a.x, y: a.y, power: a.power };
   }
 
-  // ---- ボタンの指 ----------------------------------------------------------------
 
-  /** いま押したときの役目。名前が変わった直後は、前の名前のつもりで押したとみなす */
   #role(key) {
     const now = this.roles[key];
     if (performance.now() / 1000 - this.before.at < GRACE && this.before[key]) return this.before[key];
@@ -23677,7 +21224,7 @@ class EasyInput {
     const role = this.#role(key);
     if (!role) return;
     const b = this.keys[key];
-    try { b.setPointerCapture(ev.pointerId); } catch { /* 上と同じ */ }
+    try { b.setPointerCapture(ev.pointerId); } catch {  }
     this.press = { id: ev.pointerId, key, role, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: performance.now(), sent: false };
     this.hold = role === 'shot' || role === 'pass' ? role : null;
     b.classList.add('down');
@@ -23698,11 +21245,10 @@ class EasyInput {
     this.press = null; this.hold = null; this.pull = null;
     this.keys[p.key].classList.remove('down');
     if (cancelled || !this.enabled) return;
-    if (p.sent && !dir) return; // 押し続けて、もう呼んだ・寄せた
+    if (p.sent && !dir) return;
     this.#act(p.role, dir);
   }
 
-  /** 指を引いた向き。引いていなければ null */
   #direction(p) {
     const dx = p.x - p.x0;
     const dy = p.y - p.y0;
@@ -23716,7 +21262,6 @@ class EasyInput {
     else this.actions.push({ type: role, ...at });
   }
 
-  /** ボタンの役目が変わったことを覚える */
   #watch() {
     const plan = this.plan();
     const main = plan?.main ?? null;
@@ -23726,12 +21271,10 @@ class EasyInput {
     this.roles = { main, sub };
   }
 
-  /** 毎コマ呼び、スティックの倒れ具合、押し続けているボタン、はじいている指を更新する */
   update() {
     this.#watch();
     const plan = this.plan();
     this.#follow(plan);
-    // 直接ねらうキックとPKは、蹴る番になったら自動で構える
     if (plan?.swipe === 'shot' && !plan.aimed && !this.actions.length) this.actions.push({ type: 'aim' });
     const b = this.press;
     if (b && !this.hold && !b.sent && !this.#direction(b) && performance.now() - b.t0 > HOLD * 1000) { b.sent = true; this.#act(b.role, null); }
@@ -23741,7 +21284,6 @@ class EasyInput {
     const dx = p.x - p.x0;
     const dy = p.y - p.y0;
     const d = hypot(dx, dy);
-    // 指が中心から離れすぎたら中心を引きずる（大きく動かしても反対へすぐ切り返せる）
     if (d > RADIUS * 1.5) { const k = (d - RADIUS * 1.5) / d; p.x0 += dx * k; p.y0 += dy * k; }
     const nx = (p.x - p.x0) / RADIUS;
     const ny = (p.y - p.y0) / RADIUS;
@@ -23755,43 +21297,30 @@ Object.assign($out, { EasyInput });
 },
 
 'js/input/goalie.js': ($out) => {
-// GKを操作するときの入力。場面ごとに、同じ指の動きの意味が変わる。
-//
-//   打たれた瞬間 : 跳ぶ方向へはじく（どこに触れていてもよい）。止まって見える場所をタップしても、そこへ跳ぶ
-//                  簡単操作は、はじいた瞬間に跳ぶ。テクニカル操作は、引いた長さがそのまま手を伸ばす距離で、指を離した瞬間に跳ぶ
-//   ふだん       : なぞる＝立ち位置を動かす。簡単操作はタップか前へはじくと飛び出し（もう一度で戻る）、テクニカル操作はボタン
-//   相手のPK     : なぞる＝ラインの上で動く。はじく＝蹴られる前に山を張る
-//   持っている   : はじく＝その方向へ投げる・強くはじくとパント。タップ＝安全な味方へ。テクニカル操作は「スロー」「パント」のボタンも使える
 const { clamp, hypot } = $use('js/core/util.js');
 
-const RADIUS = 46; // スティックを倒しきる距離（px）
+const RADIUS = 46;
 const TAP_DIST = 14;
-const TAP_TIME = 260; // これより短い接触はタップかはじき（ms）
+const TAP_TIME = 260;
 const FLICK_DIST = 24;
-const WAIT = 45; // 触れてからスティックが効くまで（ms）
-const HOT_SPEED = 950; // なぞっている途中で、そのままはじいたとみなす速さ（px/s）
-const MUTE = 180; // 打たれる前から触れていた指の動きを、跳ぶ指示として読まない時間（ms）。人が反応できるより前の動きなので、歩かせていた続き
-const DRAG_DIST = 20; // ボタンから引いて、向きを決めたとみなす距離（px）
+const WAIT = 45;
+const HOT_SPEED = 950;
+const MUTE = 180;
+const DRAG_DIST = 20;
 
-/** セーブの読み取り。GAIN=指を何px動かすと手が1m伸びるか（画面の端から端まで使わなくても、ポスト際まで届く長さ） */
 const SAVE = Object.freeze({ GAIN: 40, START: 40, WINDOW: 240, FULL: 138, HOLD: 200 });
 
 class GoalieInput {
-  /**
-   * @param el 画面いっぱいの描画面  @param pads {shot, pass, …} ボタンの要素  @param tech テクニカル操作か
-   * @param game () => {e, u}
-   * @param map {move({x,y}), flick(dx,dy)} 画面の向きをピッチの向きへ直す  body() → {x, y, s} GKの体の中心の画面上の位置と、そこでの1mのpx数
-   */
   constructor(el, pads, tech, game, map) {
     this.el = el; this.pads = pads; this.tech = tech; this.game = game; this.map = map;
     this.enabled = false;
     this.move = null;
     this.actions = [];
-    this.stick = null; // 表示用 {ox, oy, x, y}
-    this.preview = null; this.pass = null; this.aim = null; this.miss = null; // ほかの入力と形をそろえるため
-    this.trail = null; // 指の軌跡 {pts, end:離した時刻}
-    this.reach = null; // 指を離したら手が届く場所 {x, z}（GKの体の中心から何m）
-    this.feed = null; // 指を離したときの配球 {kind:'throw'|'punt', x, y, hold}
+    this.stick = null;
+    this.preview = null; this.pass = null; this.aim = null; this.miss = null;
+    this.trail = null;
+    this.reach = null;
+    this.feed = null;
     this.fingers = new Map();
     this.was = 'off';
     this.off = [];
@@ -23821,7 +21350,6 @@ class GoalieInput {
 
   get aiming() { return false; }
 
-  /** いまの場面。'shot'=打たれて跳ぶまで flown=跳んだあと pk=相手のPKを待つ ball=手か足もとに持っている set=自分が蹴る再開 rush=飛び出し中 open=ふだん */
   state() {
     const { e, u } = this.game();
     if (!u || e.phase !== 'play') return 'off';
@@ -23833,7 +21361,6 @@ class GoalieInput {
     return e.rush ? 'rush' : 'open';
   }
 
-  /** ボタンの役割（technical.js の ROLES の名前） */
   scene() {
     const { e, u } = this.game();
     const s = this.state();
@@ -23843,13 +21370,12 @@ class GoalieInput {
     return s === 'open' && e.owner?.team !== u.team && hypot(e.ball.x - u.x, e.ball.y - u.y) < 38 ? 'gkFoe' : 'off';
   }
 
-  // ---- 指 -----------------------------------------------------------------------
 
   #down(ev, target, pad) {
     ev.preventDefault();
     if (pad) ev.stopPropagation();
     if (!this.enabled || this.fingers.size >= 3 || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
-    try { target.setPointerCapture(ev.pointerId); } catch { /* 取得できなくても動作に支障はない */ }
+    try { target.setPointerCapture(ev.pointerId); } catch {  }
     const t = performance.now();
     const taken = [...this.fingers.values()].some((q) => q.stick);
     const left = ev.clientX < this.el.clientWidth * 0.5;
@@ -23870,9 +21396,8 @@ class GoalieInput {
     if (this.enabled && !p.done && this.state() === 'shot') { if (now < p.mute) this.#restart(p, now); else this.#swipe(p, now); }
   }
 
-  /** 打たれたあとの指の動きを、跳ぶ指示として読む */
   #swipe(p, now) {
-    if (this.tech && !p.stick) { // 狙いを引く指：いっぱいまで引いたら、離すのを待たずに跳ぶ
+    if (this.tech && !p.stick) {
       if (hypot(p.x - p.x0, p.y - p.y0) >= SAVE.FULL) this.#dive(p, p.x - p.x0, p.y - p.y0, now);
       return;
     }
@@ -23885,7 +21410,7 @@ class GoalieInput {
   #dive(p, dx, dy, now) {
     if (this.trail) this.trail.end = now;
     const l = hypot(dx, dy);
-    const k = this.tech ? 1 / SAVE.GAIN : Math.max(1 / SAVE.GAIN, 0.6 / l); // 簡単操作では向きだけを使う
+    const k = this.tech ? 1 / SAVE.GAIN : Math.max(1 / SAVE.GAIN, 0.6 / l);
     this.#order(p, dx * k, -dy * k);
   }
 
@@ -23896,13 +21421,12 @@ class GoalieInput {
     this.#push({ type: 'save', x: x * (u?.dir ?? 1), z, tap: false });
   }
 
-  /** 画面の場所をタップ：GKから見たその場所へ跳ぶ */
   #touchAt(p) {
     const g = this.map.body();
     if (!g) return;
     const x = (p.x - g.x) / g.s;
     const z = (g.y - p.y) / g.s;
-    if (hypot(x, z) < 0.42) { p.done = true; this.#push({ type: 'save', x: 0, z: 0, tap: true }); return; } // 自分に触れたら、正面で構える
+    if (hypot(x, z) < 0.42) { p.done = true; this.#push({ type: 'save', x: 0, z: 0, tap: true }); return; }
     const far = hypot(x, z);
     const k = this.tech ? 1 : Math.max(1, 0.6 / far);
     this.#order(p, x * k, z * k);
@@ -23937,11 +21461,10 @@ class GoalieInput {
       if (flick) { const g = this.map.flick(flick.dx, flick.dy); this.#push({ type: 'flick', x: g.x, y: g.y, power: flick.power }); } else if (d < TAP_DIST && dur < TAP_TIME) this.#push({ type: 'tap' });
       return;
     }
-    if (this.tech) return; // 飛び出しは、ボタンだけで出す（なぞり始めの指で、出すぎないように）
+    if (this.tech) return;
     if (d < TAP_DIST ? dur < TAP_TIME : flick && !p.walking && (s === 'rush' || flick.dy < -Math.abs(flick.dx) * 0.6)) this.#push({ type: 'rush' });
   }
 
-  /** はじいたか。短い接触か、なぞっていた指を最後に速く動かしたときだけ */
   #flickOf(p, dx, dy, d, dur, now) {
     if (dur < TAP_TIME + 80 && d >= FLICK_DIST) return { dx, dy, power: powerOf((d / Math.max(30, dur)) * 1000), gain: clamp(d / 60, 0.8, 1.6) };
     const recent = p.pts.filter((q) => now - q.t < 95);
@@ -23954,16 +21477,14 @@ class GoalieInput {
     return r > 34 && v > HOT_SPEED ? { dx: rx, dy: ry, power: powerOf(v), gain: clamp(r / 40, 0.8, 1.6) } : null;
   }
 
-  // ---- ボタン（テクニカル操作） ---------------------------------------------------
 
   #button(key, p) {
     const s = this.scene();
-    if (p && p.scene !== s && !(p.scene?.startsWith('gk') && s === 'gkBall')) return; // 押している間に場面が変わった
+    if (p && p.scene !== s && !(p.scene?.startsWith('gk') && s === 'gkBall')) return;
     if (s === 'gkFoe' || s === 'gkRush') { if (key === 'shot') this.#push({ type: 'rush' }); return; }
     if (s === 'gkBall' || s === 'gkSet') { const f = this.#feedOf(key, p); if (f) this.#push({ type: f.kind, x: f.x, y: f.y, hold: f.hold }); }
   }
 
-  /** ボタンの引き方と長さから決まる配球。引いていなければ、スティックの向き */
   #feedOf(key, p) {
     const kind = key === 'shot' ? 'punt' : key === 'pass' ? 'throw' : null;
     if (!kind) return null;
@@ -23975,7 +21496,6 @@ class GoalieInput {
 
   #push(a) { if (this.actions.length < 3) this.actions.push(a); }
 
-  // ---- 毎コマ ---------------------------------------------------------------------
 
   update() {
     const now = performance.now();
@@ -23990,7 +21510,6 @@ class GoalieInput {
     this.#walk(now, true);
   }
 
-  /** 打たれた瞬間に触れていた指は、いまの場所を起点にし直す。歩かせていた指の動きを、跳ぶ指示と読みちがえないため */
   #rebase(now, shot) {
     for (const p of this.fingers.values()) {
       Object.assign(p, { walking: false, done: false, fresh: false, mute: shot ? now + MUTE : 0 });
@@ -23999,7 +21518,6 @@ class GoalieInput {
     }
   }
 
-  /** いまの場所を、指の動きの起点にする */
   #restart(p, now) {
     p.x0 = p.x; p.y0 = p.y; p.t0 = now;
     p.pts.length = 0;
@@ -24010,12 +21528,11 @@ class GoalieInput {
     for (const p of this.fingers.values()) {
       if (p.done || (this.tech && p.stick)) continue;
       const d = hypot(p.x - p.x0, p.y - p.y0);
-      if (p.fresh && d < TAP_DIST) { if (now - p.t0 > SAVE.HOLD && !this.tech) this.#touchAt(p); continue; } // 押さえたままでも、タップと同じに扱う
+      if (p.fresh && d < TAP_DIST) { if (now - p.t0 > SAVE.HOLD && !this.tech) this.#touchAt(p); continue; }
       if (this.tech && d >= TAP_DIST) this.reach = { x: (p.x - p.x0) / SAVE.GAIN, z: -(p.y - p.y0) / SAVE.GAIN };
     }
   }
 
-  /** 指を離したら、どこへ配るか（表示用） */
   #aimFeed(now) {
     for (const p of this.fingers.values()) {
       if (p.pad) { this.feed = this.#feedOf(p.pad, p); if (this.feed) return; continue; }
@@ -24030,18 +21547,16 @@ class GoalieInput {
     }
   }
 
-  /** 立ち位置のスティック */
   #walk(now, on) {
     const p = on ? [...this.fingers.values()].find((q) => q.stick) : null;
     this.move = null;
     this.stick = null;
     if (!p) return;
-    // 持っているときと、相手のPKを待つときは、はじく指かもしれないので、少し長く待つ
     if (!p.walking) { if (now - p.t0 < (['ball', 'set', 'pk'].includes(this.was) ? TAP_TIME : WAIT)) return; p.walking = true; }
     const dx = p.x - p.x0;
     const dy = p.y - p.y0;
     const d = hypot(dx, dy);
-    if (d > RADIUS * 1.5) { const k = (d - RADIUS * 1.5) / d; p.x0 += dx * k; p.y0 += dy * k; } // 離れすぎたら中心を引きずる
+    if (d > RADIUS * 1.5) { const k = (d - RADIUS * 1.5) / d; p.x0 += dx * k; p.y0 += dy * k; }
     const nx = (p.x - p.x0) / RADIUS;
     const ny = (p.y - p.y0) / RADIUS;
     const l = hypot(nx, ny);
@@ -24058,8 +21573,6 @@ Object.assign($out, { SAVE, GoalieInput });
 
 'js/ui/screens/drill-field.js': ($out) => {
 Object.assign($out, { fieldScreen });
-// 試合と同じ操作で行う特訓の画面。ボタンも、指の読み取りも、カメラも、時間の流れも、試合の画面と同じものを使う。
-// 進み方と採点は drill/field.js、課題は drill/tasks/、3Dは view3d/drill-field.js、説明や採点のシートは life/drill-shell.js
 const { h, replace, setText } = $use('js/ui/dom.js');
 const { l, lf } = $use('js/ui/life/el.js');
 const { Coach } = $use('js/ui/life/coach.js');
@@ -24085,7 +21598,6 @@ const { Kick } = $use('js/match/kamiashi.js');
 const { intoFrame, swipeView } = $use('js/match/assist.js');
 const { sfx, buzz } = $use('js/audio/sound.js');
 
-/** はじめの説明。[すること, 起きること] */
 const RULES = Object.freeze({
   easy: Object.freeze({
     pass: [['「パス」を押して、離す', '光っている味方へ出る'], ['押したまま引いて、離す', '引いた向きの味方へ出る'], ['ボールがないときは「呼ぶ」', '前へ引くと、走りながら受ける']],
@@ -24109,13 +21621,10 @@ const RULES = Object.freeze({
 });
 const note = (what) => `試合と同じ${what}で、8つの課題に挑む。できなければ、もう1回だけやり直せる。`;
 const GPU_WAIT = '3Dの描画が止まっています';
-// お手本の指が触れはじめる場所（画面の幅と高さの割合）。走る指はボタンのない側、はじく指は右手の側の、ボタンより上
 const STICK = Object.freeze({ x: 0.27, y: 0.7 });
 const FLICK = Object.freeze({ x: 0.6, y: 0.74 });
-// 自分がGKのとき。どこに触れてもよいので、ゴールの前に立つ自分に重ならないように、下のほうで見せる
 const LOW = Object.freeze({ tap: Object.freeze({ x: 0.5, y: 0.9 }), run: Object.freeze({ x: STICK.x, y: 0.84 }), flick: Object.freeze({ x: 0.56, y: 0.9 }) });
 
-/** @param params {kind, menuId, loadId}  @param menu 選んだ練習 */
 function fieldScreen(app, params, menu) {
   const c = app.career;
   const st = app.settings;
@@ -24123,16 +21632,15 @@ function fieldScreen(app, params, menu) {
   const spec = DRILLS[kind];
   const club = getClub(c.clubId);
   const tech = st.control === 'tech';
-  const keeper = c.player.pos === 'GK'; // GKの操作は、簡単操作ではボタンを使わない
-  const other = menu.other ? footName(otherFoot(c.player.foot)) : null; // 逆足だけで蹴る練習
+  const keeper = c.player.pos === 'GK';
+  const other = menu.other ? footName(otherFoot(c.player.foot)) : null;
   const title = other ? `${other}だけの${spec.name}` : spec.name;
   const setup = L.drillSetup(c, kind, menu);
   const { teams } = setup.setup;
 
-  // ---- 表示の部品 --------------------------------------------------------
   const canvas = h('canvas.pitch', { 'aria-label': title });
   const side = { abbr: club.abbr, color: teams[0].kit.shirt };
-  const hud = new Hud({ league: '', left: side, right: side, teams, player: c.player, mission: '', on: { camera() {}, fast() {}, pause() {} } }); // 使うのは、操作に関わる部分だけ（得点などは css で隠す）
+  const hud = new Hud({ league: '', left: side, right: side, teams, player: c.player, mission: '', on: { camera() {}, fast() {}, pause() {} } });
   hud.side(st.hand);
   const shell = new DrillShell(app, params, { title, grades: spec.grades, letGo: () => { input?.reset(); if (input) input.enabled = false; } });
   const board = drillBoard((other ?? '') + spec.name.replace('特訓', ''), () => shell.askQuit());
@@ -24150,17 +21658,16 @@ function fieldScreen(app, params, menu) {
   let view = null;
   let input = null;
   let ro = null;
-  let touched = false; // この1回で、もう指を触れたか（触れたら、お手本をしまう）
+  let touched = false;
   const impact = new Impact();
   el.addEventListener('pointerdown', () => { if (shell.on) touched = true; }, true);
 
-  // ---- 出来事 → 音・振動・表示 ---------------------------------------------
 
   function onEvent(ev) {
     switch (ev.type) {
       case 'play': onPlay(ev.ev); break;
       case 'gate': sfx.ok(); buzz(12, st.vibrate); break;
-      case 'live': if (drill.task.watch) input.reset(); break; // 始める合図に使った指は、続きを読まない
+      case 'live': if (drill.task.watch) input.reset(); break;
       case 'next': next(ev); break;
       case 'result': result(ev); break;
       case 'done': shell.finish(); break;
@@ -24168,7 +21675,6 @@ function fieldScreen(app, params, menu) {
     }
   }
 
-  /** 試合の中で起きたこと。手応えは、試合の画面とそろえる */
   function onPlay(ev) {
     const u = drill.e.user;
     const mine = ev.by === u;
@@ -24197,7 +21703,6 @@ function fieldScreen(app, params, menu) {
     }
   }
 
-  /** 課題の名前と、すること。やり直しのときは、直前の助言をそのまま出しておく */
   function next({ again }) {
     const { task: t } = drill;
     input.reset();
@@ -24209,7 +21714,7 @@ function fieldScreen(app, params, menu) {
     flag.textContent = again ? 'もう1回' : drill.last ? '得点2倍' : '';
     const text = again && advice ? advice : t.how;
     setText(how, text);
-    how.style.setProperty('--n', text.length); // 長い文は、小さい画面でも1行に収まる大きさにする
+    how.style.setProperty('--n', text.length);
     advice = null;
     task.classList.remove(lf('in')); void task.offsetWidth; task.classList.add(lf('in'));
     if (shell.started) { cut.classList.remove('go'); void cut.offsetWidth; cut.classList.add('go'); }
@@ -24232,16 +21737,13 @@ function fieldScreen(app, params, menu) {
     buzz(40, st.vibrate);
   }
 
-  // ---- 毎コマ -------------------------------------------------------------
 
-  /** 簡単操作のボタンに出すもの（試合の画面と同じ） */
   function keys() {
     const { plan, wants, owner, user, restart, buffer } = drill.e;
     if (!plan?.main && !plan?.sub) return null;
     return { ...plan, set: owner === user ? restart?.type : null, calling: wants?.ask ? clamp(wants.t / wants.max, 0, 1) : null, armed: plan.scene === 'coming' && buffer?.type === 'do' };
   }
 
-  /** お手本の指の、触れる場所と動く向き。見せないときは null */
   function lesson() {
     const { task: t, e, phase } = drill;
     if (!shell.on || touched || !t.coach || (phase !== 'show' && phase !== 'live')) return null;
@@ -24261,23 +21763,19 @@ function fieldScreen(app, params, menu) {
     return at;
   }
 
-  /** お手本の行き先。'zone' は、光る側の隅 */
   const spot = (to) => (to === 'zone' ? [2.8 * drill.memo.side, 52.5] : to);
 
-  /** 画面の左から x の所にある、いちばん上のボタンの上の端。ボタンの上からはじくと、ボタンを押したことになってしまう */
   function roof(x) {
     const tops = Object.values(hud.pads).filter((b) => !b.classList.contains('none')).map((b) => b.getBoundingClientRect()).filter((r) => r.width && r.left < x + 16 && r.right > x - 16).map((r) => r.top);
     return Math.min(view.h, ...tops);
   }
 
-  /** ピッチの a から b へ走るときに、指を倒す向き（長さ1）。走る向きの決まりは、操作の読み取り（mapMove）と同じ */
   function heading(a, [x, y]) {
     const d = Math.hypot(x - a.x, y - a.y) || 1;
     const m = view.rig.stickFor({ x: (x - a.x) / d, y: (y - a.y) / d });
     return [m.x, -m.y];
   }
 
-  /** ピッチの a から b を見た向きを、画面に見えるままの向き（長さ1）で返す。はじく・引く操作は、この向きで読み取る（mapFlick） */
   function toward(a, [x, y]) {
     const p = view.rig.project(a.x, a.y, 0);
     const q = view.rig.project(x, y, 0);
@@ -24286,7 +21784,6 @@ function fieldScreen(app, params, menu) {
     return [(q.x - p.x) / d, (q.y - p.y) / d];
   }
 
-  /** 実時間 real 秒ぶん進めて、1枚描く */
   function advance(real) {
     if (view.lost) { input.reset(); coach.tick(0, null); hud.hint(GPU_WAIT); return; }
     const dt = Math.min(real, 0.1);
@@ -24304,7 +21801,6 @@ function fieldScreen(app, params, menu) {
     overlay(dt, live);
   }
 
-  /** スローの残り0〜1。スローでなければ null（試合の画面と同じ） */
   function slowness() {
     const { e, session } = drill;
     const u = e.user;
@@ -24316,7 +21812,7 @@ function fieldScreen(app, params, menu) {
 
   function overlay(dt, live) {
     const { e } = drill;
-    const swipe = !tech && !keeper && live ? swipeView(e) : null; // 簡単操作で、はじいて蹴る場面
+    const swipe = !tech && !keeper && live ? swipeView(e) : null;
     const retry = swipe && input.miss ? swipeHint(swipe, input.miss) : '';
     hud.hint(live && drill.phase === 'live' ? drill.task.hint?.(drill) ?? retry : '');
     hud.slow(live && drill.phase === 'live' && drill.session.useFocus ? slowness() : null);
@@ -24327,7 +21823,7 @@ function fieldScreen(app, params, menu) {
       hud.scene(!live ? 'off' : drill.task.run ? 'run' : input.scene());
     } else if (!keeper) hud.key(live ? keys() : null);
     hud.trail(live ? input.trail : null, Kick.flickHeight(view.h, input.safeTop ?? 0, globalThis.innerHeight));
-    el.classList.toggle('saving', Boolean(keeper && e.shot?.save?.read)); // 自分がGKで、打たれている間
+    el.classList.toggle('saving', Boolean(keeper && e.shot?.save?.read));
     el.classList.toggle('swiping', Boolean(swipe));
     el.classList.toggle('aiming', aiming);
     el.classList.toggle('can-cancel', aiming && !e.restart);
@@ -24335,7 +21831,6 @@ function fieldScreen(app, params, menu) {
     coach.tick(dt, lesson());
   }
 
-  // ---- 準備 ---------------------------------------------------------------
 
   const ready = (async () => {
     const home = homeOf(club);
@@ -24365,7 +21860,7 @@ function fieldScreen(app, params, menu) {
     view.setCamera(st);
     ro = new ResizeObserver(() => { view.resize(); const r = hud.radarBox; view.setRadar(r.floor, r.side, task.getBoundingClientRect().bottom); input.safeTop = hud.safeTop; });
     ro.observe(canvas);
-    for (const ev of drill.drain()) onEvent(ev); // 1つ目の課題の並び
+    for (const ev of drill.drain()) onEvent(ev);
     const weak = other ? `逆足精度${Math.floor(accValue(c.player.weak.acc))}　上げるほど、狙いどおりに飛ぶ。` : '';
     shell.open(drill, advance, { rules: RULES[tech ? 'tech' : 'easy'][kind], note: weak || note(keeper && !tech ? '指の動き' : kind === 'curve' ? '操作' : 'ボタン') });
   })();
@@ -24379,36 +21874,26 @@ function fieldScreen(app, params, menu) {
 },
 
 'js/drill/rules.js': ($out) => {
-// カーブ＆FK特訓（テクニカル操作のセットプレー）のルールと採点。描画も入力の読み取りも知らない。
-// 弾道は試合と同じ match/flick-kick.js（神足）に任せ、ここは壁・的・風・GK・得点だけを持つ。
-// step(dt) で進め、起きたことを events に積む。同じ種なら同じ展開になる。
 const { Rng } = $use('js/core/rng.js');
 const { clamp } = $use('js/core/util.js');
 const { bodyGap, inDepth, planLeap } = $use('js/core/leap.js');
 const { FLICK_FK, gradeOf } = $use('js/data/drills.js');
 const { Kick, NO_FX, planFlick, launchFlick, wobble } = $use('js/match/flick-kick.js');
 
-/** 続けて決めた回数から、得点の倍率 */
 const comboMul = (n) => Math.min(2, 1 + Math.max(0, n - 1) * 0.15);
 
 const WALL = Object.freeze({ dist: 9.15, gap: 0.62, hw: 0.29, h: 1.84 });
 const GK_Z = -0.45;
-// GKの腕前（J3・J2・J1）。手が届く範囲は腕前によらず、絵の体と同じ core/leap.js が決める
-//   step=横へ動く速さ（m/s） sight=何秒前のボールを見て読むか（短いほど、曲がりに気づく） miss=読みのずれ（m）
 const GK_SKILL = Object.freeze([
   Object.freeze({ step: 1.7, sight: 0.28, miss: 0.36 }),
   Object.freeze({ step: 2.0, sight: 0.24, miss: 0.32 }),
   Object.freeze({ step: 2.2, sight: 0.15, miss: 0.27 }),
 ]);
-// 跳び方。time=伸びきるまで（秒） ahead=ボールが届く何秒前に跳ぶか push=跳んで横へ進む速さ（m/s） land=着地して止まるまで（秒）
 const GK_LEAP = Object.freeze({ time: 0.32, ahead: 0.34, push: 5, land: 0.3 });
 const MAX_FLIGHT = 3.4;
 const SETTLE = 1.05;
 
 class CurveDrill {
-  /**
-   * @param o {seed, level: 0(J3)〜2(J1), fx: スキルの kick 補正}
-   */
   constructor({ seed, level = 0, fx = NO_FX }) {
     this.kind = 'curve';
     this.rng = Rng.from('curve', seed);
@@ -24423,7 +21908,7 @@ class CurveDrill {
     this.hits = 0;
     this.log = [];
     this.events = [];
-    this.phase = 'ready'; // ready → aim → (run →) fly → settle → aim … → done
+    this.phase = 'ready';
     this.ball = Kick.newBall({ x: 0, z: -22 });
     this.plan = null;
     this.t = 0;
@@ -24436,7 +21921,6 @@ class CurveDrill {
   get last() { return this.index === this.total - 1; }
   drain() { const e = this.events; this.events = []; return e; }
 
-  /** 8本ぶんの課題。前半はGKなし、3本目から風、5本目からGK、最後は得点2倍 */
   #deck() {
     const r = this.rng;
     const shapes = r.shuffle(['far', 'near', 'far', 'low', 'near', 'far', 'low']);
@@ -24462,7 +21946,7 @@ class CurveDrill {
     if (this.index >= this.total) { this.phase = 'done'; this.index = this.total; this.events.push({ type: 'done' }); return; }
     const d = this.task = this.deck[this.index];
     this.ball = Kick.newBall(d.spot);
-    this.order = null; // 助走のあいだに覚えておく、読み取ったフリックと狙い
+    this.order = null;
     this.plan = null;
     this.result = null;
     this.t = 0;
@@ -24474,7 +21958,6 @@ class CurveDrill {
     this.events.push({ type: 'next', index: this.index });
   }
 
-  /** 壁は、ボールとゴール中央の間から近い側のポスト寄りに立つ */
   #wall({ spot, men }) {
     const near = Math.sign(spot.x) || 1;
     const tx = near * 1.5;
@@ -24486,16 +21969,11 @@ class CurveDrill {
     return Array.from({ length: men }, (_, i) => { const k = (i - (men - 1) / 2) * WALL.gap; return { x: cx + uz * k, z: cz - ux * k }; });
   }
 
-  /** いまの的の中心（終盤は左右に揺れる） */
   targetNow() {
     const g = this.task.target;
     return { x: g.x + Math.sin(this.clock * 1.7) * g.sway, y: g.y, r: g.r };
   }
 
-  /**
-   * フリック1本。flick = readFlick の返り値、aimX = Kick.aimFromScreen の返り値
-   * @param lead 踏み出してから、足がボールに当たるまでの秒数。そのあいだ t は負で進み、0 になった時に蹴る
-   */
   shoot(flick, aimX, lead = 0) {
     if (this.phase !== 'aim' || !flick.ok) return false;
     if (lead <= 0) { this.#launch(flick, aimX); return true; }
@@ -24536,7 +22014,6 @@ class CurveDrill {
   #contact(prev) {
     const b = this.ball;
     if (this.phase === 'settle') { this.#net(); return; }
-    // 壁
     if (!this.touched) {
       for (const m of this.wall) {
         if (Math.abs(b.z - m.z) > 0.35 || Math.abs(b.x - m.x) > WALL.hw + 0.11) continue;
@@ -24550,7 +22027,6 @@ class CurveDrill {
     }
     const frame = Kick.hitFrame(b);
     if (frame && !this.frame) { this.frame = frame; this.events.push({ type: 'frame', part: frame }); }
-    // GKの手か体に触れたか
     const g = this.gk;
     if (g && !this.saved && b.vz > 0 && inDepth(g, GK_Z - b.z, b.y)) {
       const hit = bodyGap(g, g.air, (b.x - g.x) * g.side, b.y);
@@ -24558,7 +22034,7 @@ class CurveDrill {
       if (inGoal && hit.gap <= 0) {
         this.saved = true;
         const v = Math.hypot(b.vx, b.vy, b.vz);
-        const tip = hit.far > 0.76; // 指先
+        const tip = hit.far > 0.76;
         if (tip && v > 23 && this.rng.chance(0.4)) { this.burst = true; b.vx += Math.sign(b.x - g.x) * 1.4; b.vz *= 0.7; this.events.push({ type: 'burst' }); }
         else {
           b.vz = -Math.abs(b.vz) * 0.2; b.vx += Math.sign(b.x - g.x || 1) * 5; b.vy = 1.5; b.spin = 0;
@@ -24575,7 +22051,6 @@ class CurveDrill {
     } else if (this.frame && b.vz < 0) this.#finish('post');
   }
 
-  /** ゴールに入ったボールをネットで止める */
   #net() {
     const b = this.ball;
     if (this.result?.kind !== 'goal') return;
@@ -24585,7 +22060,6 @@ class CurveDrill {
     if (b.y > Kick.PHY.goalH - 0.12) { b.y = Kick.PHY.goalH - 0.12; b.vy = Math.min(0, b.vy); }
   }
 
-  /** GKは少し前のボールから、曲がりを抜きにして通過点を読む。だから曲げるほど逆を突ける */
   #keeper(dt) {
     const g = this.gk;
     const b = this.ball;
@@ -24598,7 +22072,6 @@ class CurveDrill {
       if (p) { g.aim = clamp(p.x + g.err, -3.3, 3.3); g.see = p.y; }
     }
     if (this.phase === 'fly' && g.aim !== null && !g.leap && (GK_Z - b.z) / Math.max(1, b.vz) <= GK_LEAP.ahead) this.#leap(g);
-    // 立っている間は、読んだ所へ体を運ぶ。跳んだら、伸ばした手の先がそこへ行くように
     const want = g.aim === null ? 0 : g.aim - g.side * g.reach - g.x;
     const top = !(g.leap && g.big) ? this.gkSkill.step : g.air < GK_LEAP.land ? GK_LEAP.push : 0;
     g.v += clamp(clamp(want * 7, -top, top) - g.v, -24 * dt, 24 * dt);
@@ -24607,7 +22080,6 @@ class CurveDrill {
     if (g.leap) g.k = Math.min(1, g.k + dt / GK_LEAP.time);
   }
 
-  /** 跳ぶ先を決め切って、跳ぶ（以後の曲がりには付いていけない）。読んだ所が近ければその場で手を出し、遠ければ横へ跳んで、手の先をそこへ伸ばす */
   #leap(g) {
     Object.assign(g, planLeap(g.aim - g.x, clamp(g.see, 0.3, 2.1)));
     g.leap = true;
@@ -24648,7 +22120,6 @@ class CurveDrill {
     this.events.push({ type: 'result', ...this.result });
   }
 
-  /** 途中でやめる。残りは0点 */
   quit() { if (this.phase !== 'done') { this.phase = 'done'; this.events.push({ type: 'done' }); } }
 
   summary() {
@@ -24662,11 +22133,6 @@ Object.assign($out, { comboMul, WALL, CurveDrill });
 },
 
 'js/drill/save.js': ($out) => {
-// シュートストップ特訓とPKセーブ特訓のルールと採点（自分がGKのときの実技特訓）。描画も指の読み取りも知らない。
-// シュートの弾道は、試合の神足キックと同じ vendor/kamiashi（大きく曲がる）、手が届いたかの判定は、試合と同じ match/saving.js。
-// ここで覚えた「曲がりを読む目」と「跳ぶ間合い」が、そのまま試合で通じる。
-//
-// 横の位置は、GKから見て右が＋（m）。神足の座標（x=蹴る人から見て右、z=ゴールへ向かう向き、ゴールラインが0）とは左右が逆になる。
 const { Rng } = $use('js/core/rng.js');
 const { clamp, hypot } = $use('js/core/util.js');
 const { DRILLS, gradeOf } = $use('js/data/drills.js');
@@ -24674,22 +22140,19 @@ const { Kick } = $use('js/match/flick-kick.js');
 const { BODY, holdChance, judge, keeperSpec, leapAt, planDive, ripeAt } = $use('js/match/saving.js');
 const { comboMul } = $use('js/drill/rules.js');
 
-const LINE = -0.95; // GKの立つ所。ゴールラインの少し前
-const SPOT_LINE = -0.2; // PKではライン際
-const RUN_UP = Object.freeze({ shot: 1.15, spot: 1.75 }); // 助走の長さ（秒）
-const SETTLE = 1.35; // 結果を見せてから、次の1本まで
-const STROLL = 1.9; // 立ち位置を動かす速さ（m/s）
-const KEEN = 0.56; // 簡単操作のシュートストップで、跳ぶ向きのずれをどこまで大目に見るか（rad）。試合（1）より厳しく、曲がりを読まないと届かない
-const QUICK = 0.76; // 簡単操作では、弾道をそのぶん速く流す
-const HELP = Object.freeze({ tech: 1.12, easy: 0.9 }); // 手の伸びの助け。簡単操作は方向だけで跳べるぶん、特訓では体の速さで差をつける
-const HARD = Object.freeze({ S: 0.7, bend: 0.04, wide: 0.25 }); // 簡単操作のときに、シュートを速く・大きく曲げ・隅へ寄せる量
+const LINE = -0.95;
+const SPOT_LINE = -0.2;
+const RUN_UP = Object.freeze({ shot: 1.15, spot: 1.75 });
+const SETTLE = 1.35;
+const STROLL = 1.9;
+const KEEN = 0.56;
+const QUICK = 0.76;
+const HELP = Object.freeze({ tech: 1.12, easy: 0.9 });
+const HARD = Object.freeze({ S: 0.7, bend: 0.04, wide: 0.25 });
 const POINTS = Object.freeze({ easy: { catch: 80, parry: 55, tip: 40, post: 20, out: 20 }, tech: { catch: 100, parry: 70, tip: 55, post: 20, out: 20 }, spot: { catch: 130, parry: 105, tip: 85, post: 25, out: 25 } });
-const EARLY = 0.36; // PKで、蹴られるこの秒数より早く山を張ると、キッカーに見られる
+const EARLY = 0.36;
 
 class SaveDrill {
-  /**
-   * @param o {seed, level: 0(J3)〜2(J1), gk: GKの6能力, traits: 特長, spot: PKの特訓か, tech: テクニカル操作か}
-   */
   constructor({ seed, level = 0, gk, traits = {}, spot = false, tech = false }) {
     this.kind = 'save';
     this.rng = Rng.from('save', seed);
@@ -24709,21 +22172,19 @@ class SaveDrill {
     this.log = [];
     this.events = [];
     this.clock = 0;
-    this.stick = 0; // 立ち位置のスティック（右が＋、−1〜1）
+    this.stick = 0;
     this.deck = Array.from({ length: this.total }, (_, i) => (spot ? this.#penalty(i) : this.#shot(i)));
     this.#next();
   }
 
   get left() { return this.total - this.index; }
   get last() { return this.index === this.total - 1; }
-  /** 打たれてから、手の届く面を通りすぎるまで */
   get live() { return this.phase === 'fly' && !this.done; }
   drain() { const e = this.events; this.events = []; return e; }
 
-  /** 流れの中のシュート。1本目はまっすぐ、2本目から曲がり、後半ほど隅へ・速く・大きく曲がる */
   #shot(i) {
     const r = this.rng;
-    const far = i / (this.total - 1); // 0→1
+    const far = i / (this.total - 1);
     const side = r.chance(0.5) ? 1 : -1;
     const height = i === 0 ? 'mid' : r.pick(i < 3 ? ['mid', 'low', 'mid'] : ['low', 'mid', 'high']);
     const bend = i === 0 ? 0 : (r.range(0.35, 0.6 + far * 0.4) + (this.tech ? 0 : HARD.bend)) * (r.chance(0.5) ? 1 : -1);
@@ -24731,11 +22192,10 @@ class SaveDrill {
       from: { x: r.range(1, 5 + far * 4) * (r.chance(0.5) ? 1 : -1), z: -r.range(17.5, 21.5) },
       to: { x: side * Math.min(3.25, r.range(0.9 + far * 0.75, 1.75 + far * 1.2) + (this.tech ? 0 : HARD.wide)), y: { low: r.range(0.2, 0.5), mid: r.range(0.8, 1.4), high: r.range(1.7, 2.12) }[height] },
       S: r.range(1.7, 2.5) + far * 1 + this.level * 0.25 + (this.tech ? 0 : HARD.S), spin: bend, value: i === this.total - 1 ? 2 : 1,
-      time: 1.22 - far * 0.2 - this.level * 0.06, // 打たれてから届くまでの、手もとの時計での長さ
+      time: 1.22 - far * 0.2 - this.level * 0.06,
     };
   }
 
-  /** PK。キッカーの体の向きは、たいてい蹴る側を指すが、ときどき嘘をつく */
   #penalty(i) {
     const r = this.rng;
     const far = i / (this.total - 1);
@@ -24754,15 +22214,15 @@ class SaveDrill {
     if (this.index >= this.total) { this.phase = 'done'; this.index = this.total; this.events.push({ type: 'done' }); return; }
     this.task = this.deck[this.index];
     this.ball = Kick.newBall(this.task.from);
-    this.x = 0; // GKの立っている所
-    this.walk = 0; // いま横へ動いている速さ
-    this.x0 = 0; // 跳ぶ前に立っていた所
+    this.x = 0;
+    this.walk = 0;
+    this.x0 = 0;
     this.t = 0;
     this.runUp = RUN_UP[this.spot ? 'spot' : 'shot'];
     this.guess = null;
     this.cmd = null;
     this.done = false;
-    this.pose = null; // 見た目 {k, side, big, z}
+    this.pose = null;
     this.held = false;
     this.frame = null;
     this.cross = null;
@@ -24771,7 +22231,6 @@ class SaveDrill {
     this.events.push({ type: 'next', index: this.index });
   }
 
-  /** ねらった所（ゴールライン上）を通る弾道。神足の答えを、曲がったあとの通過点が合うまで直す */
   #solve({ from, to, S, spin }) {
     const goal = { x: -to.x, y: Math.max(0.16, to.y) };
     let aim = goal.x;
@@ -24792,7 +22251,7 @@ class SaveDrill {
     const g = this.guess;
     if (this.spot && g && !g.tap && task.side !== 0) {
       const same = Math.sign(g.x) === task.side;
-      if (same && this.runUp - g.at > EARLY && this.rng.chance(0.62)) task = { ...task, to: { ...task.to, x: -task.to.x } }; // 早く動いたので、逆へ蹴られた
+      if (same && this.runUp - g.at > EARLY && this.rng.chance(0.62)) task = { ...task, to: { ...task.to, x: -task.to.x } };
     }
     const plan = this.#solve(task);
     Kick.launch(this.ball, plan);
@@ -24800,7 +22259,6 @@ class SaveDrill {
     this.t = 0;
     this.x0 = this.x;
     this.plan = plan;
-    // GKの横の面を通る所と時間
     const s = Kick.simulate(task.from, plan, { lineZ: this.line, dt: 1 / 120, maxT: 2.5 });
     this.cross = { x: -(s.cross?.x ?? 0), z: s.cross?.y ?? 1, t: s.cross?.t ?? 1 };
     this.rate = clamp(this.cross.t / (task.time * (this.tech || this.spot ? 1 : QUICK)), 0.3, 1);
@@ -24808,26 +22266,18 @@ class SaveDrill {
     if (g) this.order(g, true);
   }
 
-  /** 届くまでの残り（弾道の時計で、秒） */
   get remain() { return this.cross ? Math.max(0, this.cross.t - this.t) : 0; }
 
-  /** 0＝打たれた瞬間、1＝届く瞬間 */
   get k() { return this.cross ? clamp(this.t / this.cross.t, 0, 1) : 0; }
 
-  /** いま跳べばちょうど届くか 0〜1 */
   get ripe() { return this.live && !this.cmd ? ripeAt(this.spec, this.remain, this.cross.x - this.x0) : 0; }
 
-  /** このまま曲がらずに来たら通る所（GKから見た位置）。曲がるぶんは、自分で読む */
   seen() {
     if (!this.live) return null;
     const p = Kick.predictCrossNoCurl(this.ball, this.line);
     return p ? { x: -p.x, z: p.y } : null;
   }
 
-  /**
-   * 跳ぶ指示。a={x, z, tap}（体の中心から見た向き）。助走の間に出すと、PKの山になる
-   * @returns {boolean} 受け付けたか
-   */
   order(a, early = false) {
     if (this.phase === 'wait') {
       if (!this.spot || this.guess || this.t < 0.3) return false;
@@ -24836,14 +22286,13 @@ class SaveDrill {
       return true;
     }
     if (!this.live || this.cmd) return false;
-    const at = early ? -0.08 : this.t; // 山を張っていたら、蹴られる直前に跳んでいる
+    const at = early ? -0.08 : this.t;
     const ball = { x: this.cross.x - this.x0, z: this.cross.z };
     this.cmd = hypot(a.x, a.z) < 0.25 ? { kind: 'stand', at } : { ...planDive(a, ball, { tech: this.tech, assist: 1 - this.level * 0.06, keen: this.spot ? 1 : KEEN }), at };
     this.events.push({ type: 'dive', side: Math.sign(this.cmd.x ?? 0), z: this.cmd.z ?? BODY.mid });
     return true;
   }
 
-  /** 1歩進める。@param dt 手もとの時計で進んだ秒数（飛んでいる間は、弾道をゆっくり流す） */
   step(dt) {
     if (this.phase === 'done') return;
     this.clock += dt;
@@ -24864,7 +22313,6 @@ class SaveDrill {
     if (this.phase === 'settle' && this.clock - this.endAt > SETTLE) this.#next();
   }
 
-  /** 体の位置と姿勢 */
   #body() {
     const c = this.cmd;
     if (!c) return;
@@ -24893,7 +22341,6 @@ class SaveDrill {
     if (c) this.#finish(c.goal ? 'goal' : 'out', c); else if (this.frame && b.vz < 0) this.#finish('post');
   }
 
-  /** 手に当たった。つかむか、外へはじく */
   #touch(hit, v, tip) {
     const b = this.ball;
     if (!tip && this.rng.chance(holdChance(this.spec, hit, v))) {
@@ -24902,7 +22349,7 @@ class SaveDrill {
       this.#finish('catch', { x: b.x, y: b.y });
       return;
     }
-    const side = Math.sign(b.x + this.x0) || 1; // 神足の座標での、体から離れる向き
+    const side = Math.sign(b.x + this.x0) || 1;
     if (Math.abs(b.x) > 1.6 || tip) {
       const out = side * this.rng.range(4.6, 6.8);
       const time = clamp(Math.abs(out - b.x) / this.rng.range(12, 17), 0.12, 0.6);
@@ -24912,7 +22359,6 @@ class SaveDrill {
     this.#finish(tip ? 'tip' : 'parry', { x: b.x, y: b.y });
   }
 
-  /** ゴールに入ったボールをネットで止める */
   #net() {
     const b = this.ball;
     if (this.result?.kind !== 'goal') return;
@@ -24949,7 +22395,6 @@ class SaveDrill {
     this.events.push({ type: 'result', ...this.result });
   }
 
-  /** 途中でやめる。残りは0点 */
   quit() { if (this.phase !== 'done') { this.phase = 'done'; this.events.push({ type: 'done' }); } }
 
   summary() {
@@ -24964,8 +22409,6 @@ Object.assign($out, { SaveDrill });
 
 'js/ui/screens/drill-flick.js': ($out) => {
 Object.assign($out, { flickScreen });
-// 指で弾道を描く特訓：テクニカル操作のカーブ＆FKと、GKのセーブ。3Dの上に重ねる表示、指の入力、毎コマの進行。
-// ルールは drill/rules.js と drill/save.js、3Dは view3d/drill-curve.js と drill-save.js、進み方は life/drill-shell.js
 const { h, s, replace, setText } = $use('js/ui/dom.js');
 const { l, ls, lf } = $use('js/ui/life/el.js');
 const { DrillShell, drillBoard } = $use('js/ui/life/drill-shell.js');
@@ -24989,11 +22432,10 @@ const RULES = Object.freeze({
   saveTech: [['引いて離すと跳ぶ', '引いた長さだけ、手が遠くへ伸びる'], ['曲がりを読む', '輪は、まっすぐ来たときの通り道'], ['画面の左をなぞる', '打たれる前に、立ち位置を決める']],
   spot: [['跳ぶ方向へはじく', '蹴られてからでも、間に合う'], ['助走の向きを見る', 'たいてい蹴る側を向く　ときどき嘘もつく'], ['蹴る直前に山を張る', '早すぎると、逆へ蹴られる']],
 });
-const STEP = 1 / 120; // ルールの計算を進める刻み（秒）
-const times = (k) => k.toFixed(2).replace(/\.?0+$/, ''); // 1.50 → 1.5、2.00 → 2
+const STEP = 1 / 120;
+const times = (k) => k.toFixed(2).replace(/\.?0+$/, '');
 const GPU_WAIT = '3Dの描画が止まっています';
 
-/** @param params {kind: 'curve'|'save', menuId, loadId}  @param menu 選んだ練習 */
 function flickScreen(app, params, menu) {
   const c = app.career;
   const { kind } = params;
@@ -25012,9 +22454,8 @@ function flickScreen(app, params, menu) {
   const board = drillBoard(title, () => shell.askQuit());
   replace(el, host, trail, extra, hud, board.pop);
 
-  // ---- 入力 -------------------------------------------------------------
 
-  let id = null; // いま追っている指
+  let id = null;
   let strokes = [];
   const at = (e) => { const r = host.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top, e.timeStamp]; };
   const segment = (a, b) => {
@@ -25022,7 +22463,6 @@ function flickScreen(app, params, menu) {
     trail.append(s('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: `rgb(255,${Math.round(255 - k * 205)},${Math.round(255 - k * 225)})`, 'stroke-width': 4 + Math.min(9, strokes.length * 0.45) }));
   };
   const fade = () => { const g = [...trail.childNodes]; for (const n of g) n.classList.add(lf('gone')); setTimeout(() => { for (const n of g) n.remove(); }, 450); };
-  /** 途中の指を、何もしなかったことにする */
   const letGo = () => { if (id === null) return; id = null; view.cancel?.(); fade(); };
 
   function kicked(r) {
@@ -25033,7 +22473,6 @@ function flickScreen(app, params, menu) {
     return true;
   }
 
-  // GKの特訓は、試合とまったく同じ指の読み取り（input/goalie.js）を使う
   if (!goalie) {
     host.addEventListener('pointerdown', (e) => {
       if (!shell.on || id !== null) return;
@@ -25041,7 +22480,7 @@ function flickScreen(app, params, menu) {
       if (!view.down(...p)) return;
       id = e.pointerId;
       strokes = [p];
-      try { host.setPointerCapture(e.pointerId); } catch { /* 合成イベントでは捕まえられない */ }
+      try { host.setPointerCapture(e.pointerId); } catch {  }
       trail.replaceChildren();
     });
     host.addEventListener('pointermove', (e) => {
@@ -25059,11 +22498,10 @@ function flickScreen(app, params, menu) {
   }
   for (const t of ['touchstart', 'touchmove']) host.addEventListener(t, (e) => e.preventDefault(), { passive: false });
 
-  let hand = null; // GoalieInput
-  const line = { of: null, faded: false }; // いま描いている指の線
-  const stub = { phase: 'play', shot: null, owner: null, ball: { x: 0, y: 0 }, restart: { type: 'pk', team: 1 }, rush: null }; // 試合の代わりに見せる、いまの場面
+  let hand = null;
+  const line = { of: null, faded: false };
+  const stub = { phase: 'play', shot: null, owner: null, ball: { x: 0, y: 0 }, restart: { type: 'pk', team: 1 }, rush: null };
   const body = { team: 0, dir: 1, down: 0, x: 0, y: 0 };
-  /** いまの特訓の場面を、試合の言葉に直して渡す */
   function scene() {
     stub.phase = drill.phase === 'wait' || drill.live ? 'play' : 'dead';
     stub.shot = drill.live ? { save: { read: drill } } : null;
@@ -25071,7 +22509,6 @@ function flickScreen(app, params, menu) {
     return { e: stub, u: body };
   }
 
-  /** 指の動きを読み、跳ぶ指示と立ち位置を渡す。なぞった線も描く */
   function readHand() {
     hand.enabled = shell.on;
     if (!hand.enabled) { hand.reset(); drill.stick = 0; return; }
@@ -25086,7 +22523,6 @@ function flickScreen(app, params, menu) {
     if (t?.end && !line.faded) { line.faded = true; fade(); }
   }
 
-  // ---- 表示 -------------------------------------------------------------
 
   const combo = l('span.combo');
   const wind = l('div.wind');
@@ -25129,7 +22565,7 @@ function flickScreen(app, params, menu) {
   function result(e) {
     refresh();
     const win = goalie ? e.saved : e.kind === 'goal';
-    const top = win && (goalie ? e.kind === 'catch' || e.bonus.length > 0 : e.ring === 'center'); // いちばんの出来か
+    const top = win && (goalie ? e.kind === 'catch' || e.bonus.length > 0 : e.ring === 'center');
     if (goalie && win) sfx.tackle();
     if (win) sfx.cheer(top ? 0.55 : 0.2); else if (e.kind !== 'wall') sfx.down();
     board.say(e.text, win ? (top ? 'win top' : 'win') : 'lose', { points: e.points > 0 ? `+${e.points}` : null,
@@ -25137,13 +22573,11 @@ function flickScreen(app, params, menu) {
     buzz(top ? [18, 30, 30] : win ? 16 : 40, app.settings.vibrate);
   }
 
-  // 最初の1球のお手本（FK）
   const path = s('path');
   const dot = s('circle', { r: 11 });
   const guide = ls('svg.guide', { 'aria-hidden': 'true' }, path, dot);
   replace(extra, goalie ? null : guide);
 
-  /** 最初の1本だけ、することを言葉で教える */
   function overlaySave() {
     const on = shell.started && drill.index === 0;
     guideText(!on ? '' : drill.live && !drill.cmd ? (tech ? '輪の方向へ引いて、離す' : '輪の方向へはじく') : drill.phase !== 'wait' || drill.guess ? '' : drill.spot ? 'キッカーの体の向きを見る' : 'なぞって、立ち位置を決める');
@@ -25169,9 +22603,7 @@ function flickScreen(app, params, menu) {
     dot.setAttribute('opacity', u > 1 ? 0 : 1);
   }
 
-  // ---- 進行 -------------------------------------------------------------
 
-  /** 実時間 real 秒ぶん進めて、1枚描く */
   function advance(real) {
     if (view.stage.lost) { waitGpu(); return; }
     if (hint.dataset.text === GPU_WAIT) guideText('');
@@ -25189,7 +22621,6 @@ function flickScreen(app, params, menu) {
     if (goalie) overlaySave(); else overlayCurve();
   }
 
-  /** 端末が3Dの描画を止めているあいだは、見えないまま得点を落とさないよう、特訓も止めて待つ */
   function waitGpu() {
     hand?.reset();
     letGo();
@@ -25214,7 +22645,7 @@ function flickScreen(app, params, menu) {
       return;
     }
     refresh();
-    drill.drain(); // 1球目の合図は、説明の裏で出さない
+    drill.drain();
     shell.open(drill, advance, { rules: RULES[menu.spot ? 'spot' : tech ? 'saveTech' : kind] });
   })();
   ready.catch(app.crash);
@@ -25228,16 +22659,12 @@ function flickScreen(app, params, menu) {
 
 'js/ui/screens/drill.js': ($out) => {
 Object.assign($out, { drillScreen });
-// 実技特訓の入り口。選んだ練習に合わせて、特訓の画面を開く。
-//   drill-field.js … 試合と同じボタンで行う特訓（パス、ドリブル、シュート、守備、セットプレー、GKの1対1・ハイボール・配球）
-//   drill-flick.js … 指で弾道を描く特訓（GKのシュートストップ・PKセーブと、テクニカル操作のカーブ＆FK）
 const { h } = $use('js/ui/dom.js');
 const { DRILLS } = $use('js/data/drills.js');
 const { menuById } = $use('js/career/training.js');
 const { fieldScreen } = $use('js/ui/screens/drill-field.js');
 const { flickScreen } = $use('js/ui/screens/drill-flick.js');
 
-/** @param params {kind, menuId, loadId} 練習1回ぶん。終えると L.train に渡し、結果を見せてから今週の画面へ戻る */
 function drillScreen(app, params) {
   const c = app.career;
   const { week, inj } = c.life;
@@ -25246,7 +22673,7 @@ function drillScreen(app, params) {
   const ok = spec && week && week.done.length < week.slots && menu?.drill === spec.id && !inj;
   if (!ok) return { el: h('main.screen'), enter() { queueMicrotask(() => app.go('hub')); } };
   app.theme(c.clubId);
-  const flick = !spec.field || (spec.id === 'curve' && app.settings.control === 'tech'); // テクニカル操作のFKは、試合でも指で弾道を描く
+  const flick = !spec.field || (spec.id === 'curve' && app.settings.control === 'tech');
   return (flick ? flickScreen : fieldScreen)(app, params, menu);
 }
 },
@@ -25261,13 +22688,13 @@ const { DIVISIONS, seasonLabel } = $use('js/data/leagues.js');
 const S = $use('js/career/season.js');
 const { leaders } = $use('js/career/awards.js');
 
-const HALF = 10; // 順位表は、上と下の10クラブずつに分けて見せる
+const HALF = 10;
 
 function standingsScreen(app, params) {
   const c = app.career;
   app.theme(c.clubId);
   let div = params.div ?? S.myDiv(c);
-  let view = params.view ?? null; // null なら、自分のクラブが載っているほうの半分を開く
+  let view = params.view ?? null;
   const body = h('div.scroll');
   const head = h('div');
   const side = h('span.bar-side');
@@ -25295,7 +22722,6 @@ function standingsScreen(app, params) {
   return { el: h('main.screen.standings', h('header.bar', h('h1', '順位表'), side), head, body, nav(app, 'standings')) };
 }
 
-/** 自分のクラブの今の位置。順位と勝点に、上と下の線までの差を添える */
 function mine(c, div) {
   const rows = S.table(c, div);
   const me = rows.find((r) => r.id === c.clubId);
@@ -25321,13 +22747,6 @@ function legend(div) {
 
 'js/clubpack/kit/textures.js': ($out) => {
 Object.assign($out, { useThree, createKitTextures, clearKitCache, paintFlatShirt, validateKit });
-// 3D選手モデルに貼るユニフォームのテクスチャを作る。
-//
-// 貼り方の約束（THREE.CylinderGeometry の側面と同じUV。選手の正面は +Z）
-//   u = 0 / 1  正面の中央     u = 0.25  +X側（選手の左）     u = 0.5  背中の中央     u = 0.75  -X側（選手の右）
-//   v = 1      上（首・肩口・腰・ひざ下）     v = 0  下（裾・袖口・足首）
-//
-// Three.js はここでは読み込まない。useThree(THREE) で一度渡すか、createKitTextures の引数で渡す。
 const { getClubMaster } = $use('js/clubpack/data/clubs-master.js');
 const { KIT_BASIS } = $use('js/clubpack/data/kits.js');
 const { contrast, darken, isHex, luminance } = $use('js/clubpack/kit/palette.js');
@@ -25343,13 +22762,11 @@ const SMALL = 128;
 
 let sharedThree = null;
 
-/** 起動時に一度だけ呼ぶ。以後は createKitTextures に THREE を渡さなくてよい */
 function useThree(THREE) {
   if (typeof THREE?.CanvasTexture !== 'function') throw new TypeError('useThree には Three.js の名前空間を渡してください');
   sharedThree = THREE;
 }
 
-// ---- 描画 ----------------------------------------------------------------
 
 function newCanvas(w, h) {
   const c = document.createElement('canvas');
@@ -25358,7 +22775,6 @@ function newCanvas(w, h) {
   return c;
 }
 
-/** 縫い目と生地のしわ。3Dの光だけでは平らに見えるので、ごく薄く入れる */
 function fabric(ctx, w, h, strength = 1) {
   ctx.save();
   const dark = `rgba(4,8,18,${0.13 * strength})`;
@@ -25380,7 +22796,6 @@ function fabric(ctx, w, h, strength = 1) {
   ctx.restore();
 }
 
-/** 胴の片面（前か後ろ）を描く。w×h の1枚 */
 function paintPanel(ctx, club, k, w, h, front) {
   const base = front ? k.body : k.back;
   ctx.fillStyle = base;
@@ -25389,7 +22804,6 @@ function paintPanel(ctx, club, k, w, h, front) {
   if (front && k.chest) paintPattern(ctx, k.chest, base, 0, 0, w, h);
   if (k.shoulder) paintPattern(ctx, { type: 'raglan', colors: k.shoulderLine ? [k.shoulder, k.shoulderLine] : [k.shoulder] }, base, 0, 0, w, h);
   if (k.side) {
-    // 脇の切替。裾へ向かって少し広がる
     ctx.fillStyle = k.side;
     for (const m of [0, 1]) {
       ctx.beginPath();
@@ -25404,7 +22818,6 @@ function paintPanel(ctx, club, k, w, h, front) {
     ctx.fillStyle = k.hem;
     ctx.fillRect(0, h * 0.965, w, h * 0.035);
   }
-  // 襟のリブ。襟ぐりのV字は体の形（player/body-3d.js の neckline）が作るので、絵は上の端に色の帯を置くだけ
   ctx.fillStyle = k.collar;
   ctx.fillRect(0, 0, w, h * KIT_LAYOUT.collar);
   if (front) paintCrest(ctx, club.id, w * 0.7, h * 0.31, h * 0.15);
@@ -25426,7 +22839,6 @@ function cached(key, make) {
   return made;
 }
 
-/** 番号の入っていない胴。クラブと種類が同じなら使い回す */
 function shirtBase(club, side, scale) {
   return cached(`shirt|${club.id}|${side}|${scale}|${crestReady(club.id)}`, () => {
     const k = resolveKit(club.id, side);
@@ -25439,7 +22851,6 @@ function shirtBase(club, side, scale) {
     paintPanel(back.getContext('2d'), club, k, half, h, false);
     const out = newCanvas(w, h);
     const ctx = out.getContext('2d');
-    // 正面の中央が u=0 なので、前身ごろは半分ずつ両端へ分けて置く
     ctx.drawImage(back, w * 0.25, 0);
     ctx.drawImage(front, half / 2, 0, half / 2, h, 0, 0, half / 2, h);
     ctx.drawImage(front, 0, 0, half / 2, h, w * 0.75, 0, half / 2, h);
@@ -25453,7 +22864,6 @@ const cleanNumber = (n) => {
   return Number.isInteger(v) && v >= 0 && v <= 99 ? String(v) : '';
 };
 
-/** 背番号と名前。背中の中央は u=0.5 */
 function paintBack(ctx, k, w, h, number, name) {
   const num = cleanNumber(number);
   const bg = k.back;
@@ -25462,14 +22872,11 @@ function paintBack(ctx, k, w, h, number, name) {
     : null);
   const cx = w * 0.5;
   const label = typeof name === 'string' ? name.trim().toUpperCase().slice(0, 14) : '';
-  const named = label !== '' && canDraw(label); // 背ネームはアルファベットだけ。ほかの文字が来たら番号だけにする
-  // 胴の絵は、横が縦より1.3倍ほど細かい（1周約0.95mに512、丈0.59mに256）。そのぶん横へ広げると、着たときに元の字の形になる
+  const named = label !== '' && canDraw(label);
   if (num) letter(ctx, num, cx, h * (named ? KIT_LAYOUT.number : KIT_LAYOUT.alone), h * KIT_LAYOUT.numberHeight, { fill: k.number, edge, edgeWidth: 0.1, stretch: KIT_LAYOUT.stretch, spacing: -0.01, maxWidth: w * 0.3 });
-  // 番号の4分の1ほどの高さ（Jリーグの規定は、番号25〜35cmに対して名前は7.5cm以下）
   if (named) letter(ctx, label, cx, h * KIT_LAYOUT.name, h * KIT_LAYOUT.nameHeight, { fill: k.number, edge, edgeWidth: 0.16, stretch: KIT_LAYOUT.stretch, spacing: 0.1, maxWidth: w * 0.31 });
 }
 
-/** 左袖の絵。右袖は、これを左右に裏返して貼る（左右で柄がずれない） */
 function sleeveCanvas(club, side, scale) {
   return cached(`sleeve|${club.id}|${side}|${scale}`, () => {
     const k = resolveKit(club.id, side);
@@ -25495,7 +22902,6 @@ function shortsCanvas(club, side, leg, scale) {
     ctx.fillStyle = k.shorts;
     ctx.fillRect(0, 0, s, s);
     ctx.fillStyle = k.shortsTrim;
-    // 腰は両脚ぶんを1周するので、脚と同じ太さの線にするには細く描く
     const half = leg ? 0.034 : 0.0225;
     for (const u of [0.25, 0.75]) ctx.fillRect(s * (u - half), 0, s * half * 2, s);
     fabric(ctx, s, s, 0.8);
@@ -25533,20 +22939,6 @@ function toTexture(THREE, canvas, key, anisotropy) {
   return t;
 }
 
-/**
- * 選手1人ぶんのテクスチャを作る。胴だけが選手ごとの新しい画像で、
- * 袖・パンツ・ソックスの画像は同じクラブなら使い回す（テクスチャは毎回別物なので、個別に dispose してよい）。
- *
- * @param {string} clubId
- * @param {'home'|'away'|'gk'|'gk0'…} [side]  gk の後ろの数字は、ゴールキーパーの色の番号（spec.js の keeperSides）
- * @param {object} [o]
- * @param {number} [o.number]      背番号（0〜99の整数。ほかは無地の背中になる）
- * @param {string} [o.name]        背中の名前（英数字なら番号と同じ書体、それ以外は和文書体）
- * @param {object} [o.THREE]       useThree を使わない場合の Three.js
- * @param {1|2|4} [o.scale]        解像度。1で胴512×256、ほか128×128。アップの場面だけ2にする
- * @param {number} [o.anisotropy]  斜めから見たときのにじみ対策
- * @returns {{shirt, sleeve, shorts, shortsLeg, socks, colors, dispose: () => void}}
- */
 function createKitTextures(clubId, side = 'home', { number = null, name = '', THREE = sharedThree, scale = 1, anisotropy = 4 } = {}) {
   if (typeof THREE?.CanvasTexture !== 'function') throw new Error('先に useThree(THREE) を呼ぶか、引数で THREE を渡してください');
   const club = getClubMaster(clubId);
@@ -25572,12 +22964,10 @@ function createKitTextures(clubId, side = 'home', { number = null, name = '', TH
   return out;
 }
 
-/** 使い回しの画像を捨てる（試合が終わったあとなど） */
 function clearKitCache() {
   cache.clear();
 }
 
-/** 平面の画面用に、胴の前か後ろだけを Canvas に描く（一覧やスコア表示の小さなシャツ絵） */
 function paintFlatShirt(ctx, clubId, side, x, y, size, { back = false, number = null } = {}) {
   const club = getClubMaster(clubId);
   const k = resolveKit(clubId, side);
@@ -25633,7 +23023,6 @@ function paintFlatShirt(ctx, clubId, side, x, y, size, { back = false, number = 
   ctx.restore();
 }
 
-/** 外から渡された仕様が描けるかを確かめる（テスト用） */
 function validateKit(k) {
   const bad = [];
   for (const key of ['body', 'shorts', 'socks']) if (!isHex(k[key])) bad.push(key);
@@ -25652,7 +23041,6 @@ Object.assign($out, { KIT_SIDES: $pass0.KIT_SIDES, chooseKits: $pass0.chooseKits
 
 'js/ui/screens/club.js': ($out) => {
 Object.assign($out, { clubScreen });
-// クラブの画面：クレスト、監督、ユニフォーム、先発の顔ぶれ、名簿。順位表や試合前の画面から開く
 const { h } = $use('js/ui/dom.js');
 const { widthOf } = $use('js/ui/phrase.js');
 const { badge, pitchBoard, shortName, tabs } = $use('js/ui/parts.js');
@@ -25671,7 +23059,6 @@ const { sfx } = $use('js/audio/sound.js');
 const LINES = Object.freeze({ GK: 'ゴールキーパー', DF: 'ディフェンダー', MF: 'ミッドフィルダー', FW: 'フォワード' });
 const FOOT = Object.freeze({ R: '右利き', L: '左利き', B: '両利き' });
 
-/** ユニフォームの絵。胸のクレストは画像の準備を待ってから入れる */
 function shirt(clubId, side, label) {
   const px = 176;
   const canvas = h('canvas', { width: px, height: px, 'aria-hidden': 'true' });
@@ -25685,7 +23072,6 @@ function shirt(clubId, side, label) {
   return h('figure', canvas, h('figcaption', label));
 }
 
-/** @param params {id, back:{name, params}} */
 function clubScreen(app, params) {
   const c = app.career;
   const id = params.id;
@@ -25720,7 +23106,6 @@ function clubScreen(app, params) {
       pitchBoard(pickEleven(squad, slots).eleven.map((x, i) => ({ x: slots[i].x, y: slots[i].y, num: x.num, name: shortName(x.name) }))))];
   };
 
-  /** 名簿。ポジションの列ごとに1画面 */
   const roster = (line) => {
     const all = squad.map((x) => ({ ...x, me: false }));
     if (own) all.push({ num: p.number, name: p.name, pos: p.pos, age: p.age, ovr: playerOvr(p), foot: p.foot, height: null, styleId: null, me: true });
@@ -25751,7 +23136,6 @@ function clubScreen(app, params) {
 
 'js/ui/life/squad.js': ($out) => {
 Object.assign($out, { squadView });
-// 序列：チームの中での立場、監督が見ているもの、ライバルとの競争（人気やメンタルは「契約」のタブ）
 const { h } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { STANDINGS, missionDef } = $use('js/career/training.js');
@@ -25781,7 +23165,6 @@ function squadView(c) {
 
 'js/ui/life/foot-panel.js': ($out) => {
 Object.assign($out, { footPanel });
-// スキル画面の「逆足精度」。スキルポイントを振り分けて上げ、試合でどれだけ変わるかを数字で見せる
 const { h } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { cta } = $use('js/ui/life/parts.js');
@@ -25791,20 +23174,14 @@ const { sfx } = $use('js/audio/sound.js');
 
 const percent = (v) => `${Math.round(v * 100)}%`;
 
-/** 利き足を100%としたときの、いまと、上げたあとの差 */
 const ROWS = Object.freeze([
   ['狙いの正確さ', (a) => percent(1 / weakSkill('err', a)), (a) => 1 / weakSkill('err', a)],
   ['シュートとパスの威力', (a) => percent(weakSkill('pow', a)), (a) => weakSkill('pow', a)],
   ['曲がり', (a) => percent(weakSkill('curl', a)), (a) => weakSkill('curl', a)],
 ]);
 
-/** 利き足へ持ちかえずに、そのまま蹴れるか */
 const NERVE = Object.freeze({ 1: '利き足に持ちかえがち', 2: '寄せられたら逆足で蹴る', 3: '蹴りやすい足で迷わず蹴る', 4: '左右の区別なく蹴る' });
 
-/**
- * @param redraw 上げたあとに描き直す関数
- * @returns {Element[]} [中身, 下のボタンの帯]
- */
 function footPanel(app, c, redraw) {
   const p = c.player;
   const { acc } = p.weak;
@@ -25830,7 +23207,6 @@ function footPanel(app, c, redraw) {
 
 'js/ui/life/skills.js': ($out) => {
 Object.assign($out, { drawSkills });
-// 特殊スキルの習得ツリーと、スキルポイントがもらえる節目
 const { h, replace } = $use('js/ui/dom.js');
 const { l, ls, lf } = $use('js/ui/life/el.js');
 const { cta } = $use('js/ui/life/parts.js');
@@ -25843,11 +23219,9 @@ const { lanesFor, skillNode, treeFor } = $use('js/career/skills.js');
 const L = $use('js/career/life.js');
 const { sfx } = $use('js/audio/sound.js');
 
-// 1段の高さは画面の高さに合わせて css/life.css の --step が決める。線は1段を100とした割合で引く
-const BOX = { top: 4, bottom: 78 }; // 1段の中で、箱が占める範囲（%）。.lf-node の top と height に対応する
+const BOX = { top: 4, bottom: 78 };
 const depth = (n) => (n.req.length ? 1 + Math.max(...n.req.map((r) => depth(skillNode(r)))) : 0);
 
-/** 系統ごとの配置。上の段が基本で、下へ進むほど上級 */
 function layout(tree, lane) {
   const rows = [];
   for (const n of tree.filter((x) => x.lane === lane)) (rows[depth(n)] ??= []).push(n);
@@ -25859,10 +23233,6 @@ function layout(tree, lane) {
   return { pos, rows: rows.length };
 }
 
-/**
- * @param el 描く先（flexの縦並び）
- * @param state {lane, pick, onPoints} いま見ている系統とスキル。onPoints(sp) は残りポイントが変わったときに呼ぶ
- */
 function drawSkills(app, el, state) {
   const c = app.career;
   const { life } = c;
@@ -25870,7 +23240,6 @@ function drawSkills(app, el, state) {
   const tree = treeFor(c.player.pos);
   const goals = milestonesFor(c.player.pos);
   state.lane ??= ways[0].id;
-  /** 系統を開いたら、いま覚えられるものを選んでおく。なければ、まだのもの、それもなければ最初のもの */
   const first = (lane) => { const list = tree.filter((n) => n.lane === lane); return (list.find((n) => L.skillState(c, n.id) === null) ?? list.find((n) => !life.tree.includes(n.id)) ?? list[0])?.id; };
   state.pick ??= first(state.lane) ?? tree[0].id;
   const redraw = () => drawSkills(app, el, state);
@@ -25934,7 +23303,6 @@ function drawSkills(app, el, state) {
 
 'js/ui/life/feet.js': ($out) => {
 Object.assign($out, { feetBlock });
-// 選手画面の「足もとと背中」。利き足・逆足の精度と頻度を見せ、背ネームと逆足の頻度を変えられるようにする
 const { h, replace, setText } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { cta } = $use('js/ui/life/parts.js');
@@ -25949,13 +23317,11 @@ const FREQ_NOTE = Object.freeze({
   4: 'どちらの足かを、まったく気にしない。',
 });
 
-/** 4段の目盛り。次の段階までの途中も、細く塗って見せる */
 const gauge = (acc) => l('span.acc', { role: 'img', 'aria-label': `4段階の${accLevel(acc)}` }, [1, 2, 3, 4].map((n) => h('i', h('u', { style: { width: `${Math.round(Math.max(0, Math.min(1, acc - n + 1)) * 100)}%` } }))));
 
 function feetBlock(app, c, redraw, raise) {
   const p = c.player;
   const change = () => { sfx.tap(); edit(app, c).then(redraw); };
-  /** 押すと変えられる行。右端の「>」が目じるし */
   const row = (label, value, onclick, id = null) => h('button.item', { id, onclick }, h('span', label), value);
   return h('section.block', h('h2', '足もとと背中'),
     h('div.items',
@@ -25965,7 +23331,6 @@ function feetBlock(app, c, redraw, raise) {
       row('背ネーム', l('b.back-name', p.back || '未設定'), change)));
 }
 
-/** 下から出る面で変える。変えたものはその場でセーブする */
 function edit(app, c) {
   const p = c.player;
   const note = h('small');
@@ -25998,7 +23363,6 @@ function edit(app, c) {
 
 'js/ui/life/profile.js': ($out) => {
 Object.assign($out, { abilityView, traitView, contractView });
-// 選手画面の「能力」「特徴」「契約」の中身
 const { h } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { bar } = $use('js/ui/life/parts.js');
@@ -26014,7 +23378,6 @@ const { sfx } = $use('js/audio/sound.js');
 
 const FORM = 8;
 
-/** 直近の採点の棒グラフ。古い順に左から並ぶ */
 function formChart(form) {
   const list = form.slice(-FORM);
   if (!list.length) return h('p.muted', '試合に出ると、ここに採点が並ぶ。');
@@ -26024,7 +23387,6 @@ function formChart(form) {
     h('p', '平均', l('b.n', avg.toFixed(1))));
 }
 
-/** 能力の目盛りと、直近の採点 */
 function abilityView(c) {
   const p = c.player;
   return h('div.scroll',
@@ -26032,10 +23394,6 @@ function abilityView(c) {
     h('section.block', h('h2', `直近${FORM}試合の採点`), formChart(p.form)));
 }
 
-/**
- * 足もとと背中、プレースタイル、生い立ち
- * @param redraw 背ネームなどを変えたあと、画面を描き直す関数  @param to {feet, skills} スキルのタブの「逆足精度」と、はじめの系統を開く関数
- */
 function traitView(app, c, redraw, to) {
   const p = c.player;
   const { body } = p;
@@ -26095,7 +23453,6 @@ function playerScreen(app, params) {
   app.theme(c.clubId);
   const p = c.player;
   const club = getClub(c.clubId);
-  // 序列は週ごとに決まるので、試合の週でないとき（冬の中断、総括など）は出さない
   const inWeek = L.lifeActive(c) && Boolean(L.openWeek(c));
   let tab = params.tab === 'squad' && !inWeek ? 'ability' : params.tab ?? 'ability';
   let shown = null;
@@ -26103,7 +23460,6 @@ function playerScreen(app, params) {
   const skills = { lane: null, pick: null, onPoints: (sp) => { points.textContent = sp; } };
   const el = h('main.screen.player');
 
-  /** どのタブでも同じ高さの見出し。右端は、スキルのタブでは残りポイント、ほかでは総合 */
   const card = () => h('header.pcard',
     h('strong.pnum', p.number), h('div.pmain', h('h1', p.name), h('p', badge(c.clubId, 20), divTag(S.myDiv(c)), club.short, h('span', `${p.pos}　${p.age}歳`))),
     tab === 'skills' ? h('p.povr', h('small', 'スキルPT'), points) : h('p.povr', h('small', '総合'), h('b', Math.floor(playerOvr(p)))));
@@ -26117,7 +23473,6 @@ function playerScreen(app, params) {
   };
 
   function draw() {
-    // 同じタブを描き直すときは、見ていた高さを保つ
     const at = shown === tab ? el.querySelector('.tab-body > .scroll')?.scrollTop : 0;
     shown = tab;
     const items = [['ability', '能力'], ['trait', '特徴'], inWeek ? ['squad', '序列'] : null, ['skills', 'スキル'], ['contract', '契約']].filter(Boolean);
@@ -26134,7 +23489,6 @@ function playerScreen(app, params) {
 
 'js/ui/life/press.js': ($out) => {
 Object.assign($out, { paperView, clipsView });
-// 試合翌日の紙面とサポーターの反応。扱いの大きさはカテゴリで変わる（J1=一面、J2=中面、J3=地域面）。見た目は css/paper.css
 const { h } = $use('js/ui/dom.js');
 const { headLines } = $use('js/ui/phrase.js');
 const { l } = $use('js/ui/life/el.js');
@@ -26146,51 +23500,34 @@ const { ROUNDS, dayAfter, seasonLabel } = $use('js/data/leagues.js');
 const S = $use('js/career/season.js');
 
 const compact = (n) => (n >= 10000 ? `${(n / 10000).toFixed(n >= 100000 ? 0 : 1)}万` : n.toLocaleString('ja-JP'));
-/** 縦書きの中の文。英数字は1文字ずつ立てて組み、小数点は中黒にする（採点５・９）。漢字の姓と名のあいだは空けない */
 const upright = (text) => wide(String(text).replace(/(\d)\.(\d)/g, '$1・$2').replace(/(\p{Script=Han}) (?=\p{Script=Han})/gu, '$1')).replace(/ /g, '　');
-/** 折り返しの印を入れずに、そのままの文字で置く。見出しと記事は、ここで決めた所と1文字ごとに折り返す */
 const raw = (text) => document.createTextNode(text);
 
-/** スコアと採点（２－１、７・６）。途中で行が分かれると別の数に読めるので、ひとかたまりで置く */
 const FIGURE = /([０-９]+[－・][０-９]+)/;
 
-/** 記事の本文。縦書きの行がちょうど横幅に収まるよう、行の長さ（文字数）を、短いほうから試して決める */
 function story(text) {
   const body = h('p.np-body', text.split(FIGURE).map((t, i) => (i % 2 ? h('span', raw(t)) : raw(t))));
   const box = h('div.np-story', body);
   const fit = () => {
     for (let n = 5; n <= 24; n++) { body.style.setProperty('--row', n); if (body.offsetWidth <= box.clientWidth) return; }
   };
-  // 文字の読みこみが後から済むと、1行に入る文字数が変わるので、もう一度決める
   new ResizeObserver(() => { fit(); document.fonts?.ready.then(fit); }).observe(box);
   return box;
 }
 
 const familyOf = (name) => name.split(/[ 　（]/)[0];
-/**
- * 得点者の欄での呼び名。姓だけにする（オウンゴールは、だれのものかを省く）。ただし、次の2つは名前をぜんぶ出す
- *   ・カタカナで始まる名前：前半は姓ではなく名のことが多い（ジェイソン キニョーネス）
- *   ・同じ欄に、同じ姓の別の人がいるとき（佐藤 碧と佐藤 祐太）
- */
 const scorerName = (name, others) => (/^[ァ-ヶー・]+[ 　]/.test(name) || others.some((x) => x !== name && !x.startsWith('オウンゴール') && familyOf(x) === familyOf(name)) ? name : familyOf(name));
 
-/** 片方のチームの得点者。同じ選手の得点は、時間を並べて1つにまとめる */
 function scorers(goals, us) {
   const by = new Map();
   for (const g of goals) if ((g.team === 0) === us) by.set(g.name, [...(by.get(g.name) ?? []), `${g.label}'`]);
   return h('p', [...by].map(([name, at]) => h('span', `${scorerName(name, [...by.keys()])} `, h('b', at.join(' ')))));
 }
 
-const LONG_CLUB = 5; // クラブの呼び名がこの文字数からの日（海外）は、スコアの横に入らないので、紋章の下に置く
+const LONG_CLUB = 5;
 
-/** 題字。紙の名前、いまの面、日付（試合の翌日） */
 const masthead = (press, day, page = press.page) => h('header.np-head', { class: `np-${press.size}` }, h('b', press.paper), h('span.np-page', page), h('span', dayAfter(day.date)));
 
-/**
- * 紙面。1画面に、写真と見出し、スコア、記事が収まる
- * @param o {press: L.pressFor の返り値, day, match:{hg, ag}, goals: matchday.js の closeDay の返り値, rating: 自分の採点（出なかった日は null）,
- *   photo: 一面の写真（canvas か null）の Promise。待つあいだは場所だけ空けておく。撮れなかった日は、選手の切り抜きかクラブの紋章で代える, wanted: 新聞をまだ開いているか}
- */
 function paperView(app, { press, day, match, goals, rating, photo, wanted = () => true }) {
   const lines = headLines(press.main).map(wide);
   const long = Math.max(...lines.map((x) => [...x].length));
@@ -26220,14 +23557,12 @@ function paperView(app, { press, day, match, goals, rating, photo, wanted = () =
     story(upright(fill(press.lead, words) + press.sub + press.quote)));
 }
 
-/** サポーターの声 */
 const fansView = (press) => l('section.sns', h('h2', 'サポーターの声', h('small', `${press.crowd}で${compact(press.reach)}回表示`)),
   press.trend ? l('p.trend', 'トレンド', l('b.n', press.trend.rank), '位', h('strong', press.trend.word)) : null,
   h('ul', press.posts.map((p) => l('li', { class: p.mood }, l('span.face', document.createTextNode([...p.who][0])), h('div', h('small', p.who), h('p', p.text)), l('b.n', compact(p.likes))))));
 
 const roundName = (r) => (r === 38 ? '昇格PO準決勝' : r === 39 ? '昇格PO決勝' : `第${r + 1}節`);
 
-/** 見出しになった試合の相手とスコア。今季の、いまのクラブのリーグ戦だけ分かる */
 function gameOf(c, n) {
   if (n.y !== c.year || n.r >= ROUNDS || n.r < c.movedFrom) return null;
   const div = S.myDiv(c);
@@ -26238,7 +23573,6 @@ function gameOf(c, n) {
   return { opp: home ? g.away : g.home, mine: home ? hg : ag, theirs: home ? ag : hg };
 }
 
-/** これまでの見出し */
 function clipsView(c) {
   const list = [...c.life.news].reverse();
   if (!list.length) return h('p.muted.vacant', 'まだ記事はない。最初の見出しは、次の試合で生まれる。');
@@ -26263,14 +23597,11 @@ const { getClub } = $use('js/data/index.js');
 const { DIVISIONS, ROUNDS, seasonLabel } = $use('js/data/leagues.js');
 const S = $use('js/career/season.js');
 
-/** 通算の数字 */
 const totalsRow = (c) => h('section.totals', [...tallies(c.player.pos, c.player.totals), ['MOM', c.player.totals.mom]].map(([k, v]) => h('div', h('b', v), h('span', k))));
 
-/** 1シーズンぶんの成績の行 */
 const seasonRow = (pos, { year, clubId, div, rank }, x, avg) => h('li', h('div.when', h('b', seasonLabel(year)), h('small', `${DIVISIONS[div].short}${rank ? ` ${rank}位` : ''}`)), badge(clubId, 30),
   h('div.what', h('b', getClub(clubId).short), h('small', tallyLine(pos, x))), ratingChip(avg));
 
-/** 今季の成績の行。シーズンの合間は null */
 function thisSeason(c) {
   if (!['week', 'winter', 'playoff'].includes(c.phase)) return null;
   const s = c.season;
@@ -26279,7 +23610,6 @@ function thisSeason(c) {
 
 const pastSeasons = (c) => [...c.history].reverse().map((x) => seasonRow(c.player.pos, x, x, x.avg));
 
-/** 獲得タイトル。同じシーズンのものは1行にまとめる */
 function trophyBlock(c) {
   if (!c.trophies.length) return null;
   const by = new Map();
@@ -26287,15 +23617,12 @@ function trophyBlock(c) {
   return h('section.block', h('h2', '獲得タイトル'), h('ul.trophies', [...by].map(([year, list]) => h('li', h('span', seasonLabel(year)), h('p', list.map((x) => h('b', x.label)))))));
 }
 
-/** シーズンが終わったあとの移籍は、次のシーズンからの所属として見せる */
 const joinedIn = (m) => (m.round >= ROUNDS ? m.year + 1 : m.year);
 
 const moveBlock = (c) => h('section.block', h('h2', '所属クラブ'), h('ul.moves', [...c.moves].reverse().map((m) => h('li', h('span', seasonLabel(joinedIn(m))), badge(m.clubId, 22), h('b', getClub(m.clubId).short), h('small', MOVE[m.type] ?? '')))));
 
-/** 通算とシーズンごとの記録。引退後のまとめで使う */
 const careerTables = (c) => [totalsRow(c), trophyBlock(c), h('section.block', h('h2', 'シーズン成績'), h('ol.seasons', thisSeason(c), pastSeasons(c))), moveBlock(c)];
 
-/** もうすぐ届く通算記録 */
 function nextMarks(c, count = 5) {
   const { marks, totals, pos } = c.player;
   const near = milestonesFor(pos).filter((m) => !marks.includes(m.id)).map((m) => ({ m, have: totals[m.need] })).sort((a, b) => b.have / b.m.count - a.have / a.m.count).slice(0, count);
@@ -26324,12 +23651,10 @@ Object.assign($out, { careerTables });
 
 'js/ui/options.js': ($out) => {
 Object.assign($out, { choice, stepper, controlChoices });
-// 操作とカメラの選択。設定画面と試合中で同じものを使い、変えた内容は次の試合からも使う
 const { h, setText } = $use('js/ui/dom.js');
 const { sfx } = $use('js/audio/sound.js');
 const { ZOOM } = $use('js/save/storage.js');
 
-/** 横並びの選択肢。items: [[値, 名前]]、note: 文、または選んだ値から文を返す関数 */
 function choice(app, key, label, items, note = null, onPick = null, cls = '') {
   const row = h('div.seg', { role: 'group', 'aria-label': label });
   const small = note ? h('small') : null;
@@ -26352,10 +23677,8 @@ function choice(app, key, label, items, note = null, onPick = null, cls = '') {
 }
 
 const ONOFF = Object.freeze([[true, 'オン'], [false, 'オフ']]);
-/** オンとオフだけの項目。名前と同じ行の右に置く */
 const toggle = (app, key, label, note = null, onPick = null) => choice(app, key, label, ONOFF, note, onPick, 'toggle');
 
-/** ＋と−で変える数値。range: {min, max, step} */
 function stepper(app, key, label, range, unit, onPick = null) {
   const value = h('b', { 'aria-live': 'polite' });
   const fill = h('i');
@@ -26401,14 +23724,10 @@ const FOLLOW_NOTE = Object.freeze({
 
 const CONTROLS = Object.freeze([['easy', '簡単操作'], ['tech', 'テクニカル操作']]);
 const HANDS = Object.freeze([['left', '左下'], ['right', '右下']]);
-const IDLES = Object.freeze([['manual', '完全\u200bマニュアル'], ['semi', 'ポジショニング\u200b補助'], ['auto', 'オート\u200b追従']]); // \u200b は、幅が足りないときに折り返してよい場所
+const IDLES = Object.freeze([['manual', '完全\u200bマニュアル'], ['semi', 'ポジショニング\u200b補助'], ['auto', 'オート\u200b追従']]);
 const CAMERAS = Object.freeze([['fix', '縦固定'], ['pro', '背後から'], ['tv', 'TV中継']]);
 const FOLLOWS = Object.freeze([['me', '選手を中心'], ['ball', 'ボールを追う']]);
 
-/**
- * 操作方法と、簡単操作のボタンを置く側。側を選ぶ欄は、そのボタンを使うときだけ出す（GKの簡単操作には、ボタンがない）
- * @param o {keeper: 自分がGKか, onControl, onHand: 変えたときに呼ぶ}
- */
 function controlChoices(app, { keeper = false, onControl = null, onHand = null } = {}) {
   const hand = choice(app, 'hand', 'ボタンの位置', HANDS, null, onHand, 'toggle');
   const sync = () => { hand.hidden = keeper || app.settings.control !== 'easy'; };
@@ -26416,17 +23735,14 @@ function controlChoices(app, { keeper = false, onControl = null, onHand = null }
   return [choice(app, 'control', '操作方法', CONTROLS, (v) => CONTROL_NOTE[v], (v) => { sync(); onControl?.(v); }), hand];
 }
 
-/** 操作していない間の動き。操作方法（簡単・テクニカル）とは別に選べる */
 const idleChoice = (app, onPick) => choice(app, 'idleMove', '非操作時のアシスト（自動移動）', IDLES, (v) => IDLE_NOTE[v], onPick);
 
-/** カメラの3項目（視点・追い方・倍率）。notes=false なら説明の文を省く */
 const cameraChoices = (app, onPick = null, notes = true) => [
   choice(app, 'camera', '視点', CAMERAS, notes ? (v) => CAMERA_NOTE[v] : null, onPick),
   choice(app, 'follow', '追い方', FOLLOWS, notes ? (v) => FOLLOW_NOTE[v] : null, onPick),
   stepper(app, 'zoom', '倍率', ZOOM, '%', onPick),
 ];
 
-/** カメラの3項目を標準に戻す */
 const resetCamera = (app) => app.updateSettings({ camera: 'fix', follow: 'me', zoom: ZOOM.base });
 Object.assign($out, { toggle, idleChoice, cameraChoices, resetCamera });
 },
@@ -26462,7 +23778,6 @@ function settingsScreen(app, params) {
     app.go('title');
   };
 
-  /** 種類ごとに1画面。どれも、開いたらすぐ全部が見えるように分ける */
   const panels = {
     camera: () => h('section.block', cameraChoices(app), h('p.muted', '試合中に右上のカメラボタンを押すと、画面を見ながら変えられます。')),
     control: () => h('section.block', controlChoices(app, { keeper: c?.player.pos === 'GK' }), idleChoice(app),
@@ -26531,11 +23846,9 @@ function prematchScreen(app) {
   const longMission = day.plays && c.life.mission ? missionDef(c.life.mission.id) : null;
 
   const spots = team.players.map((p, i) => ({ x: team.slots[i].x, y: team.slots[i].y, num: p.num, name: shortName(p.name), me: Boolean(p.isUser) }));
-  /** 自分のクラブ（左）と相手（右）の比べ。line は棒の長さにする0〜1の値（左、右） */
   const compare = (label, a, b, high = true, line = [0, 0]) => h('div', { class: a === b || a == null || b == null ? '' : (a > b) === high ? 'win' : 'lose' }, h('b', a ?? '−'), h('span', label), h('b', b ?? '−'),
     h('i.l', h('u', { style: { width: `${Math.round(line[0] * 100)}%` } })), h('i.r', h('u', { style: { width: `${Math.round(line[1] * 100)}%` } })));
   const started = c.round > 0;
-  /** 順位や勝点は、開幕するまで差がないので、棒を出さない（known が false） */
   const share = (f, known = started) => (known ? [us.id, opp.id].map((id) => Math.max(0.04, Math.min(1, f(id)))) : [0, 0]);
 
   const back = () => { sfx.tap(); app.go('hub'); };
@@ -26584,14 +23897,12 @@ function prematchScreen(app) {
 
 'js/ui/text.js': ($out) => {
 Object.assign($out, { commentary, halftimeTalk });
-// 実況と監督の言葉。文章だけをここに集める（紙面の見出しは data/life-press.js）。
 const { Rng } = $use('js/core/rng.js');
 
 const rng = new Rng((Date.now() & 0xffffff) || 1);
 const pick = (a) => rng.pick(a);
 const FEINT = Object.freeze({ scissors: 'シザース', doubletouch: 'ダブルタッチ', cut: '切り返し', knock: '蹴り出し', roulette: 'ルーレット', elastico: 'エラシコ' });
 
-/** 試合中の一言実況。出すほどでもない出来事は null */
 function commentary(ev, ctx) {
   const n = (p) => (p === ctx.user ? 'あなた' : p.name.split(' ')[0]);
   switch (ev.type) {
@@ -26622,7 +23933,6 @@ function commentary(ev, ctx) {
   }
 }
 
-/** ハーフタイムの監督の言葉。gone は、もうピッチを離れているときの理由（LEAVE と同じ。まだ出ていない控えは null） */
 function halftimeTalk(u, my, op, line, gone = null) {
   const r = u?.rating ?? 0;
   if (gone === 'red') return '終わったことは変えられない。残りの10人を、最後まで見届けろ。';
@@ -26648,7 +23958,6 @@ Object.assign($out, { LEAVE });
 
 'js/ui/tutorial.js': ($out) => {
 Object.assign($out, { tutorialCard });
-// 操作の案内。指の動きを図で見せる
 const { h, s } = $use('js/ui/dom.js');
 
 const hand = (x, y) => s('circle', { cx: x, cy: y, r: 7, class: 'finger' });
@@ -26681,10 +23990,8 @@ const CARDS = Object.freeze({
   }),
 });
 
-/** ゴールの絵。中に指の動きを重ねる */
 const goal = () => s('path', { d: 'M8 46V16H56V46', class: 'tip', fill: 'none' });
 
-/** 自分がGKのとき */
 const KEEPER = Object.freeze({
   easy: () => ({
     title: '読んで、跳ぶ',
@@ -26708,7 +24015,6 @@ const KEEPER = Object.freeze({
   }),
 });
 
-/** @param mode 'easy' | 'tech'  @param keeper 自分がGKか  @param hand 簡単操作のボタンを置く側 'right' | 'left'。左なら、図も左右を返す */
 function tutorialCard(mode, keeper = false, hand = 'right') {
   const set = keeper ? KEEPER : CARDS;
   const { title, lead, rows } = (set[mode] ?? set.easy)();
@@ -26719,7 +24025,6 @@ function tutorialCard(mode, keeper = false, hand = 'right') {
 
 'js/ui/screens/match.js': ($out) => {
 Object.assign($out, { matchScreen });
-// 試合画面。セッション（試合の進行）と、3D表示・指・音をつなぎ、中継のような表示を重ねる。
 const { h, replace } = $use('js/ui/dom.js');
 const { badge, ratingChip, ratingClass } = $use('js/ui/parts.js');
 const { commentary, halftimeTalk, LEAVE } = $use('js/ui/text.js');
@@ -26740,11 +24045,9 @@ const { Kick } = $use('js/match/kamiashi.js');
 const { intoFrame, lifting, swipeView } = $use('js/match/assist.js');
 const { sfx, buzz, startCrowd, crowdHeat, stopCrowd } = $use('js/audio/sound.js');
 
-/** 再開のキックの案内（テクニカル操作） */
 const RESTART = Object.freeze({
   throw: 'はじいた方向へ投げる', corner: 'はじいて蹴る　タップでおまかせ', fk: 'はじいて蹴る　ゴールへ向ければ直接', pk: 'ゴールの隅へはじく', goalkick: 'はじいて蹴る', kickoff: 'はじいて始める',
 });
-/** 簡単操作の案内。ボタンの名前を見れば分かることは書かず、引くと何ができるかと、呼んでも来ないわけだけを伝える */
 const EASY_HINT = Object.freeze({
   shot: '引いて離すと、狙う隅を選べる', none: '前へ引くと、また狙える　離すとやめる', pass: '引いて離すと、相手を選べる', coming: '先に押すと、触れた瞬間に蹴る', let: '指を離すと、寄って受ける', ask: '引いて離すと、走りながら受ける', take: '引いて離すと、滑りこむ', calling: 'コースを空けて待つ',
   offside: '相手の守りの裏にいる　少し戻る', lane: '相手がコースにいる　横へずれる', far: 'ボールから遠い　近づく', near: '近すぎる　離れて受ける',
@@ -26752,12 +24055,11 @@ const EASY_HINT = Object.freeze({
 const TECH_HINT = Object.freeze({
   ball: 'フリックでフェイント', coming: '先に押すとダイレクト', mate: '「呼ぶ」で足元へ　「裏へ」で走り込む', foe: '「寄せる」で奪いに行く',
 });
-/** 自分がGKのときの、ピンチの知らせ。strong=いちばんの見せ場 */
 const THREAT = Object.freeze({
   attack: { text: '攻めこまれた' }, corner: { text: 'コーナーキック' }, fk: { text: 'フリーキック' }, cross: { text: 'クロス！' }, solo: { text: '1対1！', strong: true }, pk: { text: 'PK', strong: true }, shot: { text: 'シュート！' },
 });
 const LOOK = Object.freeze({ '-1': '左', 0: '正面', 1: '右' });
-const CALM_WAIT = 0.5; // 出番がないと分かってから、「ピンチまで飛ばす」を出すまで（秒）
+const CALM_WAIT = 0.5;
 
 function matchScreen(app, { day }) {
   if (!day) return { el: h('main.screen'), enter() { queueMicrotask(() => app.go('hub')); } };
@@ -26771,7 +24073,6 @@ function matchScreen(app, { day }) {
   const side = (i) => ({ abbr: teams[i].abbr, color: teams[i].kit.shirt });
   const [L, R] = day.isHome ? [0, 1] : [1, 0];
 
-  // ---- 表示の部品 --------------------------------------------------------
   const canvas = h('canvas.pitch', { 'aria-label': '試合' });
   const hud = new Hud({
     league: DIVISIONS[homeDiv].short, left: side(L), right: side(R), teams, player: c.player, mission: day.mission?.text ?? '',
@@ -26790,28 +24091,26 @@ function matchScreen(app, { day }) {
   let input = null;
   let raf = 0;
   let last = 0;
-  let hold = true; // 演出や一時停止で、試合の時間を止めている
+  let hold = true;
   let paused = false;
-  let tour = true; // 試合前に場内を見せている
+  let tour = true;
   let closed = null;
   let goalAt = 0;
   let replayFor = null;
   let heatT = 0;
-  let blown = null; // 笛の合図を鳴らしおえた、止まった球
+  let blown = null;
   let lostT = 0;
   let alive = true;
   let ro = null;
-  let calmT = 0; // GKの出番がない時間
-  let leaping = false; // 次のピンチまで飛ばしている途中
-  let gone = null; // 自分がピッチを離れた理由（LEAVE の名前）。出ている間と、出番の前は null
+  let calmT = 0;
+  let leaping = false;
+  let gone = null;
   const impact = new Impact();
 
   const user = () => e.userPlayer;
   const ballY = () => view.rig.project(e.ball.x, e.ball.y, e.ball.z + 0.11)?.y ?? view.h * 0.7;
 
-  // ---- 操作と視点 --------------------------------------------------------
 
-  /** 操作方法に合わせて、指の読み取りを作り直す */
   function setInput() {
     input?.destroy();
     const tech = st.control === 'tech';
@@ -26832,7 +24131,6 @@ function matchScreen(app, { day }) {
 
   const applyCamera = () => view.setCamera(st);
 
-  /** 試合を止め、実際の画面を見ながらカメラを調整する */
   async function tuneCamera() {
     if (paused || hold || !view || view.replay || e.phase === 'full') return;
     paused = true;
@@ -26858,7 +24156,6 @@ function matchScreen(app, { day }) {
   }
   function toggleFast() { session.fast = !session.fast; hud.fast(session.fast); sfx.tap(); app.toast(session.keeper ? (session.fast ? 'ピンチが来るまで早送り' : '等速で見る') : session.fast ? 'ボールから離れている間は早送り' : '早送りを解除', 1500); }
 
-  /** GK：次のピンチまで飛ばす。端末が遅くても画面が固まらないよう、1コマごとに少しずつ進める */
   function skipCalm() {
     if (!session.quiet || hold || paused || leaping || view?.replay) return;
     sfx.tap();
@@ -26867,7 +24164,6 @@ function matchScreen(app, { day }) {
     wipe();
   }
 
-  // ---- 幕（試合を止めて見せるもの） ----------------------------------------
 
   function curtain(kind, content, button) {
     hold = true;
@@ -26894,7 +24190,7 @@ function matchScreen(app, { day }) {
   }
 
   async function skip() {
-    if (e.phase === 'ready') return; // 3Dの用意を待っている間。まだ始まっていないので、飛ばすものがない
+    if (e.phase === 'ready') return;
     hold = true;
     sfx.tap();
     await app.busy('試合を進めています', () => ({ done: session.skipWatch(2400), ratio: e.elapsed / 90 }));
@@ -26922,7 +24218,6 @@ function matchScreen(app, { day }) {
     syncMode();
   }
 
-  /** その操作で初めて遊ぶときだけ、案内を出す */
   async function guideOnce() {
     const key = session.keeper ? (st.control === 'tech' ? 'tutorialKeeperTech' : 'tutorialKeeper') : st.control === 'tech' ? 'tutorialTech' : 'tutorial';
     if (st[key]) return;
@@ -26961,7 +24256,6 @@ function matchScreen(app, { day }) {
   }
 
   async function full() {
-    // 反映と保存を先に済ませ、ここで閉じられても結果が残るようにする
     const u = user();
     closed = closeDay(app, day, session);
     const played = closed.summary.us.minutes > 0;
@@ -26973,12 +24267,10 @@ function matchScreen(app, { day }) {
     if (alive) app.go('result', { ...closed, photo: pressPhoto() });
   }
 
-  /** 翌日の新聞の写真。撮れなければ null（結果の画面が、別に舞台を組んで撮り直す） */
   function pressPhoto() {
     try { return view.press(e, shotFor(closed.after)); } catch (err) { console.warn('[match] photo:', err); return null; }
   }
 
-  /** 残りをAIに任せて、試合終了まで進める */
   async function finishByAi() {
     await app.busy('試合を進めています', () => ({ done: session.fastForward(2400), ratio: e.elapsed / 90 }));
     session.drain();
@@ -27016,7 +24308,6 @@ function matchScreen(app, { day }) {
     syncMode();
   }
 
-  // ---- 出来事 → 音・振動・表示 ---------------------------------------------
 
   const scoreLine = () => { const [a, b] = e.score; return day.isHome ? `${a} - ${b}` : `${b} - ${a}`; };
   const showScore = () => { hud.score(scoreLine()); view?.stadium.setScore(scoreLine()); };
@@ -27044,7 +24335,6 @@ function matchScreen(app, { day }) {
       case 'save':
         if (!live) break;
         if (!ev.me) { sfx.touch(); sfx.gasp(); break; }
-        // 自分が止めた：手に当たった衝撃と、スタンドのどよめき
         sfx.tackle();
         if (ev.big) sfx.cheer(0.75); else sfx.cheer(0.3);
         buzz(ev.big ? [35, 30, 60] : 26, st.vibrate);
@@ -27093,7 +24383,6 @@ function matchScreen(app, { day }) {
     if (ours) replayFor = ev.by.i;
   }
 
-  // ---- 毎コマ -------------------------------------------------------------
 
   function frame(now) {
     if (!alive) return;
@@ -27156,9 +24445,9 @@ function matchScreen(app, { day }) {
     calmT = guard && session.quiet ? calmT + dt : 0;
     if (session.keeper) hud.calm(!leaping && calmT > CALM_WAIT, session.fast);
     hud.hint(live && st.guide ? (session.keeper ? keeperHint(u) : session.tech ? techHint(u) : easyHint()) : '');
-    const swipe = !session.tech && !session.keeper && live ? swipeView(e) : null; // 簡単操作で、はじいて蹴る場面
-    const lifts = live && !session.keeper && lifting(e); // ゴール前へはじいて上げる場面（どちらの操作でも同じ構図）
-    const steady = live && session.tech && Boolean(input.steady); // テクニカル操作で、構えている間
+    const swipe = !session.tech && !session.keeper && live ? swipeView(e) : null;
+    const lifts = live && !session.keeper && lifting(e);
+    const steady = live && session.tech && Boolean(input.steady);
     const slowing = live && session.useFocus && e.owner === u && !e.restart && (session.tech ? Boolean(e.aim) : true);
     const read = guard && session.useFocus ? e.shot?.save?.read : null;
     if (session.keeper) hud.slow(read && !read.done && !read.cmd ? 1 - read.k : guard && slowing && u.grip && !u.toss && session.scale < 0.9 ? session.focus : null);
@@ -27171,23 +24460,20 @@ function matchScreen(app, { day }) {
     hud.trail(live ? input.trail : null, Kick.flickHeight(view.h, input.safeTop ?? 0, globalThis.innerHeight));
     el.classList.toggle('aiming', steady || lifts || swipe === 'shot');
     el.classList.toggle('swiping', Boolean(swipe) || lifts);
-    el.classList.toggle('facing', Boolean(e.restart) && (steady || swipe === 'shot')); // ゴールを直接ねらう、フリーキックとPK（どちらの操作でも同じ構図）
+    el.classList.toggle('facing', Boolean(e.restart) && (steady || swipe === 'shot'));
     el.classList.toggle('can-cancel', steady && input.aiming && e.restart?.type !== 'pk');
-    el.classList.toggle('saving', Boolean(e.shot?.save?.read)); // 自分がGKで、打たれている間
+    el.classList.toggle('saving', Boolean(e.shot?.save?.read));
     setPieceSounds(live);
     if ((heatT -= dt) <= 0) { heatT = 0.3; crowdHeat(clamp((Math.abs(e.ball.y) - 22) / 26 + view.excite * 0.5 + (near(e.restart) && e.restart.swing ? 0.45 : 0), 0, 1)); }
   }
 
-  /** ゴールを直接ねらえる、止まった球か（PKと、壁の立つフリーキック） */
   function near(set) { return Boolean(set) && (set.type === 'pk' || Boolean(set.plan.wall)); }
 
-  /** 止まった球のまわりの音。壁とPKは笛の合図で始まり、助走の一歩ごとに足音がする（客席は、走りだすとわき立つ。crowdHeat） */
   function setPieceSounds(live) {
     if (e.restart !== blown) { blown = e.restart; if (live && near(blown) && blown.t < 0.1) sfx.whistle(1); }
     if (view.footfalls) { if (live && !view.replay) sfx.step(view.footfalls); view.footfalls = 0; }
   }
 
-  /** 自分がGKのときの案内。簡単操作とテクニカル操作で、言い方だけを変える */
   function keeperHint(u) {
     const { tech, alert } = session;
     const s = input.state();
@@ -27207,7 +24493,6 @@ function matchScreen(app, { day }) {
     return alert === 'attack' ? 'なぞって、打つコースを狭くする' : '';
   }
 
-  /** 簡単操作のボタンに出すもの */
   function easyKeys() {
     const { plan, wants } = e;
     if (!plan?.main && !plan?.sub) return null;
@@ -27234,9 +24519,7 @@ function matchScreen(app, { day }) {
     return scene === 'coming' && e.pass?.to !== u ? '' : TECH_HINT[scene] ?? '';
   }
 
-  // ---- 3D表示の準備と、使えないときの逃げ道 ------------------------------------
 
-  /** 3Dの用意ができたら true。使えない端末では、代わりの進め方を出して false */
   async function prepare() {
     const [{ MatchView }] = await Promise.all([part('match'), loadPrints({ home: day.home, away: day.away, stadium: day.venue.name, teams })]);
     if (!alive) return false;
@@ -27275,7 +24558,6 @@ function matchScreen(app, { day }) {
     el.append(h('div.no3d', h('b', '試合画面を表示できません'), h('p', text), h('button.btn.primary', { onclick: auto }, 'この試合をおまかせで進める'), h('button.btn', { onclick: () => { sfx.tap(); app.go('hub'); } }, 'ホームへ戻る')));
   }
 
-  /** 端末が描画を止めたとき（ほかのアプリの負荷など）。戻るのを待ち、戻らなければ選んでもらう */
   function waitGpu(dt) {
     input.reset();
     const before = lostT;
@@ -27314,7 +24596,6 @@ function matchScreen(app, { day }) {
 
 'js/ui/screens/result.js': ($out) => {
 Object.assign($out, { resultScreen });
-// 試合の翌日：（取材）→ 1面＝新聞（一面・採点・サポーターの声を、下のタブで切り替える）→ 2面＝成長と評価 → 次の週へ
 const { h, replace } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { meter, ratingChip } = $use('js/ui/parts.js');
@@ -27331,7 +24612,6 @@ const { nextMilestone, playerOvr } = $use('js/career/growth.js');
 const L = $use('js/career/life.js');
 const { sfx, buzz } = $use('js/audio/sound.js');
 
-/** @param params matchday.js の closeDay の返り値。photo は、試合の画面が撮った一面の写真（なければ、ここで舞台を組んで撮る） */
 function resultScreen(app, params) {
   const c = app.career;
   const { day, summary, after, goals, ratings, stage } = params;
@@ -27340,12 +24620,11 @@ function resultScreen(app, params) {
   const { us } = summary;
   const played = us.minutes > 0;
   const p = c.player;
-  let wanted = true; // 一面の写真がまだ要るか。新聞を閉じたあとは、撮るのをやめる
+  let wanted = true;
   const photo = params.photo ? Promise.resolve(params.photo) : takePhoto();
   const root = h('div.pages');
   const page = (...kids) => { const el = h('main.screen.result.lf', ...kids); replace(root, el); return el; };
 
-  /** 試合の画面を開かなかった日の写真。取材に答えているあいだに撮っておく。3Dが使えなければ null */
   async function takePhoto() {
     const { shot, down, off } = L.shotFor(after);
     try {
@@ -27354,7 +24633,6 @@ function resultScreen(app, params) {
     } catch (err) { console.warn('[result] photo:', err); return null; }
   }
 
-  /** 取材が来ていれば先に答え、その一言が紙面に載る */
   function interview() {
     const iv = L.currentInterview(after);
     if (!iv) { paper(); return; }
@@ -27421,8 +24699,6 @@ function resultScreen(app, params) {
 
 'js/career/legacy.js': ($out) => {
 Object.assign($out, { legacyScore, bestSeason, clubSpells, legendOf, farewellScenes });
-// キャリアの締めくくり。引退会見の問いと答え、選手としての格、歴代の選手に残す記録を作る。
-// キャリアの状態を読むだけで、書き換えない。
 const { getClub } = $use('js/data/index.js');
 const { DIV, DIVISIONS } = $use('js/data/leagues.js');
 const { Rng, hash32 } = $use('js/core/rng.js');
@@ -27432,9 +24708,7 @@ const BIG = ['champion', 'topscorer', 'mvp', 'national', 'bestgk'];
 const MAX_CLUBS = 20;
 const MAX_TITLES = 40;
 
-// ---- 格と、キャリアのまとめ ----------------------------------------------
 
-/** 選手としての格を決める点数 */
 function legacyScore(c) {
   const t = c.player.totals;
   const big = c.trophies.filter((x) => BIG.includes(x.key)).length;
@@ -27450,18 +24724,12 @@ const RANKS = Object.freeze([
 ]);
 const rankName = (score) => RANKS.find(([from]) => score >= from)[1];
 
-/** いちばん働いたシーズン（得点とアシスト、GKは無失点の試合とセーブ、同じなら採点と出場数で比べる） */
 function bestSeason(c) {
   const worth = (h) => h.goals + h.assists * 0.8 + (h.cleans ?? 0) * 0.9 + (h.saves ?? 0) * 0.04 + h.avg * 1.5 + h.apps * 0.05 + h.awards.length * 2;
   return c.history.filter((h) => h.apps > 0).reduce((a, b) => (!a || worth(b) > worth(a) ? b : a), null);
 }
 
-/** そのシーズンの途中（冬）に離れたクラブ。離れていなければ空 */
 
-/**
- * 在籍したクラブごとの成績。続けて在籍したシーズンはひとつにまとめる。
- * シーズンの成績はクラブごとに分けて残していないので、冬に移った年の成績は、移った先のクラブに入れる。そのために成績が1つもないクラブは half を true にする
- */
 function clubSpells(c) {
   const out = [];
   for (const h of c.history) {
@@ -27475,7 +24743,6 @@ function clubSpells(c) {
   return out;
 }
 
-/** 歴代の選手に残す1人ぶんの記録。quote と memory は引退会見での言葉（なければ空） */
 function legendOf(c, { quote = '', memory = '' } = {}, at = Date.now()) {
   const p = c.player;
   const best = bestSeason(c);
@@ -27491,9 +24758,7 @@ function legendOf(c, { quote = '', memory = '' } = {}, at = Date.now()) {
   };
 }
 
-// ---- 引退会見 ------------------------------------------------------------
 
-/** 実際に歩んだ道から、思い出の候補を強い順に作る */
 function memories(c) {
   const out = [];
   const add = (text, reply) => out.push({ text, reply });
@@ -27519,7 +24784,6 @@ function memories(c) {
   return out;
 }
 
-/** 最後の言葉の候補 */
 function farewells(c) {
   const out = [];
   const add = (text, reply) => out.push({ text, reply });
@@ -27536,7 +24800,6 @@ function farewells(c) {
 
 const scene = (who, text, list) => ({ group: 'press', kind: '引退会見', who, text, choices: list.map((x) => ({ label: x.text, reply: x.reply })) });
 
-/** 引退会見の2つの問い。1つめは思い出、2つめは最後の言葉 */
 function farewellScenes(c) {
   const rng = Rng.from('farewell', c.seed, c.year);
   const three = (list) => { const [a, b, ...rest] = list; return [a, b, rng.pick(rest)]; };
@@ -27551,7 +24814,6 @@ Object.assign($out, { rankName });
 
 'js/ui/life/legend.js': ($out) => {
 Object.assign($out, { legendHero, legendWords, legendPeak, legendDetail });
-// 引退した選手1人ぶんの見せ方。キャリアの最後の画面と、歴代の選手の画面で同じ部品を使う
 const { h } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { shoot } = $use('js/ui/life/parts.js');
@@ -27566,7 +24828,6 @@ const { rankName } = $use('js/career/legacy.js');
 
 const spanLabel = (from, to) => (from === to ? seasonLabel(from) : `${seasonLabel(from)} − ${seasonLabel(to)}`);
 
-/** 写真と名前、格 */
 function legendHero(r) {
   const art = h('div.lg-art', { 'aria-hidden': 'true' }, h('b', r.number));
   shoot(castLegend(r), 'talk').then((url) => { if (url && art.isConnected) art.append(h('img', { src: url, alt: '' })); });
@@ -27579,13 +24840,11 @@ function legendHero(r) {
       clubs.length ? h('div.badges', clubs.slice(-6).map((id) => badge(id, 28))) : null));
 }
 
-/** 引退会見で残した言葉 */
 function legendWords(r) {
   if (!r.quote && !r.memory) return null;
   return h('section.lg-words', r.quote ? h('blockquote', `「${r.quote}」`) : null, r.memory ? h('p', h('small', 'いちばんの思い出'), h('span', r.memory)) : null);
 }
 
-/** 最高のシーズンと日本代表 */
 function legendPeak(r) {
   const b = r.best;
   return [
@@ -27594,7 +24853,6 @@ function legendPeak(r) {
   ];
 }
 
-/** 歴代の選手の詳しい記録（キャリアの全データがなくても描ける） */
 function legendDetail(r) {
   const t = r.totals;
   return [
@@ -27609,7 +24867,6 @@ Object.assign($out, { spanLabel });
 
 'js/ui/screens/farewell.js': ($out) => {
 Object.assign($out, { lastSummer, farewellScreen, endingScreen, legendsScreen });
-// キャリアの締めくくり：最後の夏、引退会見、キャリアのまとめ、歴代の選手
 const { h, replace } = $use('js/ui/dom.js');
 const { l } = $use('js/ui/life/el.js');
 const { sceneView } = $use('js/ui/life/scene.js');
@@ -27628,9 +24885,7 @@ const { sfx } = $use('js/audio/sound.js');
 
 const away = (app, to) => ({ el: h('main.screen'), enter() { queueMicrotask(() => app.go(to)); } });
 
-// ---- 最後の夏（続けられる年齢を過ぎたとき） ------------------------------
 
-/** 移籍市場の代わりに出す。onQuit は引退会見へ進む */
 function lastSummer(app, onQuit) {
   const c = app.career;
   const p = c.player;
@@ -27646,9 +24901,7 @@ function lastSummer(app, onQuit) {
     h('div.cta.solo', h('button.btn.big.primary', { id: 'to-press', onclick: onQuit }, '引退会見へ')));
 }
 
-// ---- 引退会見 ------------------------------------------------------------
 
-/** 2つの問いに答えると引退が決まり、花道の場面を通って、まとめの画面へ進む。途中で閉じても、答え終わるまでは引退しない */
 function farewellScreen(app) {
   const c = app.career;
   if (!c || c.phase !== 'transfer' || c.player.age < S.RETIRE_FROM) return away(app, c ? 'hub' : 'title');
@@ -27676,14 +24929,12 @@ function farewellScreen(app) {
   return { el };
 }
 
-// ---- キャリアのまとめ ----------------------------------------------------
 
 function endingScreen(app) {
   const c = app.career;
   if (!c) return away(app, 'title');
   if (c.phase !== 'retired') return away(app, 'hub');
   app.theme(c.clubId);
-  // 会見の言葉は歴代の記録のほうにある。まだ載っていない選手（以前の版で引退したセーブなど）は、ここで加える
   const mine = legendOf(c);
   let r = app.hall().find((x) => x.id === mine.id);
   if (!r) { app.addLegend(mine); r = mine; }
@@ -27700,7 +24951,6 @@ function endingScreen(app) {
   };
 }
 
-// ---- 歴代の選手 ----------------------------------------------------------
 
 function legendsScreen(app, params) {
   const hall = app.hall();
@@ -27708,7 +24958,6 @@ function legendsScreen(app, params) {
   const el = h('main.screen.legends');
   const bar = (title, back) => h('header.bar', h('button.back', { onclick: () => { sfx.tap(); back(); }, 'aria-label': '戻る' }), h('h1', title), h('span.bar-side', `${hall.length}人`));
 
-  /** 部門ごとの1位。2人以上そろってから出す */
   const tops = () => {
     if (hall.length < 2) return h('p.muted', '次の選手が引退すると、ここに並ぶ。記録を超えていこう。');
     const best = (f) => hall.reduce((a, r) => (f(r) > f(a) ? r : a));
@@ -27734,7 +24983,6 @@ function legendsScreen(app, params) {
 
 'js/ui/screens/season.js': ($out) => {
 Object.assign($out, { playoffScreen, winterScreen, reviewScreen, transferScreen });
-// シーズンの節目：プレーオフ、冬の中断、総括、移籍市場（引退は farewell.js）
 const { h, replace, setText } = $use('js/ui/dom.js');
 const { badge, divTag, ratingChip, tabs } = $use('js/ui/parts.js');
 const { brackets } = $use('js/ui/bracket.js');
@@ -27753,7 +25001,6 @@ const { sfx } = $use('js/audio/sound.js');
 
 const away = (app, to) => ({ el: h('main.screen'), enter() { queueMicrotask(() => app.go(to)); } });
 
-// ---- 昇格プレーオフ ------------------------------------------------------
 
 function playoffScreen(app) {
   const c = app.career;
@@ -27783,12 +25030,7 @@ function playoffScreen(app) {
   return { el };
 }
 
-// ---- オファー ------------------------------------------------------------
 
-/**
- * 行き先の札。選ぶと広がって、条件の名前と競争の見通しまで見せる
- * @param o {clubId, title, div, terms: [立場, 年俸, 契約] の [名前, 値, いまより良ければ 'up'], might: 戦力, text: 選んだときの一言}
- */
 function offerCard(c, o, picked, onPick) {
   const better = o.might !== null && o.might > c.world.str[c.clubId] ? 'up' : '';
   const might = o.might === null ? null : Math.round(o.might);
@@ -27800,16 +25042,11 @@ function offerCard(c, o, picked, onPick) {
     picked && o.text ? h('span.offer-battle', o.text) : null);
 }
 
-/** 届いたオファー1つぶんの札の中身 */
 const offerOf = (c, o) => ({
   clubId: o.clubId, title: getClub(o.clubId).name, div: c.phase === 'transfer' ? S.nextDivision(c, o.clubId) : c.world.div[o.clubId], might: c.world.str[o.clubId], text: battleAt(c, o.clubId).summary,
   terms: [['立場', o.role], ['年俸', formatMan(o.salary), o.salary > c.player.salary ? 'up' : ''], ['契約', o.type === 'loan' ? '期限付き' : `${o.years}年`]],
 });
 
-/**
- * 移籍が決まったあとのキャリアと、お披露目の見せ場を返す関数を作る（backstage に渡す）。キャリアの写しを進めるので、決めるまでは何も変わらない
- * @param move 移籍を進める関数（closeWinter か startNextSeason）  @param show お披露目のあとの {last, next}
- */
 const signing = (c, offerId, move, show) => () => {
   const career = structuredClone(c);
   const from = S.myDiv(career);
@@ -27818,7 +25055,6 @@ const signing = (c, offerId, move, show) => () => {
   return { career, show: { acts: [joinMoment(career, from, loan)], ...show } };
 };
 
-// ---- 冬の中断 ------------------------------------------------------------
 
 function winterScreen(app) {
   const c = app.career;
@@ -27872,12 +25108,10 @@ function winterScreen(app) {
   };
 }
 
-// ---- シーズン総括 --------------------------------------------------------
 
 function reviewScreen(app) {
   const c = app.career;
   if (c.phase !== 'review') return away(app, 'hub');
-  // 優勝や降格などの節目があれば、総括の前に一度だけ見せる
   const acts = seasonMoments(c);
   const key = `${c.seed}|${c.year}`;
   const show = () => app.go('ceremony', { acts, last: 'シーズンの総括へ', next: () => app.go('review') });
@@ -27890,7 +25124,6 @@ function reviewScreen(app) {
   const mood = r.rank === 1 || r.promoted ? 'glory' : r.relegated ? 'fall' : '';
   const names = (ids) => h('ul.names', ids.map((id) => h('li', { class: id === c.clubId ? 'me' : '' }, badge(id, 24), getClub(id).short)));
   const go = () => { sfx.ok(); S.openTransferWindow(c); mergeRumorOffer(c); app.save(); app.go('transfer'); };
-  /** 自分の1年と、リーグ全体の2画面 */
   const views = {
     mine: () => [h('section.totals', tallies(c.player.pos, s).map(([k, v]) => h('div', h('b', v), h('span', k))), h('div', ratingChip(r.avg), h('span', '平均採点'))),
       h('section.block', h('h2', '表彰'), r.awards.length ? h('ul.trophies', r.awards.map((a) => h('li', { class: a.key }, h('b', a.label)))) : h('p.muted', '今季の表彰はなし。来季こそ、名前を呼ばれよう。'))],
@@ -27915,7 +25148,6 @@ function reviewScreen(app) {
   };
 }
 
-// ---- 夏の移籍市場 --------------------------------------------------------
 
 function transferScreen(app) {
   const c = app.career;
@@ -27987,7 +25219,6 @@ function transferScreen(app) {
 },
 
 'js/main.js': ($out) => {
-// 起動。画面の登録、誤操作の防止、想定外のエラーからの復帰を受け持つ
 const { App } = $use('js/ui/app.js');
 const { GAME } = $use('js/config.js');
 const { warmUp } = $use('js/ui/lazy.js');
@@ -28022,7 +25253,6 @@ app.register({
   ceremony: ceremonyScreen, playoff: playoffScreen, winter: winterScreen, review: reviewScreen, transfer: transferScreen, farewell: farewellScreen, ending: endingScreen, legends: legendsScreen,
 });
 
-// ---- 誤ズーム・誤スクロールの防止 -----------------------------------------
 
 for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
@@ -28030,19 +25260,17 @@ document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: fals
 document.addEventListener('contextmenu', (e) => { if (!e.target.closest?.('textarea, input')) e.preventDefault(); });
 document.addEventListener('dragstart', (e) => e.preventDefault());
 
-// ---- 想定外のエラー --------------------------------------------------------
 
 window.addEventListener('error', (e) => { if (e.error) app.crash(e.error); });
 window.addEventListener('unhandledrejection', (e) => { e.preventDefault(); app.crash(e.reason); });
 
 
 app.go('title');
-document.documentElement.dataset.ready = '1'; // 起動の見張り（boot.js）に、始まったことを知らせる
+document.documentElement.dataset.ready = '1';
 startOffline(warmUp(), () => { if (!['match', 'drill', 'ceremony'].includes(app.current?.name)) app.toast('用意ができました。これからは、電波がなくても遊べます', 4200); });
 },
 };
 const $made = new Map();
-/** 部品を借りる。はじめて呼ばれたときに1回だけ動かす */
 function $use(path) {
   let out = $made.get(path);
   if (!out) {
@@ -28052,9 +25280,8 @@ function $use(path) {
   }
   return out;
 }
-/** 3Dの部品を借りる。はじめてのときに、3Dの分をまとめて読む */
 async function $far(path) {
-  const stage = await import('./stage-8105c4fd5b.js');
+  const stage = await import('./stage-ef4b7a4384.js');
   if (!$made.has(path) && !$parts[path]) {
     for (const [name, it] of Object.entries(stage.outside)) $made.set(name, it);
     Object.assign($parts, stage.parts($use));
