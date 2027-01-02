@@ -6929,7 +6929,7 @@ Object.assign($out, { SCENES, INTERVIEWS });
 'js/config.js': ($out) => {
 const GAME = Object.freeze({
   title: 'ROAD TO LEGEND',
-  version: '2.15.1',
+  version: '2.15.2',
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   sub: 'ONE PLAYER, ONE LIFE',
   paper: 'イレブンスポーツ',
@@ -23709,7 +23709,7 @@ const CONTROL_NOTE = Object.freeze({
 });
 const IDLE_NOTE = Object.freeze({
   manual: '自分が入力したときだけ動きます。指を離すと、その場でボールを向いて構えます。',
-  semi: 'ボールがないとき、触れずにいると持ち場へ戻り、自分へのパスには寄って受けます。触れた瞬間から、自分の操作です。',
+  semi: 'ボールがないとき、持ち場へ戻り、パスには寄って受けます。触れた瞬間から、自分の操作です。',
   auto: '指を離している間は、AIが代わりに動いて攻守に加わります。',
 });
 const CAMERA_NOTE = Object.freeze({
