@@ -7592,7 +7592,7 @@ const GAME = Object.freeze({
   /** 正式なタイトル。差し替えるときは、この行とすぐ下の logo、index.html の <title>、manifest.webmanifest を直す */
   title: 'ROAD TO LEGEND',
   /** 遊ぶ人に見せる版。タイトル画面と設定に出る */
-  version: '2.14.2',
+  version: '2.14.3',
   /** タイトル画面のロゴ。1行ずつ、横幅いっぱいに広げて重ねる */
   logo: Object.freeze(['ROAD TO', 'LEGEND']),
   /** ロゴの上と看板に添える英字 */
@@ -24121,7 +24121,7 @@ function fieldScreen(app, params, menu) {
     const { act, key, to } = t.coach;
     const u = e.user;
     const lefty = st.hand === 'left' && !tech;
-    if (act === 'run') { const [dx, dy] = toward(u, to); const at = keeper ? LOW.run : STICK; return { act, x: view.w * (lefty ? 1 - at.x : at.x), y: view.h * at.y, dx, dy }; }
+    if (act === 'run') { const [dx, dy] = heading(u, to); const at = keeper ? LOW.run : STICK; return { act, x: view.w * (lefty ? 1 - at.x : at.x), y: view.h * at.y, dx, dy }; }
     if (act === 'tap') return { act, x: view.w * LOW.tap.x, y: view.h * LOW.tap.y };
     if (act === 'flick' || act === 'toss') { const [dx, dy] = toward(u, to); const at = keeper ? LOW.flick : FLICK; const x = view.w * at.x; return { act, x, y: Math.min(view.h * at.y, roof(x) - 24), dx, dy }; }
     if (act === 'swipe') { const q = view.rig.project(e.ball.x, e.ball.y, 0.11); if (!q) return null; const [dx, dy] = toward(e.ball, spot(to)); return { act, x: q.x, y: q.y, dx, dy }; }
@@ -24143,7 +24143,14 @@ function fieldScreen(app, params, menu) {
     return Math.min(view.h, ...tops);
   }
 
-  /** ピッチの a から b を見た向きを、画面の向き（長さ1）で返す */
+  /** ピッチの a から b へ走るときに、指を倒す向き（長さ1）。走る向きの決まりは、操作の読み取り（mapMove）と同じ */
+  function heading(a, [x, y]) {
+    const d = Math.hypot(x - a.x, y - a.y) || 1;
+    const m = view.rig.stickFor({ x: (x - a.x) / d, y: (y - a.y) / d });
+    return [m.x, -m.y];
+  }
+
+  /** ピッチの a から b を見た向きを、画面に見えるままの向き（長さ1）で返す。はじく・引く操作は、この向きで読み取る（mapFlick） */
   function toward(a, [x, y]) {
     const p = view.rig.project(a.x, a.y, 0);
     const q = view.rig.project(x, y, 0);
@@ -27907,7 +27914,7 @@ function $use(path) {
 }
 /** 3Dの部品を借りる。はじめてのときに、3Dの分をまとめて読む */
 async function $far(path) {
-  const stage = await import('./stage-dbcdf1f114.js');
+  const stage = await import('./stage-ed83eb1c00.js');
   if (!$made.has(path) && !$parts[path]) {
     for (const [name, it] of Object.entries(stage.outside)) $made.set(name, it);
     Object.assign($parts, stage.parts($use));
