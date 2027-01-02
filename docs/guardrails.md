@@ -122,7 +122,7 @@ ROAD TO LEGEND で、絶対に越えてはいけない線と、守り続ける�
 | 入力の遅れ | 指の動きが、次に描く1コマの計算に入る | 満たす（コードで確認） | 実機での体感と、`js/ui/screens/match.js` の毎コマの処理 |
 | 画面の崩れ | はみ出し、重なり、44px未満のボタンが0件 | 0件（390×844、上47・下34の全部分） | `node tests/e2e.mjs layout 390 844` |
 | メモリ | 3Dの画面を何度開き閉めしても、残りが増えない | 増えない（6画面を4回ずつ。部品は+0、メモリの差は0.5MB以内） | `node tests/robust.mjs leak` |
-| 出荷版 | ビルドが止まらない。81ファイル前後、7MB以内 | 81ファイル、6.59MB | `node tools/build.mjs` |
+| 出荷版 | ビルドが止まらない。81ファイル前後、7MB以内 | 81ファイル、6.84MB（Ver 2.15） | `node tools/build.mjs` |
 
 テストの上限を緩めて通さない。時間の上限を超えたら、遅くなったわけを測ってから直す。
 
@@ -145,7 +145,7 @@ ROAD TO LEGEND で、絶対に越えてはいけない線と、守り続ける�
 | キャリア、移籍、昇降格、日程 | `career.test.mjs 4`、`story.test.mjs`（記録と文章が事実と合っているか）、`life.test.mjs`、`transfer.test.mjs` |
 | 試合エンジン、AI選手 | `rules.test.mjs`（試合の決まり）、`engine.test.mjs`、`balance.sh`、`control.mjs`、GKなら `goalie.test.mjs` |
 | GKの姿勢、GKが止める範囲、フリックのシュート | `reach.test.mjs`（止めた球に、絵の手や体が触れているか）、`kamiashi.test.mjs`（決まりやすさ） |
-| キックの動き、助走、蹴る人の立つ所 | `strike.test.mjs`（足とボールのずれ、軸足のすべり、旗、助走中の操作、AIの蹴る時刻と乱数）、`body.test.mjs`、`easy.test.mjs`、`camera.test.mjs` |
+| キックの動き、助走、蹴る人の立つ所、止まった球を待つ姿、壁 | `strike.test.mjs`（足とボールのずれ、助走の足と軸足のすべり、旗、助走中の操作、AIの蹴る時刻と乱数、待つ姿）、`rules.test.mjs`（壁の並び）、`body.test.mjs`、`easy.test.mjs`、`camera.test.mjs` |
 | 操作 | `easy.test.mjs`（簡単操作のボタンと、はじいて蹴るセットプレー）、`assist.test.mjs`、`e2e.mjs layout` の easy・tech・keeper、実機 |
 | 成長、練習 | `growth-sim.mjs`、`life-balance.mjs` |
 | セーブ、引き継ぎ | `save.test.mjs`、`transfer.test.mjs`、`hostile.test.mjs` |
